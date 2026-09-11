@@ -1,0 +1,12 @@
+{
+    "project":"bjt_inverter.kicad_sch",
+    "description":"A simple BJT inverter circuit.",
+    "studies":[
+        {
+            "id":"op",
+            "name":"DC analysis",
+            "type":"op",
+            "probes": ["/Vout", "/Vb"]
+        }
+    ]
+}

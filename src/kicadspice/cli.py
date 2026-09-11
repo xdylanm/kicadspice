@@ -1,9 +1,11 @@
 """Command-line interface for kicadspice."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from kicadspice import __version__
 from spicelib import SimRunner, SpiceEditor
@@ -12,8 +14,12 @@ from spicelib.raw.raw_read import RawRead
 from spicelib.simulators.ngspice_simulator import NGspiceSimulator
 
 
-def run_operating_point(netlist_path: Path, node_name: str) -> float:
-    """Run an operating-point analysis and return the voltage at node_name."""
+class ConfigError(Exception):
+    """A problem with the study configuration itself, found before any study runs."""
+
+
+def run_operating_point(netlist_path: Path, node_names: list[str]) -> dict[str, float]:
+    """Run an operating-point analysis and return the voltage at each of node_names."""
     netlist = netlist_path.read_text()
 
     with TemporaryDirectory() as output_directory:
@@ -44,36 +50,121 @@ def run_operating_point(netlist_path: Path, node_name: str) -> float:
             raise RuntimeError("ngspice did not produce an operating-point raw file.")
 
         raw = RawRead(task.raw_file, traces_to_read="*", dialect="ngspice", verbose=False)
-        trace_name = f"V({node_name})"
-        try:
-            return float(raw.get_wave(trace_name)[0])
-        except (IndexError, KeyError):
-            raise LookupError(f"Node {node_name!r} is not present in the operating-point results.") from None
+        voltages: dict[str, float] = {}
+        for node_name in node_names:
+            trace_name = f"V({node_name})"
+            try:
+                voltages[node_name] = float(raw.get_wave(trace_name)[0])
+            except (IndexError, KeyError):
+                raise LookupError(f"Node {node_name!r} is not present in the operating-point results.") from None
+        return voltages
 
 
-def report_operating_point(netlist: str, node_name: str) -> int:
-    netlist_path = Path(netlist)
+def load_config(config_path: Path) -> dict[str, Any]:
+    """Read and parse a study configuration file, raising ConfigError on failure."""
+    try:
+        text = config_path.read_text()
+    except OSError as error:
+        raise ConfigError(f"Cannot read config file {config_path}: {error}") from error
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ConfigError(f"Cannot parse config file {config_path} as JSON: {error}") from error
+    if not isinstance(data, dict):
+        raise ConfigError(f"Config file {config_path} must contain a JSON object.")
+    return data
+
+
+REQUIRED_STUDY_FIELDS = ("id", "name", "type", "probes")
+SUPPORTED_STUDY_TYPES = {"op"}
+
+
+def validate_config(data: dict[str, Any]) -> None:
+    """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
+    if "project" not in data:
+        raise ConfigError("Config is missing the required 'project' field.")
+    studies = data.get("studies")
+    if not isinstance(studies, list) or not studies:
+        raise ConfigError("Config is missing a non-empty 'studies' list.")
+
+    seen_ids: set[str] = set()
+    for index, study in enumerate(studies):
+        if not isinstance(study, dict):
+            raise ConfigError(f"Study at index {index} must be a JSON object.")
+        for field in REQUIRED_STUDY_FIELDS:
+            if field not in study:
+                raise ConfigError(f"Study at index {index} is missing the required '{field}' field.")
+        study_id = study["id"]
+        if study_id in seen_ids:
+            raise ConfigError(f"Duplicate study id {study_id!r}.")
+        seen_ids.add(study_id)
+        if study["type"] not in SUPPORTED_STUDY_TYPES:
+            raise ConfigError(f"Study {study_id!r} has unsupported type {study['type']!r}; only 'op' is supported.")
+
+
+def resolve_netlist(config_path: Path, project: str) -> Path:
+    """Resolve a config's 'project' schematic path to its sibling .cir netlist."""
+    project_path = Path(project)
+    if not project_path.is_absolute():
+        project_path = config_path.parent / project_path
+    netlist_path = project_path.with_suffix(".cir")
     if not netlist_path.is_file():
-        print(f"Cannot read netlist: {netlist_path}", file=sys.stderr)
-        return 1
+        raise ConfigError(f"Cannot resolve netlist for project {project!r}: {netlist_path} does not exist.")
+    return netlist_path
+
+
+def select_studies(studies: list[dict[str, Any]], study_id: str | None) -> list[dict[str, Any]]:
+    """Select the studies to run: all of them, or the one matching study_id."""
+    if study_id is None:
+        return studies
+    for study in studies:
+        if study["id"] == study_id:
+            return [study]
+    raise ConfigError(f"No study with id {study_id!r} in config.")
+
+
+def run_study(netlist_path: Path, study: dict[str, Any]) -> dict[str, Any]:
+    """Run one study and return its result, isolating simulation/lookup failures to this study."""
+    try:
+        voltages = run_operating_point(netlist_path, study["probes"])
+    except (RuntimeError, LookupError, SpiceReadException) as error:
+        return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
+    return {"id": study["id"], "name": study["name"], "status": "ok", "probes": voltages}
+
+
+def render_text(results: list[dict[str, Any]]) -> str:
+    lines = []
+    for result in results:
+        lines.append(f"== {result['name']} ({result['id']}) ==")
+        if result["status"] == "ok":
+            for node, voltage in result["probes"].items():
+                lines.append(f"{node}: {voltage:g} V")
+        else:
+            lines.append(f"ERROR: {result['error']}")
+    return "\n".join(lines)
+
+
+def render_json(results: list[dict[str, Any]]) -> str:
+    return json.dumps({"studies": results}, indent=2)
+
+
+def report_run(config: str, study_id: str | None, as_json: bool) -> int:
+    config_path = Path(config)
 
     try:
-        voltage = run_operating_point(netlist_path, node_name)
-    except OSError as error:
-        print(f"Cannot read netlist {netlist_path}: {error}", file=sys.stderr)
-        return 1
-    except RuntimeError as error:
-        print(f"Operating-point simulation failed: {error}", file=sys.stderr)
-        return 1
-    except LookupError as error:
+        data = load_config(config_path)
+        validate_config(data)
+        netlist_path = resolve_netlist(config_path, data["project"])
+        studies = select_studies(data["studies"], study_id)
+    except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
-    except SpiceReadException as error:
-        print(f"Could not read operating-point results: {error}", file=sys.stderr)
-        return 1
 
-    print(f"{node_name}: {voltage:g} V")
-    return 0
+    results = [run_study(netlist_path, study) for study in studies]
+
+    print(render_json(results) if as_json else render_text(results))
+
+    return 1 if any(result["status"] == "error" for result in results) else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,15 +179,21 @@ def main(argv: list[str] | None = None) -> int:
         version=f"%(prog)s {__version__}",
     )
     subparsers = parser.add_subparsers(dest="command")
-    operating_point_parser = subparsers.add_parser(
-        "op",
-        help="report a node voltage from an operating-point analysis",
+    run_parser = subparsers.add_parser(
+        "run",
+        help="run simulation studies from a structured study configuration",
     )
-    operating_point_parser.add_argument("netlist", help="path to a .cir netlist")
-    operating_point_parser.add_argument("node", help="node name to query")
+    run_parser.add_argument("config", help="path to a JSON study configuration file")
+    run_parser.add_argument("--study", help="run only the study with this id")
+    run_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        help="write results as a single JSON document instead of grouped text",
+    )
     args = parser.parse_args(argv)
-    if args.command == "op":
-        return report_operating_point(args.netlist, args.node)
+    if args.command == "run":
+        return report_run(args.config, args.study, args.as_json)
     parser.print_help()
     return 2
 

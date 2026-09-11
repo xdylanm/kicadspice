@@ -1,0 +1,12 @@
+{
+    "project":"basic_R_divider.kicad_sch",
+    "description":"A simple voltage divider circuit with two resistors.",
+    "studies":[
+        {
+            "id":"op",
+            "name":"DC analysis",
+            "type":"op",
+            "probes": ["/Vout"]
+        }
+    ]
+}

@@ -1,0 +1,8 @@
+.title KiCad schematic
+.model __Q1 NPN
+R1 /Vin /Vb 47k
+Q1 /Vout /Vb 0 __Q1
+R2 /Vout VCC 10k
+V1 /Vin 0 PULSE( 0 1 2n 2n 2n 250n 500n ) 
+V2 VCC 0 DC 5 
+.end
