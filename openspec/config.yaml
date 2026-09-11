@@ -5,12 +5,25 @@ githubCopilot:
 # Project context (optional)
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
-
+context: |
+  Tech stack: 
+  - Python 3.x controller
+  - spicelib (patched for KiCad's slash-prefixed hierarchical net names) for netlist processing
+  - yaml2plot for waveform visualization
+  - ngspice in batch mode as a simulation engine
+  - KiCad for schematic capture and netlist export
+  Source control:
+  - Use feature branches for new work
+  - Release branches are named "release/x.y.z"
+  - Main development branch is named "main"
+  Testing:
+  - Use pytest for unit and integration tests
+  - KiCad projects are manually defined for integration tests and stored in the tests/assets directory
+  Documentation:
+  - lightweight, concise, and example-based documentation is preferred
+  - document usage in docs/usage.md 
+  - document API in docs/api.md
+  
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
 # Example:
