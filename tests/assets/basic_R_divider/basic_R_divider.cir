@@ -1,0 +1,5 @@
+.title KiCad schematic
+R1 VCC /Vout 10k
+R2 /Vout 0 10k
+V1 VCC 0 DC 5 
+.end
