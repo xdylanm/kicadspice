@@ -1,5 +1,6 @@
 """Command-line interface tests."""
 
+import csv
 import json
 from pathlib import Path
 
@@ -36,6 +37,34 @@ def op_study(study_id: str = "dc", probes: list[str] | None = None) -> dict:
         "type": "op",
         "probes": probes if probes is not None else ["/Vout"],
     }
+
+
+def tran_study(
+    study_id: str = "tran",
+    probes: list[str] | None = None,
+    tstep: float = 1e-8,
+    tstop: float = 5e-7,
+    analysis_overrides: dict | None = None,
+) -> dict:
+    analysis = {"tstep": tstep, "tstop": tstop}
+    if analysis_overrides is not None:
+        analysis.update(analysis_overrides)
+    return {
+        "id": study_id,
+        "name": "Transient analysis",
+        "type": "tran",
+        "probes": probes if probes is not None else ["/Vout"],
+        "analysis": analysis,
+    }
+
+
+def bjt_config(studies: list[dict]) -> dict:
+    return {"project": str(BJT_SCHEMATIC), "studies": studies}
+
+
+def read_csv_rows(path: Path) -> list[list[str]]:
+    with path.open(newline="") as handle:
+        return list(csv.reader(handle))
 
 
 # --- successful runs ---
@@ -201,6 +230,63 @@ def test_run_rejects_unsupported_study_type(tmp_path, capsys):
     assert "unsupported type" in captured.err
 
 
+def test_run_unsupported_study_type_message_names_both_supported_types(tmp_path, capsys):
+    study = op_study()
+    study["type"] = "sweep"
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "'op'" in captured.err
+    assert "'tran'" in captured.err
+
+
+def test_run_rejects_tran_study_missing_analysis(tmp_path, capsys):
+    study = tran_study()
+    del study["analysis"]
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "analysis" in captured.err
+
+
+def test_run_rejects_tran_study_analysis_not_an_object(tmp_path, capsys):
+    study = tran_study()
+    study["analysis"] = "not-an-object"
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "analysis" in captured.err
+
+
+def test_run_rejects_tran_study_missing_tstep(tmp_path, capsys):
+    study = tran_study()
+    del study["analysis"]["tstep"]
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "tstep" in captured.err
+
+
+def test_run_rejects_tran_study_missing_tstop(tmp_path, capsys):
+    study = tran_study()
+    del study["analysis"]["tstop"]
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "tstop" in captured.err
+
+
 def test_run_rejects_missing_netlist_sibling(tmp_path, capsys):
     schematic = tmp_path / "orphan.kicad_sch"
     schematic.write_text("")
@@ -318,6 +404,139 @@ def test_run_operating_point_returns_multiple_voltages():
 
     assert voltages["/Vb"] == pytest.approx(0, abs=1e-6)
     assert voltages["/Vout"] == pytest.approx(5, rel=0.01)
+
+
+# --- transient studies: config validation and result rendering ---
+
+
+def test_run_reports_tran_study_csv_path_in_text_output(tmp_path, capsys):
+    config_path = write_config(tmp_path, bjt_config([tran_study()]))
+
+    assert main(["run", str(config_path)]) == 0
+
+    captured = capsys.readouterr()
+    expected_csv = tmp_path / "tran._Vout.csv"
+    assert captured.out == f"== Transient analysis (tran) ==\n/Vout: {expected_csv}\n"
+    assert captured.err == ""
+
+
+def test_run_json_output_for_successful_tran_study(tmp_path, capsys):
+    config_path = write_config(tmp_path, bjt_config([tran_study()]))
+
+    assert main(["run", "--json", str(config_path)]) == 0
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    expected_csv = str(tmp_path / "tran._Vout.csv")
+    assert payload == {
+        "studies": [
+            {
+                "id": "tran",
+                "name": "Transient analysis",
+                "status": "ok",
+                "probes": {"/Vout": expected_csv},
+            }
+        ]
+    }
+
+
+def test_run_tran_study_missing_probe_isolates_failure(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        bjt_config(
+            [
+                op_study("dc", probes=["/Vout"]),
+                tran_study("tran", probes=["/missing"]),
+            ]
+        ),
+    )
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "/Vout: 5" in captured.out
+    assert "== Transient analysis (tran) ==" in captured.out
+    assert "ERROR:" in captured.out
+    assert "/missing" in captured.out
+    assert not (tmp_path / "tran._missing.csv").exists()
+
+
+# --- transient studies: CSV output and --output-dir ---
+
+
+def test_run_writes_one_csv_per_probe_with_header_and_rows(tmp_path):
+    config_path = write_config(
+        tmp_path, bjt_config([tran_study(probes=["/Vin", "/Vout"])])
+    )
+
+    assert main(["run", str(config_path)]) == 0
+
+    for probe, filename in [("/Vin", "tran._Vin.csv"), ("/Vout", "tran._Vout.csv")]:
+        csv_path = tmp_path / filename
+        assert csv_path.is_file()
+        rows = read_csv_rows(csv_path)
+        assert rows[0] == ["time", probe]
+        assert len(rows) > 2
+        for row in rows[1:]:
+            assert len(row) == 2
+            float(row[0])
+            float(row[1])
+
+
+def test_run_tran_csv_defaults_to_config_directory(tmp_path):
+    config_path = write_config(tmp_path, bjt_config([tran_study()]))
+
+    assert main(["run", str(config_path)]) == 0
+
+    assert (tmp_path / "tran._Vout.csv").is_file()
+
+
+def test_run_tran_csv_written_to_output_dir_when_given(tmp_path):
+    config_path = write_config(tmp_path, bjt_config([tran_study()]))
+    output_dir = tmp_path / "out"
+
+    assert main(["run", "--output-dir", str(output_dir), str(config_path)]) == 0
+
+    assert (output_dir / "tran._Vout.csv").is_file()
+    assert not (tmp_path / "tran._Vout.csv").exists()
+
+
+def test_run_help_shows_output_dir_flag(capsys):
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+
+    captured = capsys.readouterr()
+    assert "--output-dir" in captured.out
+
+
+# --- run_transient and sanitize_probe_name (2.1, 2.2, 3.1) ---
+
+
+def test_run_transient_returns_waveform_with_multiple_points():
+    waveforms = cli.run_transient(
+        BJT_NETLIST, ["/Vout"], {"tstep": 1e-8, "tstop": 5e-7}
+    )
+
+    assert len(waveforms["/Vout"]) > 1
+    for time, _value in waveforms["/Vout"]:
+        assert isinstance(time, float)
+
+
+def test_run_transient_raises_lookup_error_for_missing_probe():
+    with pytest.raises(LookupError):
+        cli.run_transient(BJT_NETLIST, ["/missing"], {"tstep": 1e-8, "tstop": 5e-7})
+
+
+def test_sanitize_probe_name_replaces_slash():
+    assert cli.sanitize_probe_name("/Vout") == "_Vout"
+
+
+def test_sanitize_probe_name_replaces_other_unsafe_characters():
+    assert cli.sanitize_probe_name("V(out)") == "V_out_"
+
+
+def test_sanitize_probe_name_preserves_safe_characters():
+    assert cli.sanitize_probe_name("R1.node-2_a") == "R1.node-2_a"
 
 
 # --- op subcommand removed (4.1) ---

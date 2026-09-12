@@ -1,7 +1,9 @@
 """Command-line interface for kicadspice."""
 
 import argparse
+import csv
 import json
+import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,6 +62,65 @@ def run_operating_point(netlist_path: Path, node_names: list[str]) -> dict[str, 
         return voltages
 
 
+def run_transient(
+    netlist_path: Path, node_names: list[str], analysis: dict[str, Any]
+) -> dict[str, list[tuple[float, float]]]:
+    """Run a transient analysis and return each node's full time/voltage waveform."""
+    netlist = netlist_path.read_text()
+
+    with TemporaryDirectory() as output_directory:
+        temporary_netlist = Path(output_directory) / netlist_path.name
+        temporary_netlist.write_text(netlist)
+        editor = SpiceEditor(temporary_netlist)
+        instruction = f".tran {analysis['tstep']} {analysis['tstop']}"
+        if analysis.get("tstart") is not None:
+            instruction += f" {analysis['tstart']}"
+        if analysis.get("uic"):
+            instruction += " uic"
+        editor.add_instruction(instruction)
+        runner = SimRunner(
+            simulator=NGspiceSimulator,
+            output_folder=output_directory,
+            verbose=False,
+        )
+        task = runner.run(editor, exe_log=True)
+        runner.wait_completion()
+
+        if task is None:
+            raise RuntimeError("ngspice did not start the transient analysis.")
+        if task.retcode != 0:
+            message = "ngspice could not complete the transient analysis."
+            if task.exception_text:
+                message += f"\n{task.exception_text}"
+            elif task.log_file is not None and Path(task.log_file).is_file():
+                log_text = Path(task.log_file).read_text(errors="ignore").strip()
+                if log_text:
+                    message += f"\nSimulator output:\n{log_text}"
+            raise RuntimeError(message)
+        if task.raw_file is None:
+            raise RuntimeError("ngspice did not produce a transient raw file.")
+
+        raw = RawRead(task.raw_file, traces_to_read="*", dialect="ngspice", verbose=False)
+        times = [float(t) for t in raw.get_wave("time")]
+        waveforms: dict[str, list[tuple[float, float]]] = {}
+        for node_name in node_names:
+            trace_name = f"V({node_name})"
+            try:
+                values = raw.get_wave(trace_name)
+            except (IndexError, KeyError):
+                raise LookupError(f"Node {node_name!r} is not present in the transient results.") from None
+            waveforms[node_name] = list(zip(times, (float(v) for v in values)))
+        return waveforms
+
+
+_UNSAFE_PROBE_CHARS = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def sanitize_probe_name(name: str) -> str:
+    """Replace every character outside [A-Za-z0-9._-] with '_' for use in a filename."""
+    return _UNSAFE_PROBE_CHARS.sub("_", name)
+
+
 def load_config(config_path: Path) -> dict[str, Any]:
     """Read and parse a study configuration file, raising ConfigError on failure."""
     try:
@@ -76,7 +137,8 @@ def load_config(config_path: Path) -> dict[str, Any]:
 
 
 REQUIRED_STUDY_FIELDS = ("id", "name", "type", "probes")
-SUPPORTED_STUDY_TYPES = {"op"}
+SUPPORTED_STUDY_TYPES = {"op", "tran"}
+REQUIRED_TRAN_ANALYSIS_FIELDS = ("tstep", "tstop")
 
 
 def validate_config(data: dict[str, Any]) -> None:
@@ -99,7 +161,18 @@ def validate_config(data: dict[str, Any]) -> None:
             raise ConfigError(f"Duplicate study id {study_id!r}.")
         seen_ids.add(study_id)
         if study["type"] not in SUPPORTED_STUDY_TYPES:
-            raise ConfigError(f"Study {study_id!r} has unsupported type {study['type']!r}; only 'op' is supported.")
+            raise ConfigError(
+                f"Study {study_id!r} has unsupported type {study['type']!r}; only 'op' and 'tran' are supported."
+            )
+        if study["type"] == "tran":
+            analysis = study.get("analysis")
+            if not isinstance(analysis, dict):
+                raise ConfigError(f"Study {study_id!r} is missing the required 'analysis' object for a 'tran' study.")
+            for analysis_field in REQUIRED_TRAN_ANALYSIS_FIELDS:
+                if analysis_field not in analysis:
+                    raise ConfigError(
+                        f"Study {study_id!r} is missing the required 'analysis.{analysis_field}' field."
+                    )
 
 
 def resolve_netlist(config_path: Path, project: str) -> Path:
@@ -123,13 +196,30 @@ def select_studies(studies: list[dict[str, Any]], study_id: str | None) -> list[
     raise ConfigError(f"No study with id {study_id!r} in config.")
 
 
-def run_study(netlist_path: Path, study: dict[str, Any]) -> dict[str, Any]:
+def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tuple[float, float]]) -> str:
+    """Write one probe's waveform to a CSV file and return the written path as a string."""
+    csv_path = output_dir / f"{study_id}.{sanitize_probe_name(probe)}.csv"
+    with csv_path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time", probe])
+        writer.writerows(points)
+    return str(csv_path)
+
+
+def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> dict[str, Any]:
     """Run one study and return its result, isolating simulation/lookup failures to this study."""
     try:
-        voltages = run_operating_point(netlist_path, study["probes"])
+        if study["type"] == "tran":
+            waveforms = run_transient(netlist_path, study["probes"], study["analysis"])
+            probes: dict[str, Any] = {
+                probe: _write_tran_csv(output_dir, study["id"], probe, points)
+                for probe, points in waveforms.items()
+            }
+        else:
+            probes = run_operating_point(netlist_path, study["probes"])
     except (RuntimeError, LookupError, SpiceReadException) as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
-    return {"id": study["id"], "name": study["name"], "status": "ok", "probes": voltages}
+    return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 
 
 def render_text(results: list[dict[str, Any]]) -> str:
@@ -137,8 +227,8 @@ def render_text(results: list[dict[str, Any]]) -> str:
     for result in results:
         lines.append(f"== {result['name']} ({result['id']}) ==")
         if result["status"] == "ok":
-            for node, voltage in result["probes"].items():
-                lines.append(f"{node}: {voltage:g} V")
+            for node, value in result["probes"].items():
+                lines.append(f"{node}: {value:g} V" if isinstance(value, float) else f"{node}: {value}")
         else:
             lines.append(f"ERROR: {result['error']}")
     return "\n".join(lines)
@@ -148,7 +238,7 @@ def render_json(results: list[dict[str, Any]]) -> str:
     return json.dumps({"studies": results}, indent=2)
 
 
-def report_run(config: str, study_id: str | None, as_json: bool) -> int:
+def report_run(config: str, study_id: str | None, as_json: bool, output_dir: str | None = None) -> int:
     config_path = Path(config)
 
     try:
@@ -160,7 +250,10 @@ def report_run(config: str, study_id: str | None, as_json: bool) -> int:
         print(error, file=sys.stderr)
         return 1
 
-    results = [run_study(netlist_path, study) for study in studies]
+    effective_output_dir = Path(output_dir) if output_dir else config_path.parent
+    effective_output_dir.mkdir(parents=True, exist_ok=True)
+
+    results = [run_study(netlist_path, study, effective_output_dir) for study in studies]
 
     print(render_json(results) if as_json else render_text(results))
 
@@ -191,9 +284,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write results as a single JSON document instead of grouped text",
     )
+    run_parser.add_argument(
+        "--output-dir",
+        dest="output_dir",
+        help="directory to write study output artifacts to; defaults to the config file's directory",
+    )
     args = parser.parse_args(argv)
     if args.command == "run":
-        return report_run(args.config, args.study, args.as_json)
+        return report_run(args.config, args.study, args.as_json, args.output_dir)
     parser.print_help()
     return 2
 
