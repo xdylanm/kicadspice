@@ -7,6 +7,16 @@
             "name":"DC analysis",
             "type":"op",
             "probes": ["/Vout", "/Vb"]
+        },
+        {
+            "id":"tran",
+            "name":"Transient analysis",
+            "type":"tran",
+            "analysis": {
+                "tstep": 1e-8,
+                "tstop": 2e-6
+            },
+            "probes": ["/Vin", "/Vout"]
         }
     ]
 }
