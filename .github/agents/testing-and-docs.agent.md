@@ -1,7 +1,7 @@
 ---
 name: testing-and-docs
 description: Writes or updates tests and documentation directly from an OpenSpec change spec, before any implementation exists
-tools: [vscode, execute, read, ms-python.python/getPythonEnvironmentInfo, ms-python.python/getPythonExecutableCommand, edit, search, web, todo]
+tools: [vscode, execute, read, ms-python.python/getPythonEnvironmentInfo, ms-python.python/getPythonExecutableCommand, edit, search, todo]
 model: Claude Sonnet 5 (copilot)
 handoffs:
   - label: Implement against Tests and Docs

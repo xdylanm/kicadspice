@@ -1,7 +1,7 @@
 ---
 name: archive-change
 description: Archive an OpenSpec change after it has been implemented and approved in review.
-tools: [vscode, execute, read, ms-python.python/getPythonEnvironmentInfo, ms-python.python/getPythonExecutableCommand, edit, search, web, todo]
+tools: [vscode, execute, read, search, todo]
 model: Kimi K2.7 Code (copilot)
 ---
 
@@ -25,8 +25,10 @@ A slug, and a statement that the change passed review.
 2. Confirm every item in `openspec/changes/<slug>/tasks.md` is checked off.
    If anything is unchecked, stop and report it rather than archiving
    an incomplete change.
-3. If both checks pass, run `/opsx-archive`. If prompted to synchronize a delta spec, 
-   choose the recommended approach "sync now".
+3. If both checks pass, locate and read the actual `/opsx-archive` prompt file 
+   directly (e.g. `.github/prompts/opsx-archive.prompt.md` — search for it if 
+   the path differs). Restate its steps as a checklist, then execute against 
+   that checklist, and if prompted to synchronize a delta spec, choose the recommended approach "sync now".
 4. Commit the archive step on its own (the merged spec update plus the
    removal of the change folder) as a single, clean commit — don't bundle
    it with anything else.
@@ -34,8 +36,8 @@ A slug, and a statement that the change passed review.
 
 # Boundaries
 
-- Never edit implementation, test, or spec content for any reason,
-  including to fix a validation failure. Report and stop.
+- Never make any edit beyond what /opsx-archive's own sync performs. Never edit 
+  implementation, test, or spec content for any reason, including to fix a validation failure. Report and stop.
 - Never re-evaluate whether the review verdict itself was correct — that's
   out of scope here. If you disagree with a PASS that was given, that's a
   process problem to raise separately, not something to act on unilaterally

@@ -23,6 +23,16 @@ context: |
   - lightweight, concise, and example-based documentation is preferred
   - document usage in docs/usage.md 
   - document API in docs/api.md
+  Design principles: 
+  - Follow the design principles outlined in the README.md file.
+  - spicelib is the *only* boundary to ngspice. No modules should parse a netlist. 
+    If spicelib doesn't expose a feature, that's a signal to extend the upstream fork.
+    Don't duplicate parsing logic locally.
+  - Path portability applies to controller code as much as to the KiCad
+    schematic side: never hardcode an absolute path to the model repo or
+    project root; resolve everything relative to a configurable project
+    root, the same way schematic Sim.Library fields use KiCad project
+    variables instead of absolute paths.
   
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
