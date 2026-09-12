@@ -34,7 +34,7 @@ The command SHALL fail before running any study, exit with a nonzero status, and
 By default, the command SHALL write one grouped, human-readable section per executed study to standard output. For a successful `"op"` study, the section SHALL identify the study and each probed node's voltage in volts. For a successful `"tran"` study, the section SHALL identify the study and list the CSV file path written for each probe. For a failed study, the section SHALL report an error message. When invoked with `--json`, the command SHALL instead write a single JSON document to standard output containing one entry per executed study with its `id`, `name`, a `status` of `"ok"` or `"error"`, and either: for a successful `"op"` study, a `probes` object mapping node name to voltage; for a successful `"tran"` study, a `probes` object mapping node name to the written CSV file path; or, for a failed study, an `error` message.
 
 #### Scenario: Default text output for a successful study
-- **WHEN** a study with type `"op"` and probe `/Vout` succeeds
+- **WHEN** a study with probe `/Vout` succeeds
 - **THEN** standard output identifies the study and reports `/Vout`'s voltage in volts
 
 #### Scenario: Default text output for a successful tran study

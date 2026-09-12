@@ -7,7 +7,7 @@ Allow command-line users to obtain a named node's DC operating-point voltage fro
 ## Requirements
 
 ### Requirement: Structured study configuration command
-The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (a `.kicad_sch` path) and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` list of node names. The command SHALL accept an optional `--study <id>` flag; when given, only the matching study SHALL run; when omitted, every study in the configuration SHALL run.
+The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (a `.kicad_sch` path) and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` list of node names. A study whose `type` is `"tran"` SHALL additionally declare an `analysis` object with transient timing parameters. The command SHALL accept an optional `--study <id>` flag; when given, only the matching study SHALL run; when omitted, every study in the configuration SHALL run. The command SHALL accept an optional `--output-dir <dir>` flag naming the directory where study output artifacts (such as transient waveform CSV files) are written; when omitted, output artifacts SHALL be written to the configuration file's directory.
 
 #### Scenario: Run every study in a configuration
 - **WHEN** a user runs `kicadspice run config.json` with a configuration containing one or more studies
@@ -18,7 +18,7 @@ The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study config
 - **THEN** the command runs only that study and reports its outcome
 
 #### Scenario: Only operating-point studies are supported
-- **WHEN** a study's `type` is not `"op"`
+- **WHEN** a study's `type` is neither `"op"` nor `"tran"`
 - **THEN** the command fails before running any study and identifies the unsupported type on standard error
 
 ### Requirement: Netlist resolution from project convention
@@ -40,7 +40,7 @@ Each requested study SHALL run and report independently of the others: a failure
 - **THEN** the command reports a successful outcome for each succeeding study, an error outcome for the failing study, and exits with a nonzero status
 
 ### Requirement: Config-level validation failures
-The command SHALL fail before running any study, exit with a nonzero status, and write an actionable diagnostic to standard error when: the configuration file cannot be parsed as JSON; a required field (`project`, `studies`, a study's `id`, `type`, or `probes`) is missing; two studies share the same `id`; the `project`'s netlist cannot be resolved; a `--study` value does not match any study's `id`; or a study's `type` is unsupported.
+The command SHALL fail before running any study, exit with a nonzero status, and write an actionable diagnostic to standard error when: the configuration file cannot be parsed as JSON; a required field (`project`, `studies`, a study's `id`, `type`, or `probes`) is missing; a `"tran"` study is missing its `analysis` object or the `analysis` object is missing `tstep` or `tstop`; two studies share the same `id`; the `project`'s netlist cannot be resolved; a `--study` value does not match any study's `id`; or a study's `type` is unsupported.
 
 #### Scenario: Unknown --study id
 - **WHEN** a user runs `kicadspice run --study <id> config.json` and no study in the configuration has that `id`
@@ -50,13 +50,40 @@ The command SHALL fail before running any study, exit with a nonzero status, and
 - **WHEN** a configuration contains two or more studies with the same `id`
 - **THEN** the command fails before running any study and identifies the duplicate id on standard error
 
+#### Scenario: Tran study missing analysis parameters
+- **WHEN** a study's `type` is `"tran"` and its `analysis` object is missing or lacks `tstep` or `tstop`
+- **THEN** the command fails before running any study and identifies the missing analysis parameter on standard error
+
 ### Requirement: Text and JSON study result output
-By default, the command SHALL write one grouped, human-readable section per executed study to standard output, identifying the study and each probed node's voltage in volts, or an error message if the study failed. When invoked with `--json`, the command SHALL instead write a single JSON document to standard output containing one entry per executed study with its `id`, `name`, a `status` of `"ok"` or `"error"`, and either a `probes` object mapping node name to voltage or an `error` message.
+By default, the command SHALL write one grouped, human-readable section per executed study to standard output. For a successful `"op"` study, the section SHALL identify the study and each probed node's voltage in volts. For a successful `"tran"` study, the section SHALL identify the study and list the CSV file path written for each probe. For a failed study, the section SHALL report an error message. When invoked with `--json`, the command SHALL instead write a single JSON document to standard output containing one entry per executed study with its `id`, `name`, a `status` of `"ok"` or `"error"`, and either: for a successful `"op"` study, a `probes` object mapping node name to voltage; for a successful `"tran"` study, a `probes` object mapping node name to the written CSV file path; or, for a failed study, an `error` message.
 
 #### Scenario: Default text output for a successful study
 - **WHEN** a study with probe `/Vout` succeeds
 - **THEN** standard output identifies the study and reports `/Vout`'s voltage in volts
 
+#### Scenario: Default text output for a successful tran study
+- **WHEN** a study with type `"tran"` and probe `/Vout` succeeds
+- **THEN** standard output identifies the study and reports the CSV file path written for `/Vout`
+
 #### Scenario: JSON output for mixed outcomes
 - **WHEN** `kicadspice run --json config.json` runs a configuration where one study succeeds and another fails
 - **THEN** standard output is a single JSON document with one entry per study, the successful study's entry containing a `probes` map, and the failed study's entry containing an `error` message
+
+### Requirement: Transient analysis waveform CSV output
+When a `"tran"` study runs, the command SHALL perform one transient simulation using the study's `analysis` parameters (`tstep`, `tstop`, and optionally `tstart` and `uic`) and, for each of the study's `probes`, write one CSV file containing the probe's waveform: a header row of `time,<probe>` followed by one row per simulation time point with the elapsed time and the probe's value. Each CSV file SHALL be named `<study-id>.<sanitized-probe>.csv`, written to the effective output directory (the `--output-dir` value, or the configuration file's directory when `--output-dir` is omitted), where `<sanitized-probe>` is the probe name with every `/` or other filesystem-unsafe character replaced with `_`. A probe absent from the transient simulation results SHALL cause that study to fail, isolated from other requested studies, consistent with per-study execution and failure isolation.
+
+#### Scenario: CSV file written per probe
+- **WHEN** a `"tran"` study with `id` `"tran"` and probe `/Vout` succeeds
+- **THEN** the command writes a CSV file named `tran._Vout.csv` in the effective output directory, with a header row `time,/Vout` followed by one row per simulation time point
+
+#### Scenario: Output directory defaults to the configuration file's directory
+- **WHEN** a user runs `kicadspice run config.json` without `--output-dir` and a `"tran"` study succeeds
+- **THEN** the command writes that study's CSV files into the same directory as `config.json`
+
+#### Scenario: Output directory overridden by --output-dir
+- **WHEN** a user runs `kicadspice run --output-dir <dir> config.json` and a `"tran"` study succeeds
+- **THEN** the command writes that study's CSV files into `<dir>`
+
+#### Scenario: Probed node absent from transient results
+- **WHEN** a `"tran"` study's probe is absent from the transient simulation results
+- **THEN** the command reports an error outcome for that study, writes no CSV file for it, and other requested studies still run and report their own outcome

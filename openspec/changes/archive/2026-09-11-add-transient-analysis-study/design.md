@@ -38,9 +38,9 @@ Alternative considered: writing CSVs inside `run_transient` itself. Rejected bec
 
 ## Risks / Trade-offs
 
-- [Sanitizing to `[A-Za-z0-9._-]` could collide two distinct probe names onto the same filename (e.g. `/Vout` and `.Vout` both becoming `_Vout` or `.Vout` under different rules)] -> Accepted for this scope; the config already requires unique study `id`s, and probe lists within a study are expected to be small and distinct enough in practice. Revisit with a collision check if this becomes a real problem.
-- [Transient raw files can be large for long/fine-grained sweeps, and this change reads the full waveform into memory via `RawRead` before writing CSV] -> Accepted; matches the existing `RawRead`-based `"op"` path and keeps the implementation simple. Streaming directly from the raw file would be a follow-up if memory becomes an issue.
-- [`--output-dir` writing to an existing directory could silently overwrite CSV files from a previous run] -> Accepted as the simplest behavior consistent with re-running any study; no new data is at risk since these are generated artifacts, not user input.
+- Sanitizing to `[A-Za-z0-9._-]` could collide two distinct probe names onto the same filename (e.g. `/Vout` and `.Vout` both becoming `_Vout` or `.Vout` under different rules)] -> Accepted for this scope; the config already requires unique study `id`s, and probe lists within a study are expected to be small and distinct enough in practice. Revisit with a collision check if this becomes a real problem.
+- Transient raw files can be large for long/fine-grained sweeps, and this change reads the full waveform into memory via `RawRead` before writing CSV] -> Accepted; matches the existing `RawRead`-based `"op"` path and keeps the implementation simple. Streaming directly from the raw file would be a follow-up if memory becomes an issue.
+- `--output-dir` writing to an existing directory could silently overwrite CSV files from a previous run] -> Accepted as the simplest behavior consistent with re-running any study; no new data is at risk since these are generated artifacts, not user input.
 
 ## Migration Plan
 
