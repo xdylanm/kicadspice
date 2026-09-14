@@ -30,13 +30,20 @@ def divider_config(studies: list[dict]) -> dict:
     return {"project": str(DIVIDER_SCHEMATIC), "studies": studies}
 
 
-def op_study(study_id: str = "dc", probes: list[str] | None = None) -> dict:
-    return {
+def op_study(
+    study_id: str = "dc",
+    probes: list[str] | None = None,
+    parameters: list[dict] | None = None,
+) -> dict:
+    study = {
         "id": study_id,
         "name": "DC analysis",
         "type": "op",
         "probes": probes if probes is not None else ["/Vout"],
     }
+    if parameters is not None:
+        study["parameters"] = parameters
+    return study
 
 
 def tran_study(
@@ -309,6 +316,76 @@ def test_run_rejects_unknown_study_id(tmp_path, capsys):
     assert "No study with id 'missing'" in captured.err
 
 
+# --- config-level failures: parameters shape validation ---
+
+
+def test_run_rejects_non_list_parameters(tmp_path, capsys):
+    study = op_study()
+    study["parameters"] = "R1"
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_run_rejects_non_object_parameters_entry(tmp_path, capsys):
+    study = op_study(parameters=["R1"])
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_run_rejects_parameters_entry_missing_ref(tmp_path, capsys):
+    study = op_study(parameters=[{"value": "40k"}])
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_run_rejects_parameters_entry_missing_value(tmp_path, capsys):
+    study = op_study(parameters=[{"ref": "R1"}])
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_run_rejects_parameters_entry_with_empty_ref(tmp_path, capsys):
+    study = op_study(parameters=[{"ref": "", "value": "40k"}])
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_run_rejects_parameters_entry_with_empty_value(tmp_path, capsys):
+    study = op_study(parameters=[{"ref": "R1", "value": ""}])
+    config_path = write_config(tmp_path, divider_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
 # --- per-study execution and failure isolation ---
 
 
@@ -326,6 +403,27 @@ def test_run_isolates_study_failures(tmp_path, capsys):
     assert "/Vout: 2.5 V" in captured.out
     assert "ERROR:" in captured.out
     assert "/missing" in captured.out
+
+
+def test_run_isolates_study_failure_for_unknown_parameter_ref(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        divider_config(
+            [
+                op_study("dc", probes=["/Vout"]),
+                op_study(
+                    "bad", probes=["/Vout"], parameters=[{"ref": "R99", "value": "1k"}]
+                ),
+            ]
+        ),
+    )
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert "/Vout: 2.5 V" in captured.out
+    assert "ERROR:" in captured.out
+    assert "R99" in captured.out
 
 
 def test_run_reports_simulation_failure(monkeypatch, tmp_path, capsys):
@@ -404,6 +502,55 @@ def test_run_operating_point_returns_multiple_voltages():
 
     assert voltages["/Vb"] == pytest.approx(0, abs=1e-6)
     assert voltages["/Vout"] == pytest.approx(5, rel=0.01)
+
+
+# --- parameter overrides (study value parameterization) ---
+
+
+def test_run_operating_point_applies_parameter_override():
+    original_contents = DIVIDER_NETLIST.read_bytes()
+
+    voltages = cli.run_operating_point(
+        DIVIDER_NETLIST, ["/Vout"], parameters=[{"ref": "R1", "value": "40k"}]
+    )
+
+    assert voltages["/Vout"] == pytest.approx(1.0, rel=0.01)
+    assert DIVIDER_NETLIST.read_bytes() == original_contents
+
+
+def test_run_reports_parameter_override_result(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        divider_config(
+            [op_study("dc", parameters=[{"ref": "R1", "value": "40k"}])]
+        ),
+    )
+
+    assert main(["run", str(config_path)]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == "== DC analysis (dc) ==\n/Vout: 1 V\n"
+    assert captured.err == ""
+
+
+def test_run_parameters_are_isolated_per_study(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        divider_config(
+            [
+                op_study("low", parameters=[{"ref": "R1", "value": "40k"}]),
+                op_study("high", parameters=[{"ref": "R1", "value": "90k"}]),
+            ]
+        ),
+    )
+
+    assert main(["run", "--json", str(config_path)]) == 0
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    results = {study["id"]: study["probes"]["/Vout"] for study in payload["studies"]}
+    assert results["low"] == pytest.approx(1.0, rel=0.01)
+    assert results["high"] == pytest.approx(0.5, rel=0.01)
 
 
 # --- transient studies: config validation and result rendering ---

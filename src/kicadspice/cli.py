@@ -11,6 +11,7 @@ from typing import Any
 
 from kicadspice import __version__
 from spicelib import SimRunner, SpiceEditor
+from spicelib.editor.editor_errors import ComponentNotFoundError
 from spicelib.raw.raw_classes import SpiceReadException
 from spicelib.raw.raw_read import RawRead
 from spicelib.simulators.ngspice_simulator import NGspiceSimulator
@@ -20,7 +21,9 @@ class ConfigError(Exception):
     """A problem with the study configuration itself, found before any study runs."""
 
 
-def run_operating_point(netlist_path: Path, node_names: list[str]) -> dict[str, float]:
+def run_operating_point(
+    netlist_path: Path, node_names: list[str], parameters: list[dict[str, str]] | None = None
+) -> dict[str, float]:
     """Run an operating-point analysis and return the voltage at each of node_names."""
     netlist = netlist_path.read_text()
 
@@ -28,6 +31,8 @@ def run_operating_point(netlist_path: Path, node_names: list[str]) -> dict[str, 
         temporary_netlist = Path(output_directory) / netlist_path.name
         temporary_netlist.write_text(netlist)
         editor = SpiceEditor(temporary_netlist)
+        for parameter in parameters or []:
+            editor.set_component_value(parameter["ref"], parameter["value"])
         editor.add_instruction(".op")
         runner = SimRunner(
             simulator=NGspiceSimulator,
@@ -63,7 +68,10 @@ def run_operating_point(netlist_path: Path, node_names: list[str]) -> dict[str, 
 
 
 def run_transient(
-    netlist_path: Path, node_names: list[str], analysis: dict[str, Any]
+    netlist_path: Path,
+    node_names: list[str],
+    analysis: dict[str, Any],
+    parameters: list[dict[str, str]] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
     netlist = netlist_path.read_text()
@@ -72,6 +80,8 @@ def run_transient(
         temporary_netlist = Path(output_directory) / netlist_path.name
         temporary_netlist.write_text(netlist)
         editor = SpiceEditor(temporary_netlist)
+        for parameter in parameters or []:
+            editor.set_component_value(parameter["ref"], parameter["value"])
         instruction = f".tran {analysis['tstep']} {analysis['tstop']}"
         if analysis.get("tstart") is not None:
             instruction += f" {analysis['tstart']}"
@@ -173,6 +183,26 @@ def validate_config(data: dict[str, Any]) -> None:
                     raise ConfigError(
                         f"Study {study_id!r} is missing the required 'analysis.{analysis_field}' field."
                     )
+        if "parameters" in study:
+            parameters = study["parameters"]
+            if not isinstance(parameters, list):
+                raise ConfigError(f"Study {study_id!r} has a 'parameters' field that must be a list.")
+            for param_index, parameter in enumerate(parameters):
+                if not isinstance(parameter, dict):
+                    raise ConfigError(
+                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        "must be an object."
+                    )
+                if not parameter.get("ref"):
+                    raise ConfigError(
+                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        "missing a non-empty 'ref'."
+                    )
+                if not parameter.get("value"):
+                    raise ConfigError(
+                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        "missing a non-empty 'value'."
+                    )
 
 
 def resolve_netlist(config_path: Path, project: str) -> Path:
@@ -208,16 +238,17 @@ def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tu
 
 def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> dict[str, Any]:
     """Run one study and return its result, isolating simulation/lookup failures to this study."""
+    parameters = study.get("parameters", [])
     try:
         if study["type"] == "tran":
-            waveforms = run_transient(netlist_path, study["probes"], study["analysis"])
+            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters)
             probes: dict[str, Any] = {
                 probe: _write_tran_csv(output_dir, study["id"], probe, points)
                 for probe, points in waveforms.items()
             }
         else:
-            probes = run_operating_point(netlist_path, study["probes"])
-    except (RuntimeError, LookupError, SpiceReadException) as error:
+            probes = run_operating_point(netlist_path, study["probes"], parameters)
+    except (RuntimeError, LookupError, SpiceReadException, ComponentNotFoundError, ValueError) as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 

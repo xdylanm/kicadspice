@@ -91,4 +91,38 @@ In text output, a successful `"tran"` study lists the CSV file path written
 for each probe; with `--json`, its `probes` object maps each probe name to
 the written file path (instead of a voltage, as for `"op"` studies).
 
+## Parameter Overrides
+
+A study may declare a `parameters` list to override named components' values
+before that study's simulation runs. Each entry is an object with a `ref`
+(a component reference from the resolved netlist, e.g. `R1`) and a `value`
+to set on it (e.g. `47k`):
+
+```json
+{
+    "project": "basic_R_divider.kicad_sch",
+    "studies": [
+        {
+            "id": "dc",
+            "name": "DC analysis",
+            "type": "op",
+            "probes": ["/Vout"],
+            "parameters": [{"ref": "R1", "value": "47k"}]
+        }
+    ]
+}
+```
+
+Overrides apply only to the study that declares them, on a private copy of
+the netlist, and do not affect other studies in the same configuration —
+comparing behavior across a component value means declaring one study per
+value. A `parameters` entry whose `ref` does not exist in the netlist is a
+failure for that study only: other requested studies still run and report
+their own outcome, and the command exits with a nonzero status.
+
+`parameters` is optional; a study without it runs unmodified. Each entry
+must be an object with non-empty `ref` and `value` fields — a malformed
+`parameters` entry is a config-level failure reported before any study runs.
+
+
 
