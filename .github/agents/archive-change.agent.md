@@ -29,8 +29,8 @@ A slug, and a statement that the change passed review.
    directly (e.g. `.github/prompts/opsx-archive.prompt.md` — search for it if 
    the path differs). Restate its steps as a checklist, then execute against 
    that checklist, and if prompted to synchronize a delta spec, choose the recommended approach "sync now".
-4. Commit the archive step on its own (the merged spec update plus the
-   removal of the change folder) as a single, clean commit — don't bundle
+4. Commit the archive step on its own (the merged spec update — specs, design, 
+    proposal, tasks — plus the removal of the change folder) as a single, clean commit — don't bundle
    it with anything else.
 5. Report: slug archived, validate result, commit reference. Nothing more.
 

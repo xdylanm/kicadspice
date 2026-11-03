@@ -1786,6 +1786,15 @@
 				(hide yes)
 			)
 		)
+		(property "Sim.Params" "bf=150"
+			(at 135.89 90.17 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
 		(pin "3"
 			(uuid "c92643f3-337e-42ec-9029-2517515eebb6")
 		)
@@ -1928,10 +1937,10 @@
 			)
 		)
 		(pin "2"
-			(uuid "57a9a676-d01a-421c-bebc-9d31d03a0ed4")
+			(uuid "57a9a676-d01a-421c-bebc-9d31d03a0ed5")
 		)
 		(pin "1"
-			(uuid "d8cc7153-12f6-4a75-9282-d2b518f6907d")
+			(uuid "d8cc7153-12f6-4a75-9282-d2b518f6907e")
 		)
 		(instances
 			(project "bjt_inverter"
