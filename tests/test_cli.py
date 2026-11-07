@@ -739,3 +739,118 @@ def test_run_reports_simulator_failure_with_output(monkeypatch, tmp_path, capsys
 
     out = capsys.readouterr().out
     assert "could not complete" in out and "singular matrix" in out
+
+
+# --- component params (set parameters on a component) ---
+
+CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
+CLK_NETLIST = CLK_DIR / "clk_pulse.cir"
+CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
+
+
+def clk_config(studies: list[dict]) -> dict:
+    return {"project": str(CLK_SCHEMATIC), "studies": studies}
+
+
+def _prepared_text(parameters: list[dict]) -> str:
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        path = cli._prepare_netlist(CLK_NETLIST, ".op", parameters, directory)
+        return path.read_text()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"ref": "XRV1"},
+        {"ref": "XRV1", "params": {}},
+        {"ref": "XRV1", "params": ["POS"]},
+        {"ref": "XRV1", "params": {"POS": 0.3}},
+        {"ref": "XRV1", "params": {"": "0.3"}},
+        {"ref": "R1", "value": 5},
+    ],
+)
+def test_run_rejects_malformed_params_entries(tmp_path, capsys, entry):
+    config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_prepare_netlist_sets_subcircuit_param():
+    text = _prepared_text([{"ref": "XRV1", "params": {"POS": "0.3"}}])
+
+    line = next(l for l in text.splitlines() if l.startswith("XRV1"))
+    assert "POS=0.3" in line
+    assert "R=100k" in line
+
+
+def test_prepare_netlist_applies_value_and_params_in_order():
+    text = _prepared_text([{"ref": "R2", "value": "22k", "params": {"tc1": "0.001"}}])
+
+    line = next(l for l in text.splitlines() if l.startswith("R2"))
+    assert "22k" in line
+    assert "tc1=0.001" in line
+
+
+def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys):
+    def study(study_id, pos):
+        return {
+            "id": study_id,
+            "name": study_id,
+            "type": "op",
+            "probes": ["/SHIFTED"],
+            "parameters": [{"ref": "XRV1", "params": {"POS": pos}}],
+        }
+
+    config_path = write_config(
+        tmp_path, clk_config([study("low", "0.1"), study("high", "0.9")]), "clk.json"
+    )
+
+    assert main(["run", "--json", str(config_path)]) == 0
+
+    results = {s["id"]: s["probes"]["/SHIFTED"] for s in json.loads(capsys.readouterr().out)["studies"]}
+    assert results["low"] != pytest.approx(results["high"])
+
+
+def test_editing_layer_rejection_names_ref_and_param_and_is_isolated(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        divider_config(
+            [
+                op_study("ok"),
+                op_study("bad", parameters=[{"ref": "R1", "params": {"nosuch": "1"}, "value": "1k"}]),
+                op_study("bad2", parameters=[{"ref": "V1", "params": {"x": "1"}}]),
+            ]
+        ),
+    )
+
+    assert main(["run", "--json", str(config_path)]) == 1
+
+    studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
+    assert studies["ok"]["status"] == "ok"
+    assert studies["bad2"]["status"] == "error"
+    assert "V1" in studies["bad2"]["error"] and "'x'" in studies["bad2"]["error"]
+
+
+def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, capsys):
+    bad = {
+        "id": "bad",
+        "name": "bad",
+        "type": "op",
+        "probes": ["/SHIFTED"],
+        "parameters": [{"ref": "XRV1", "params": {"POS": "{undefined_var}"}}],
+    }
+    good = {"id": "good", "name": "good", "type": "op", "probes": ["/SHIFTED"]}
+    config_path = write_config(tmp_path, clk_config([bad, good]), "clk.json")
+
+    assert main(["run", "--json", str(config_path)]) == 1
+
+    studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
+    assert studies["good"]["status"] == "ok"
+    assert studies["bad"]["status"] == "error"
+    assert "undefined_var" in studies["bad"]["error"].lower() or "undefined" in studies["bad"]["error"].lower()

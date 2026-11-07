@@ -120,9 +120,25 @@ value. A `parameters` entry whose `ref` does not exist in the netlist is a
 failure for that study only: other requested studies still run and report
 their own outcome, and the command exits with a nonzero status.
 
+An entry may instead (or also) carry `params`, an object of parameter names to
+settings, for elements defined by parameters rather than a single value — e.g.
+the potentiometer `XRV1` in `clk_pulse.cir`:
+
+```json
+"parameters": [{"ref": "XRV1", "params": {"POS": "0.3"}}]
+```
+
+`value` is applied first, then each `params` item in the order listed. Which
+elements accept a value, params, or both is up to netlistmod; kicadspice does
+no checking of its own. If netlistmod refuses a setting (while editing) or
+ngspice fails to run it, that study reports an error naming the `ref` and
+parameter with the underlying reason, and other studies still run.
+
 `parameters` is optional; a study without it runs unmodified. Each entry
-must be an object with non-empty `ref` and `value` fields — a malformed
-`parameters` entry is a config-level failure reported before any study runs.
+must be an object with a non-empty `ref` and a `value`, `params`, or both
+(`value` a non-empty string; `params` a non-empty object of non-empty strings).
+A structurally malformed entry is a config-level failure reported before any
+study runs.
 
 
 
