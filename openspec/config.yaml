@@ -13,7 +13,8 @@ context: |
   - ngspice in batch mode as a simulation engine
   - KiCad for schematic capture and netlist export
   Source control:
-  - Use feature branches for new work
+  - Use feature branches for new work. Each new spec should start on a new branch using the "feat/spec-slug-name" 
+    convention. Commit the accepted spec before beginning implementation and commit the change once archived.
   - Release branches are named "release/x.y.z"
   - Main development branch is named "main"
   Testing:
@@ -26,7 +27,6 @@ context: |
   Design principles: 
   - Follow the design principles outlined in the README.md file.
   - netlistmod is the *only* boundary for editing netlists. No modules should parse a netlist.
-    If netlistmod doesn't expose a feature, that's a signal to extend netlistmod.
     Don't duplicate parsing logic locally.
   - Path portability applies to controller code as much as to the KiCad
     schematic side: never hardcode an absolute path to the model repo or
