@@ -20,10 +20,19 @@ A library for interactive SPICE simulation with KiCad and ngspice.
     * probing is handled in the controller, manual net naming where required in the KiCad schematic: this becomes the interface contract between schematic and controller
     * parameterization and parametric sweeps are managed by the controller; the KiCad netlist is treated as a single nominal configuration
     * updated component annotations (e.g. R14 -> R5) will break parameter substitutions; this is a documented limitation
-* netlistmod (../netlistmod) is the netlist editing layer of the controller
+* netlistmod (https://pypi.org/project/netlistmod/) is the netlist editing layer of the controller
     * takes the nominal netlist as input (Netlist.load)
     * manages pre-processing of the netlist to update simulation configuration, parameter substitution, etc.
     * adequate consistency checks are required (e.g. all devices have models, ground is correctly set to net 0, etc.)
 * yaml2plot (https://github.com/Jianxun/yaml2plot) is used for waveform visualization
     * supersedes the standard wave-view plotter
     
+## Continuous integration
+
+Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`, job `test`). `main` is protected: changes merge only through a pull request whose `test` check has passed and whose branch is up to date. Reproduce locally with:
+
+```bash
+pip install -e ".[dev]" && pytest
+```
+
+Tests that need `ngspice` plus the external `openjellybean` model library skip when it is unavailable (as in CI).

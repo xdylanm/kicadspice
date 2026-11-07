@@ -15,6 +15,7 @@ context: |
   Source control:
   - Use feature branches for new work. Each new spec should start on a new branch using the "feat/spec-slug-name" 
     convention. Commit the accepted spec before beginning implementation and commit the change once archived.
+  - Features merge to "main" only through a pull request with a passing CI check (no direct pushes)
   - Release branches are named "release/x.y.z"
   - Main development branch is named "main"
   Testing:
