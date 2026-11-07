@@ -27,6 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "openjellybean>=0.6.0",
 ]
 
 [project.scripts]

@@ -1,13 +1,82 @@
 """Shared test helpers."""
 
+import os
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from kicadspice.ngspice import find_ngspice
 
-def library_available() -> bool:
-    return Path("~/Source/openjellybean/jellybean.lib").expanduser().is_file() and shutil.which("ngspice") is not None
+MIN_NGSPICE_VERSION = 47
+
+# An .include/.lib line whose path ends in the library's filename, whatever the directory prefix.
+_LIBRARY_LINE = re.compile(r"^(?P<directive>\.(?:include|lib))\s+[\"']?[^\"'\n]*jellybean\.lib[\"']?[ \t]*(?P<rest>.*)$", re.I | re.M)
 
 
-needs_sim = pytest.mark.skipif(not library_available(), reason="ngspice or the openjellybean library is unavailable")
+def library_path() -> Path | None:
+    """Locate jellybean.lib: OPENJELLYBEAN_LIB if set, else the installed openjellybean package."""
+    configured = os.environ.get("OPENJELLYBEAN_LIB")
+    if configured:
+        path = Path(configured).expanduser()
+        return path if path.is_file() else None
+    try:
+        import openjellybean
+    except ImportError:
+        return None
+    path = openjellybean.library_path()
+    return path if path.is_file() else None
+
+
+def parse_ngspice_major(banner: str) -> int | None:
+    match = re.search(r"ngspice-(\d+)", banner)
+    return int(match.group(1)) if match else None
+
+
+def ngspice_major_version() -> int | None:
+    """Major version of the ngspice that kicadspice would run, or None if it is missing or unreadable."""
+    try:
+        result = subprocess.run([find_ngspice(), "-v"], capture_output=True, text=True, timeout=30)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return None
+    return parse_ngspice_major(result.stdout + result.stderr)
+
+
+def sim_unavailable_reason() -> str | None:
+    """Why simulation tests cannot run here, or None when they can."""
+    major = ngspice_major_version()
+    if major is None:
+        return f"ngspice >= {MIN_NGSPICE_VERSION} is required but was not found"
+    if major < MIN_NGSPICE_VERSION:
+        return f"ngspice >= {MIN_NGSPICE_VERSION} is required (found {major})"
+    if library_path() is None:
+        return "the openjellybean model library is unavailable (pip install openjellybean or set OPENJELLYBEAN_LIB)"
+    return None
+
+
+_reason = sim_unavailable_reason()
+needs_sim = pytest.mark.skipif(_reason is not None, reason=_reason or "")
+
+
+def localize_library(netlist_text: str, library: Path) -> str:
+    """Point every jellybean.lib include at ``library``; fail if the netlist has none."""
+    localized, count = _LIBRARY_LINE.subn(
+        lambda m: f'{m.group("directive")} "{library}"' + (f" {m.group('rest')}" if m.group("rest") else ""), netlist_text
+    )
+    if count == 0:
+        raise ValueError("netlist has no .include/.lib line for jellybean.lib")
+    return localized
+
+
+def localized_project(source_dir: Path, destination: Path, name: str, library: Path) -> Path:
+    """Copy <name>.kicad_sch and <name>.cir into destination with library includes rewritten.
+
+    Returns the schematic path. The files in source_dir are not modified.
+    """
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy(source_dir / f"{name}.kicad_sch", destination / f"{name}.kicad_sch")
+    netlist = (source_dir / f"{name}.cir").read_text()
+    (destination / f"{name}.cir").write_text(localize_library(netlist, library))
+    return destination / f"{name}.kicad_sch"

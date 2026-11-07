@@ -749,8 +749,8 @@ CLK_NETLIST = CLK_DIR / "clk_pulse.cir"
 CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
 
 
-def clk_config(studies: list[dict]) -> dict:
-    return {"project": str(CLK_SCHEMATIC), "studies": studies}
+def clk_config(studies: list[dict], schematic: Path = CLK_SCHEMATIC) -> dict:
+    return {"project": str(schematic), "studies": studies}
 
 
 def _prepared_text(parameters: list[dict]) -> str:
@@ -799,7 +799,7 @@ def test_prepare_netlist_applies_value_and_params_in_order():
 
 
 @needs_sim
-def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys):
+def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys, clk_project):
     def study(study_id, pos):
         return {
             "id": study_id,
@@ -810,7 +810,7 @@ def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys):
         }
 
     config_path = write_config(
-        tmp_path, clk_config([study("low", "0.1"), study("high", "0.9")]), "clk.json"
+        tmp_path, clk_config([study("low", "0.1"), study("high", "0.9")], clk_project), "clk.json"
     )
 
     assert main(["run", "--json", str(config_path)]) == 0
@@ -840,7 +840,7 @@ def test_editing_layer_rejection_names_ref_and_param_and_is_isolated(tmp_path, c
 
 
 @needs_sim
-def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, capsys):
+def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, capsys, clk_project):
     bad = {
         "id": "bad",
         "name": "bad",
@@ -849,7 +849,7 @@ def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, cap
         "parameters": [{"ref": "XRV1", "params": {"POS": "{undefined_var}"}}],
     }
     good = {"id": "good", "name": "good", "type": "op", "probes": ["/SHIFTED"]}
-    config_path = write_config(tmp_path, clk_config([bad, good]), "clk.json")
+    config_path = write_config(tmp_path, clk_config([bad, good], clk_project), "clk.json")
 
     assert main(["run", "--json", str(config_path)]) == 1
 
