@@ -1,7 +1,6 @@
 """Harness source rendering, validation, and run-path tests."""
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -9,6 +8,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.harness import SourceError, missing_nets, render_harness, render_source, validate_sources
+from tests.support import needs_sim
 
 CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
 CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
@@ -21,13 +21,6 @@ SIN_SOURCE = {
     "DC": 0,
     "stimulus": {"type": "SIN", "params": {"vo": -4.5, "va": 4, "f": 8}},
 }
-
-
-def library_available() -> bool:
-    return Path("~/Source/openjellybean/jellybean.lib").expanduser().is_file() and shutil.which("ngspice") is not None
-
-
-needs_sim = pytest.mark.skipif(not library_available(), reason="ngspice or the openjellybean library is unavailable")
 
 
 def clk_config(tmp_path: Path, sources: list | None, **study_overrides) -> Path:
@@ -160,6 +153,7 @@ def test_no_sources_runs_directly_on_edited_dut(tmp_path, monkeypatch):
     assert seen["name"] == "clk_pulse.cir"
 
 
+@needs_sim
 def test_unknown_source_net_is_per_study_error(tmp_path, capsys):
     bad = {**SIN_SOURCE, "nets": ["/NOPE", "GND"]}
     config = tmp_path / "study.json"
