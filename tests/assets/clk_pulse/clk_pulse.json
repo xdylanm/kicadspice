@@ -1,0 +1,38 @@
+{
+    "project":"clk_pulse.kicad_sch",
+    "description":"A module to generate clean clock pulses.",
+    "studies":[
+        {
+            "id":"op",
+            "name":"DC analysis",
+            "type":"op",
+            "probes": ["/SHIFTED", "/NPULSE"]
+        },
+        {
+            "id":"tran",
+            "name":"Transient analysis",
+            "type":"tran",
+            "analysis": {
+                "tstep": 1e-6,
+                "tstop": 20e-3
+            },
+            "sources": [
+                {
+                    "name" : "audio",
+                    "type" : "V",
+                    "nets" : ["/IN","GND"],
+                    "DC" : 0,
+                    "stimulus" : {
+                        "type" : "SIN",
+                        "params" : {
+                            "vo" : -4.5,
+                            "va" : 4,
+                            "f"  : 8
+                        }
+                    }
+                } 
+            ],
+            "probes": ["/SHIFTED", "/PULSE", "/POS_EDGE_PULSE"]
+        }
+    ]
+}

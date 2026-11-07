@@ -1,0 +1,194 @@
+"""Harness source rendering, validation, and run-path tests."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from kicadspice import cli
+from kicadspice.cli import main
+from kicadspice.harness import SourceError, missing_nets, render_harness, render_source, validate_sources
+
+CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
+CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
+CLK_NETLIST = CLK_DIR / "clk_pulse.cir"
+
+SIN_SOURCE = {
+    "name": "audio",
+    "type": "V",
+    "nets": ["/IN", "GND"],
+    "DC": 0,
+    "stimulus": {"type": "SIN", "params": {"vo": -4.5, "va": 4, "f": 8}},
+}
+
+
+def library_available() -> bool:
+    return Path("~/Source/openjellybean/jellybean.lib").expanduser().is_file() and shutil.which("ngspice") is not None
+
+
+needs_sim = pytest.mark.skipif(not library_available(), reason="ngspice or the openjellybean library is unavailable")
+
+
+def clk_config(tmp_path: Path, sources: list | None, **study_overrides) -> Path:
+    study = {
+        "id": "tran",
+        "name": "Transient",
+        "type": "tran",
+        "probes": ["/SHIFTED"],
+        "analysis": {"tstep": 1e-4, "tstop": 5e-3},
+        **study_overrides,
+    }
+    if sources is not None:
+        study["sources"] = sources
+    path = tmp_path / "study.json"
+    path.write_text(json.dumps({"project": str(CLK_SCHEMATIC), "studies": [study]}))
+    return path
+
+
+# --- rendering ---
+
+
+def test_render_sin_source():
+    assert render_source(SIN_SOURCE) == "Vaudio /IN GND DC 0 SIN(-4.5 4 8)"
+
+
+def test_render_dc_only_source():
+    assert render_source({"name": "b", "type": "V", "nets": ["a", "0"], "DC": 3}) == "Vb a 0 DC 3"
+
+
+def test_render_dc_defaults_to_zero():
+    assert render_source({"name": "b", "type": "V", "nets": ["a", "0"]}) == "Vb a 0 DC 0"
+
+
+def test_render_pulse_with_optional_params_fills_gaps():
+    source = {"name": "p", "type": "V", "nets": ["a", "0"], "stimulus": {"type": "PULSE", "params": {"v1": 0, "v2": 5, "pw": 1e-3}}}
+    assert render_source(source) == "Vp a 0 DC 0 PULSE(0 5 0 0 0 0.001)"
+
+
+def test_render_harness_includes_dut_sources_and_analysis(tmp_path):
+    text = render_harness(tmp_path / "dut.cir", [SIN_SOURCE], ".tran 1u 20m")
+    lines = text.splitlines()
+    assert f'.include "{(tmp_path / "dut.cir").resolve()}"' in lines
+    assert "Vaudio /IN GND DC 0 SIN(-4.5 4 8)" in lines
+    assert ".tran 1u 20m" in lines
+
+
+# --- net check ---
+
+
+def test_missing_nets_is_case_insensitive_and_allows_ground():
+    assert missing_nets([{"nets": ["/in", "GND"]}], {"/IN"}) == []
+    assert missing_nets([{"nets": ["/NOPE", "0"]}], {"/IN"}) == ["/NOPE"]
+
+
+# --- validation ---
+
+
+@pytest.mark.parametrize(
+    "mutation, fragment",
+    [
+        (lambda s: s.update(nets=["/IN"]), "exactly two"),
+        (lambda s: s.update(type="I"), "unsupported type"),
+        (lambda s: s.pop("name"), "'name'"),
+        (lambda s: s["stimulus"].update(type="SAW"), "unsupported stimulus type"),
+        (lambda s: s["stimulus"]["params"].pop("f"), "'f'"),
+        (lambda s: s["stimulus"]["params"].update(bogus=1), "unknown parameter"),
+        (lambda s: s["stimulus"]["params"].update(f="8"), "numeric"),
+        (lambda s: s.update(DC="x"), "'DC'"),
+    ],
+)
+def test_validate_sources_rejects(mutation, fragment):
+    source = json.loads(json.dumps(SIN_SOURCE))
+    mutation(source)
+    with pytest.raises(SourceError, match=fragment):
+        validate_sources("tran", [source])
+
+
+def test_validate_sources_rejects_duplicates_and_non_list():
+    with pytest.raises(SourceError, match="duplicate"):
+        validate_sources("tran", [SIN_SOURCE, SIN_SOURCE])
+    with pytest.raises(SourceError, match="must be a list"):
+        validate_sources("tran", {})
+    with pytest.raises(SourceError, match="must be an object"):
+        validate_sources("tran", ["x"])
+
+
+def test_validate_sources_accepts_valid():
+    validate_sources("tran", [SIN_SOURCE])
+
+
+def test_cli_rejects_bad_source_before_running(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "run_ngspice", lambda *a, **k: pytest.fail("simulator must not run"))
+    bad = json.loads(json.dumps(SIN_SOURCE))
+    bad["stimulus"]["type"] = "SAW"
+    assert main(["run", str(clk_config(tmp_path, [bad]))]) == 1
+    assert "SAW" in capsys.readouterr().err
+
+
+# --- run path (stubbed simulator) ---
+
+
+def test_sources_route_through_harness_and_leave_netlist_unchanged(tmp_path, monkeypatch):
+    before = CLK_NETLIST.read_bytes()
+    seen = {}
+
+    def fake_run(netlist, description, timeout=300.0):
+        seen["netlist"] = netlist
+        seen["text"] = netlist.read_text()
+        seen["dut"] = [p.name for p in netlist.parent.iterdir()]
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(cli, "run_ngspice", fake_run)
+    main(["run", "--output-dir", str(tmp_path / "out"), str(clk_config(tmp_path, [SIN_SOURCE]))])
+    assert seen["netlist"].name == "clk_pulse.harness.cir"
+    assert "Vaudio /IN GND DC 0 SIN(-4.5 4 8)" in seen["text"]
+    assert ".tran 0.0001 0.005" in seen["text"]
+    assert "clk_pulse.cir" in seen["dut"]
+    assert CLK_NETLIST.read_bytes() == before
+
+
+def test_no_sources_runs_directly_on_edited_dut(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(netlist, description, timeout=300.0):
+        seen["name"] = netlist.name
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(cli, "run_ngspice", fake_run)
+    main(["run", "--output-dir", str(tmp_path / "out"), str(clk_config(tmp_path, None))])
+    assert seen["name"] == "clk_pulse.cir"
+
+
+def test_unknown_source_net_is_per_study_error(tmp_path, capsys):
+    bad = {**SIN_SOURCE, "nets": ["/NOPE", "GND"]}
+    config = tmp_path / "study.json"
+    config.write_text(
+        json.dumps(
+            {
+                "project": str(CLK_SCHEMATIC),
+                "studies": [
+                    {"id": "a", "name": "A", "type": "tran", "probes": ["/SHIFTED"], "analysis": {"tstep": 1e-4, "tstop": 1e-3}, "sources": [bad]},
+                    {"id": "b", "name": "B", "type": "op", "probes": ["/SHIFTED"]},
+                ],
+            }
+        )
+    )
+    code = main(["run", "--output-dir", str(tmp_path / "out"), str(config)])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "'/NOPE'" in out
+    assert "== A (a) ==\nERROR" in out
+    assert "== B (b) ==\n/SHIFTED:" in out
+
+
+# --- integration ---
+
+
+@needs_sim
+def test_clk_pulse_harness_source_drives_circuit(tmp_path):
+    out = tmp_path / "out"
+    assert main(["run", "--output-dir", str(out), str(clk_config(tmp_path, [SIN_SOURCE], analysis={"tstep": 1e-4, "tstop": 20e-3}))]) == 0
+    rows = [float(r.split(",")[1]) for r in (out / "tran._SHIFTED.csv").read_text().splitlines()[1:]]
+    assert max(rows) - min(rows) > 1.0
+    assert sorted(p.name for p in out.iterdir()) == ["tran._SHIFTED.csv"]

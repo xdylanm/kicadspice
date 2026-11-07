@@ -126,3 +126,45 @@ must be an object with non-empty `ref` and `value` fields — a malformed
 
 
 
+
+## Test Harness Sources
+
+Stimulus that is not part of the schematic (e.g. a signal generator on an
+input) is declared per study as `sources`. The circuit netlist is never
+changed; kicadspice generates a harness netlist next to its private copy of
+the circuit, which `.include`s the circuit, declares the sources, and runs
+the study's analysis:
+
+```json
+{
+    "id": "tran",
+    "name": "Transient analysis",
+    "type": "tran",
+    "analysis": {"tstep": 1e-6, "tstop": 20e-3},
+    "sources": [
+        {
+            "name": "audio",
+            "type": "V",
+            "nets": ["/IN", "GND"],
+            "DC": 0,
+            "stimulus": {"type": "SIN", "params": {"vo": -4.5, "va": 4, "f": 8}}
+        }
+    ],
+    "probes": ["/SHIFTED"]
+}
+```
+
+This generates `Vaudio /IN GND DC 0 SIN(-4.5 4 8)`. Only `"V"` sources are
+supported. `nets` is `[positive, negative]` and must exist in the circuit
+(`GND`/`0` always do). `DC` is optional (default 0); `stimulus` is optional.
+Stimulus types and parameters (in SPICE order; `*` = required):
+
+* `SIN`: `vo*`, `va*`, `f*`, `td`, `theta`, `phase`
+* `PULSE`: `v1*`, `v2*`, `td`, `tr`, `tf`, `pw`, `per`
+
+A malformed source is a config-level failure; an unknown net fails that study
+only. `parameters` overrides apply to the circuit inside the harness.
+
+Model libraries the circuit includes are read from the path written in its
+netlist; kicadspice does not copy them or expand environment variables in
+include paths.
