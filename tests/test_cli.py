@@ -9,6 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
+from tests.support import needs_sim
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -797,6 +798,7 @@ def test_prepare_netlist_applies_value_and_params_in_order():
     assert "tc1=0.001" in line
 
 
+@needs_sim
 def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys):
     def study(study_id, pos):
         return {
@@ -837,6 +839,7 @@ def test_editing_layer_rejection_names_ref_and_param_and_is_isolated(tmp_path, c
     assert "V1" in studies["bad2"]["error"] and "'x'" in studies["bad2"]["error"]
 
 
+@needs_sim
 def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, capsys):
     bad = {
         "id": "bad",
