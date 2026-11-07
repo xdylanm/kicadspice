@@ -9,59 +9,41 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from netlistmod import Dialect, Netlist, SpiceNetlistError
+
 from kicadspice import __version__
-from spicelib import SimRunner, SpiceEditor
-from spicelib.editor.editor_errors import ComponentNotFoundError
-from spicelib.raw.raw_classes import SpiceReadException
-from spicelib.raw.raw_read import RawRead
-from spicelib.simulators.ngspice_simulator import NGspiceSimulator
+from kicadspice.ngspice import run_ngspice
+from kicadspice.rawfile import RawReadError, read_raw
 
 
 class ConfigError(Exception):
     """A problem with the study configuration itself, found before any study runs."""
 
 
+def _prepare_netlist(
+    netlist_path: Path, directive: str, parameters: list[dict[str, str]] | None, output_directory: str
+) -> Path:
+    """Write a private edited copy of the netlist (overrides applied, analysis added)."""
+    netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
+    for parameter in parameters or []:
+        netlist = netlist.set_value(parameter["ref"], parameter["value"])
+    netlist = netlist.directives.add(directive)
+    temporary_netlist = Path(output_directory) / netlist_path.name
+    netlist.save(temporary_netlist)
+    return temporary_netlist
+
+
 def run_operating_point(
     netlist_path: Path, node_names: list[str], parameters: list[dict[str, str]] | None = None
 ) -> dict[str, float]:
     """Run an operating-point analysis and return the voltage at each of node_names."""
-    netlist = netlist_path.read_text()
-
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = Path(output_directory) / netlist_path.name
-        temporary_netlist.write_text(netlist)
-        editor = SpiceEditor(temporary_netlist)
-        for parameter in parameters or []:
-            editor.set_component_value(parameter["ref"], parameter["value"])
-        editor.add_instruction(".op")
-        runner = SimRunner(
-            simulator=NGspiceSimulator,
-            output_folder=output_directory,
-            verbose=False,
-        )
-        task = runner.run(editor, exe_log=True)
-        runner.wait_completion()
-
-        if task is None:
-            raise RuntimeError("ngspice did not start the operating-point analysis.")
-        if task.retcode != 0:
-            message = "ngspice could not complete the operating-point analysis."
-            if task.exception_text:
-                message += f"\n{task.exception_text}"
-            elif task.log_file is not None and Path(task.log_file).is_file():
-                log_text = Path(task.log_file).read_text(errors="ignore").strip()
-                if log_text:
-                    message += f"\nSimulator output:\n{log_text}"
-            raise RuntimeError(message)
-        if task.raw_file is None:
-            raise RuntimeError("ngspice did not produce an operating-point raw file.")
-
-        raw = RawRead(task.raw_file, traces_to_read="*", dialect="ngspice", verbose=False)
+        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory)
+        raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis"))
         voltages: dict[str, float] = {}
         for node_name in node_names:
-            trace_name = f"V({node_name})"
             try:
-                voltages[node_name] = float(raw.get_wave(trace_name)[0])
+                voltages[node_name] = float(raw.get_wave(f"V({node_name})")[0])
             except (IndexError, KeyError):
                 raise LookupError(f"Node {node_name!r} is not present in the operating-point results.") from None
         return voltages
@@ -74,50 +56,23 @@ def run_transient(
     parameters: list[dict[str, str]] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
-    netlist = netlist_path.read_text()
-
+    directive = f".tran {analysis['tstep']} {analysis['tstop']}"
+    if analysis.get("tstart") is not None:
+        directive += f" {analysis['tstart']}"
+    if analysis.get("uic"):
+        directive += " uic"
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = Path(output_directory) / netlist_path.name
-        temporary_netlist.write_text(netlist)
-        editor = SpiceEditor(temporary_netlist)
-        for parameter in parameters or []:
-            editor.set_component_value(parameter["ref"], parameter["value"])
-        instruction = f".tran {analysis['tstep']} {analysis['tstop']}"
-        if analysis.get("tstart") is not None:
-            instruction += f" {analysis['tstart']}"
-        if analysis.get("uic"):
-            instruction += " uic"
-        editor.add_instruction(instruction)
-        runner = SimRunner(
-            simulator=NGspiceSimulator,
-            output_folder=output_directory,
-            verbose=False,
-        )
-        task = runner.run(editor, exe_log=True)
-        runner.wait_completion()
-
-        if task is None:
-            raise RuntimeError("ngspice did not start the transient analysis.")
-        if task.retcode != 0:
-            message = "ngspice could not complete the transient analysis."
-            if task.exception_text:
-                message += f"\n{task.exception_text}"
-            elif task.log_file is not None and Path(task.log_file).is_file():
-                log_text = Path(task.log_file).read_text(errors="ignore").strip()
-                if log_text:
-                    message += f"\nSimulator output:\n{log_text}"
-            raise RuntimeError(message)
-        if task.raw_file is None:
-            raise RuntimeError("ngspice did not produce a transient raw file.")
-
-        raw = RawRead(task.raw_file, traces_to_read="*", dialect="ngspice", verbose=False)
-        times = [float(t) for t in raw.get_wave("time")]
+        temporary_netlist = _prepare_netlist(netlist_path, directive, parameters, output_directory)
+        raw = read_raw(run_ngspice(temporary_netlist, "transient analysis"))
+        try:
+            times = [float(t) for t in raw.get_wave("time")]
+        except KeyError:
+            raise LookupError("The transient results contain no time axis.") from None
         waveforms: dict[str, list[tuple[float, float]]] = {}
         for node_name in node_names:
-            trace_name = f"V({node_name})"
             try:
-                values = raw.get_wave(trace_name)
-            except (IndexError, KeyError):
+                values = raw.get_wave(f"V({node_name})")
+            except KeyError:
                 raise LookupError(f"Node {node_name!r} is not present in the transient results.") from None
             waveforms[node_name] = list(zip(times, (float(v) for v in values)))
         return waveforms
@@ -248,7 +203,7 @@ def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> di
             }
         else:
             probes = run_operating_point(netlist_path, study["probes"], parameters)
-    except (RuntimeError, LookupError, SpiceReadException, ComponentNotFoundError, ValueError) as error:
+    except (SpiceNetlistError, RawReadError, RuntimeError, LookupError) as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 
