@@ -12,6 +12,7 @@ from typing import Any
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
 from kicadspice import __version__
+from kicadspice.harness import SourceError, missing_nets, render_harness, validate_sources
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 
@@ -21,24 +22,47 @@ class ConfigError(Exception):
 
 
 def _prepare_netlist(
-    netlist_path: Path, directive: str, parameters: list[dict[str, str]] | None, output_directory: str
+    netlist_path: Path,
+    directive: str,
+    parameters: list[dict[str, str]] | None,
+    output_directory: str,
+    sources: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Write a private edited copy of the netlist (overrides applied, analysis added)."""
+    """Write a private edited copy of the netlist and return the netlist to simulate.
+
+    Without sources the analysis directive is added to the copy and the copy is returned.
+    With sources the copy is left as the bare circuit, and a generated harness netlist
+    (including the copy, declaring the sources, running the analysis) is returned instead.
+    """
     netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
     for parameter in parameters or []:
         netlist = netlist.set_value(parameter["ref"], parameter["value"])
-    netlist = netlist.directives.add(directive)
     temporary_netlist = Path(output_directory) / netlist_path.name
+    if not sources:
+        netlist.directives.add(directive).save(temporary_netlist)
+        return temporary_netlist
+    known: set[str] = set()
+    for net in netlist.nets():
+        known.add(net.name)
+        known.update(net.spellings)
+    absent = missing_nets(sources, known)
+    if absent:
+        raise LookupError(f"Source net(s) not present in the netlist: {', '.join(repr(n) for n in absent)}.")
     netlist.save(temporary_netlist)
-    return temporary_netlist
+    harness_path = Path(output_directory) / f"{netlist_path.stem}.harness.cir"
+    harness_path.write_text(render_harness(temporary_netlist, sources, directive))
+    return harness_path
 
 
 def run_operating_point(
-    netlist_path: Path, node_names: list[str], parameters: list[dict[str, str]] | None = None
+    netlist_path: Path,
+    node_names: list[str],
+    parameters: list[dict[str, str]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
     """Run an operating-point analysis and return the voltage at each of node_names."""
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory)
+        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory, sources)
         raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis"))
         voltages: dict[str, float] = {}
         for node_name in node_names:
@@ -54,6 +78,7 @@ def run_transient(
     node_names: list[str],
     analysis: dict[str, Any],
     parameters: list[dict[str, str]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
     directive = f".tran {analysis['tstep']} {analysis['tstop']}"
@@ -62,7 +87,7 @@ def run_transient(
     if analysis.get("uic"):
         directive += " uic"
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = _prepare_netlist(netlist_path, directive, parameters, output_directory)
+        temporary_netlist = _prepare_netlist(netlist_path, directive, parameters, output_directory, sources)
         raw = read_raw(run_ngspice(temporary_netlist, "transient analysis"))
         try:
             times = [float(t) for t in raw.get_wave("time")]
@@ -138,6 +163,11 @@ def validate_config(data: dict[str, Any]) -> None:
                     raise ConfigError(
                         f"Study {study_id!r} is missing the required 'analysis.{analysis_field}' field."
                     )
+        if "sources" in study:
+            try:
+                validate_sources(study_id, study["sources"])
+            except SourceError as error:
+                raise ConfigError(str(error)) from error
         if "parameters" in study:
             parameters = study["parameters"]
             if not isinstance(parameters, list):
@@ -194,15 +224,16 @@ def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tu
 def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> dict[str, Any]:
     """Run one study and return its result, isolating simulation/lookup failures to this study."""
     parameters = study.get("parameters", [])
+    sources = study.get("sources") or None
     try:
         if study["type"] == "tran":
-            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters)
+            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources)
             probes: dict[str, Any] = {
                 probe: _write_tran_csv(output_dir, study["id"], probe, points)
                 for probe, points in waveforms.items()
             }
         else:
-            probes = run_operating_point(netlist_path, study["probes"], parameters)
+            probes = run_operating_point(netlist_path, study["probes"], parameters, sources)
     except (SpiceNetlistError, RawReadError, RuntimeError, LookupError) as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
