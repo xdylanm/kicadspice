@@ -29,7 +29,7 @@ A library for interactive SPICE simulation with KiCad and ngspice.
     
 ## Continuous integration
 
-Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`, job `test`). `main` is protected: changes merge only through a pull request whose `test` check has passed and whose branch is up to date. Reproduce locally with:
+Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`, job `test`). By convention, changes merge to `main` only through a pull request whose `test` check has passed; this is not yet enforced by branch protection (planned once the repo is public). Reproduce locally with:
 
 ```bash
 pip install -e ".[dev]" && pytest
