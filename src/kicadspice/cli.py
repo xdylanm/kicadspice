@@ -17,14 +17,43 @@ from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 
 
+def _is_text(item: Any) -> bool:
+    return isinstance(item, str) and bool(item)
+
+
 class ConfigError(Exception):
     """A problem with the study configuration itself, found before any study runs."""
+
+
+def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
+    """Apply one `parameters` entry: its value first, then each param in order.
+
+    Whether the element supports the setting is netlistmod's call; its error is re-raised
+    naming the ref and parameter so the study's error explains what failed.
+    """
+    ref = parameter["ref"]
+    if "value" in parameter:
+        try:
+            netlist = netlist.set_value(ref, parameter["value"])
+        except SpiceNetlistError as error:
+            raise type(error)(f"Cannot set value {parameter['value']!r} on {ref!r}: {error}") from error
+    # Subcircuit calls take per-instance overrides; every other line takes set_param.
+    is_subcircuit_call = ref[:1].upper() == "X"
+    for name, setting in parameter.get("params", {}).items():
+        try:
+            if is_subcircuit_call:
+                netlist = netlist.set_instance_param(ref, name, setting)
+            else:
+                netlist = netlist.set_param(ref, name, setting)
+        except SpiceNetlistError as error:
+            raise type(error)(f"Cannot set parameter {name!r}={setting!r} on {ref!r}: {error}") from error
+    return netlist
 
 
 def _prepare_netlist(
     netlist_path: Path,
     directive: str,
-    parameters: list[dict[str, str]] | None,
+    parameters: list[dict[str, Any]] | None,
     output_directory: str,
     sources: list[dict[str, Any]] | None = None,
 ) -> Path:
@@ -36,7 +65,7 @@ def _prepare_netlist(
     """
     netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
     for parameter in parameters or []:
-        netlist = netlist.set_value(parameter["ref"], parameter["value"])
+        netlist = _apply_parameter(netlist, parameter)
     temporary_netlist = Path(output_directory) / netlist_path.name
     if not sources:
         netlist.directives.add(directive).save(temporary_netlist)
@@ -57,7 +86,7 @@ def _prepare_netlist(
 def run_operating_point(
     netlist_path: Path,
     node_names: list[str],
-    parameters: list[dict[str, str]] | None = None,
+    parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, float]:
     """Run an operating-point analysis and return the voltage at each of node_names."""
@@ -77,7 +106,7 @@ def run_transient(
     netlist_path: Path,
     node_names: list[str],
     analysis: dict[str, Any],
-    parameters: list[dict[str, str]] | None = None,
+    parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
@@ -183,11 +212,25 @@ def validate_config(data: dict[str, Any]) -> None:
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
                         "missing a non-empty 'ref'."
                     )
-                if not parameter.get("value"):
+                if "value" not in parameter and "params" not in parameter:
                     raise ConfigError(
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
-                        "missing a non-empty 'value'."
+                        "needs a 'value', 'params', or both."
                     )
+                if "value" in parameter and not _is_text(parameter["value"]):
+                    raise ConfigError(
+                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        "'value' must be a non-empty string."
+                    )
+                if "params" in parameter:
+                    settings = parameter["params"]
+                    if not isinstance(settings, dict) or not settings or not all(
+                        _is_text(k) and _is_text(v) for k, v in settings.items()
+                    ):
+                        raise ConfigError(
+                            f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                            "'params' must be a non-empty object of non-empty string names to non-empty string settings."
+                        )
 
 
 def resolve_netlist(config_path: Path, project: str) -> Path:
