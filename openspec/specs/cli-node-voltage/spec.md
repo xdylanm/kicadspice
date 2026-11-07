@@ -33,11 +33,19 @@ The command SHALL resolve a configuration's `project` schematic path to a netlis
 - **THEN** the command fails before running any study and identifies the missing netlist on standard error
 
 ### Requirement: Per-study execution and failure isolation
-Each requested study SHALL run and report independently of the others: a failure in one study (an operating-point simulation failure, a probed node absent from the results, or a `parameters` entry whose `ref` is absent from the netlist) SHALL NOT prevent other requested studies from running and reporting their own outcome. The command SHALL exit with a nonzero status if any requested study failed.
+Each requested study SHALL run and report independently of the others: a failure in one study (a netlist that cannot be loaded or edited for the study, an operating-point or transient simulation failure, a probed node absent from the results, or a `parameters` entry whose `ref` is absent from the netlist or whose `value` cannot be applied) SHALL NOT prevent other requested studies from running and reporting their own outcome. The command SHALL exit with a nonzero status if any requested study failed.
 
 #### Scenario: One study fails, others still report
 - **WHEN** a configuration has multiple studies and one study's probe is absent from its operating-point results while the other studies succeed
 - **THEN** the command reports a successful outcome for each succeeding study, an error outcome for the failing study, and exits with a nonzero status
+
+#### Scenario: Netlist cannot be loaded for a study
+- **WHEN** the resolved netlist contains a construct the netlist editor cannot read
+- **THEN** the command reports an error outcome for each requested study identifying the problem, and exits with a nonzero status
+
+#### Scenario: Simulator failure reported with its output
+- **WHEN** the simulator exits unsuccessfully or produces no result file for a study
+- **THEN** the command reports an error outcome for that study that includes the simulator's own output where available, and other requested studies still run and report their own outcome
 
 ### Requirement: Config-level validation failures
 The command SHALL fail before running any study, exit with a nonzero status, and write an actionable diagnostic to standard error when: the configuration file cannot be parsed as JSON; a required field (`project`, `studies`, a study's `id`, `type`, or `probes`) is missing; a `"tran"` study is missing its `analysis` object or the `analysis` object is missing `tstep` or `tstop`; two studies share the same `id`; the `project`'s netlist cannot be resolved; a `--study` value does not match any study's `id`; a study's `type` is unsupported; or a study's `parameters` entry is not an object, or is missing a non-empty `ref` or `value`.

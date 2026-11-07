@@ -8,7 +8,7 @@ import pytest
 
 from kicadspice import cli
 from kicadspice.cli import main
-from spicelib.raw.raw_classes import SpiceReadException
+from kicadspice.rawfile import RawReadError
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -444,7 +444,7 @@ def test_run_reports_raw_result_failure(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         cli,
         "run_operating_point",
-        lambda *_: (_ for _ in ()).throw(SpiceReadException("invalid raw file")),
+        lambda *_: (_ for _ in ()).throw(RawReadError("invalid raw file")),
     )
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
@@ -705,3 +705,37 @@ def test_version_flag(capsys):
     captured = capsys.readouterr()
     assert error.value.code == 0
     assert captured.out == "kicadspice 0.1\n"
+
+# --- netlist editor / simulator failure scenarios ---
+
+
+def test_run_reports_unloadable_netlist_for_each_study(tmp_path, capsys):
+    project = tmp_path / "bad.kicad_sch"
+    project.write_text("")
+    (tmp_path / "bad.cir").write_text(".title t\nR1 a 0\n.end\n")
+    config_path = write_config(
+        tmp_path,
+        {
+            "project": str(project),
+            "studies": [op_study(), {**op_study(), "id": "dc2"}],
+        },
+    )
+
+    assert main(["run", "--json", str(config_path)]) == 1
+
+    results = json.loads(capsys.readouterr().out)["studies"]
+    assert [r["status"] for r in results] == ["error", "error"]
+    assert all(r["error"] for r in results)
+
+
+def test_run_reports_simulator_failure_with_output(monkeypatch, tmp_path, capsys):
+    exe = tmp_path / "fake-ngspice"
+    exe.write_text('#!/bin/sh\necho "fatal: singular matrix" > "$5"\nexit 1\n')
+    exe.chmod(0o755)
+    monkeypatch.setenv("NGSPICE_EXE", str(exe))
+    config_path = write_config(tmp_path, divider_config([op_study()]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    out = capsys.readouterr().out
+    assert "could not complete" in out and "singular matrix" in out

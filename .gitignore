@@ -28,3 +28,4 @@ fp-lib-table
 \#auto_saved_files\#
 ~*.lck
 .~lock*
+*.raw

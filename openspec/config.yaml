@@ -8,7 +8,7 @@ githubCopilot:
 context: |
   Tech stack: 
   - Python 3.x controller
-  - spicelib (patched for KiCad's slash-prefixed hierarchical net names) for netlist processing
+  - netlistmod for netlist loading and editing
   - yaml2plot for waveform visualization
   - ngspice in batch mode as a simulation engine
   - KiCad for schematic capture and netlist export
@@ -25,8 +25,8 @@ context: |
   - document API in docs/api.md
   Design principles: 
   - Follow the design principles outlined in the README.md file.
-  - spicelib is the *only* boundary to ngspice. No modules should parse a netlist. 
-    If spicelib doesn't expose a feature, that's a signal to extend the upstream fork.
+  - netlistmod is the *only* boundary for editing netlists. No modules should parse a netlist.
+    If netlistmod doesn't expose a feature, that's a signal to extend netlistmod.
     Don't duplicate parsing logic locally.
   - Path portability applies to controller code as much as to the KiCad
     schematic side: never hardcode an absolute path to the model repo or
