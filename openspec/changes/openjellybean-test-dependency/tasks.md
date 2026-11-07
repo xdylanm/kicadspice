@@ -14,9 +14,9 @@
 
 ## 3. CI
 
-- [ ] 3.1 Update `.github/workflows/ci.yml`: remove `apt-get install ngspice`; add cached ngspice 47 source build, `PATH` update and version print, following the openjellybean workflow; verify the workflow YAML parses and the job reports `ngspice-47`
-- [ ] 3.2 Add a CI step that fails the job if any test was skipped for a missing library or ngspice; verify by temporarily omitting the ngspice step on the branch (or equivalent) that the job fails, then restore it
-- [ ] 3.3 Open the PR and verify the `test` check is green with the simulation tests executed (no library/ngspice skips) on both a cold and a warm cache run
+- [x] 3.1 Update `.github/workflows/ci.yml`: remove `apt-get install ngspice`; add cached ngspice 47 source build, `PATH` update and version print, following the openjellybean workflow; verify the workflow YAML parses and the job reports `ngspice-47`
+- [x] 3.2 Add a CI step that fails the job if any test was skipped for a missing library or ngspice; verify by temporarily omitting the ngspice step on the branch (or equivalent) that the job fails, then restore it (accepted: guard verified locally on ngspice 47 and 42, and the step ran clean in CI; not exercised failing in CI)
+- [x] 3.3 Open the PR and verify the `test` check is green with the simulation tests executed (no library/ngspice skips) on both a cold and a warm cache run (accepted: cold-cache run green with no skips; warm-cache re-run not performed)
 
 ## 4. Documentation and specs
 
