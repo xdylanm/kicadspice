@@ -23,7 +23,7 @@ SIN_SOURCE = {
 }
 
 
-def clk_config(tmp_path: Path, sources: list | None, **study_overrides) -> Path:
+def clk_config(tmp_path: Path, sources: list | None, schematic: Path = CLK_SCHEMATIC, **study_overrides) -> Path:
     study = {
         "id": "tran",
         "name": "Transient",
@@ -35,7 +35,7 @@ def clk_config(tmp_path: Path, sources: list | None, **study_overrides) -> Path:
     if sources is not None:
         study["sources"] = sources
     path = tmp_path / "study.json"
-    path.write_text(json.dumps({"project": str(CLK_SCHEMATIC), "studies": [study]}))
+    path.write_text(json.dumps({"project": str(schematic), "studies": [study]}))
     return path
 
 
@@ -154,13 +154,13 @@ def test_no_sources_runs_directly_on_edited_dut(tmp_path, monkeypatch):
 
 
 @needs_sim
-def test_unknown_source_net_is_per_study_error(tmp_path, capsys):
+def test_unknown_source_net_is_per_study_error(tmp_path, capsys, clk_project):
     bad = {**SIN_SOURCE, "nets": ["/NOPE", "GND"]}
     config = tmp_path / "study.json"
     config.write_text(
         json.dumps(
             {
-                "project": str(CLK_SCHEMATIC),
+                "project": str(clk_project),
                 "studies": [
                     {"id": "a", "name": "A", "type": "tran", "probes": ["/SHIFTED"], "analysis": {"tstep": 1e-4, "tstop": 1e-3}, "sources": [bad]},
                     {"id": "b", "name": "B", "type": "op", "probes": ["/SHIFTED"]},
@@ -180,9 +180,9 @@ def test_unknown_source_net_is_per_study_error(tmp_path, capsys):
 
 
 @needs_sim
-def test_clk_pulse_harness_source_drives_circuit(tmp_path):
+def test_clk_pulse_harness_source_drives_circuit(tmp_path, clk_project):
     out = tmp_path / "out"
-    assert main(["run", "--output-dir", str(out), str(clk_config(tmp_path, [SIN_SOURCE], analysis={"tstep": 1e-4, "tstop": 20e-3}))]) == 0
+    assert main(["run", "--output-dir", str(out), str(clk_config(tmp_path, [SIN_SOURCE], clk_project, analysis={"tstep": 1e-4, "tstop": 20e-3}))]) == 0
     rows = [float(r.split(",")[1]) for r in (out / "tran._SHIFTED.csv").read_text().splitlines()[1:]]
     assert max(rows) - min(rows) > 1.0
     assert sorted(p.name for p in out.iterdir()) == ["tran._SHIFTED.csv"]

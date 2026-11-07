@@ -1,5 +1,5 @@
 .title KiCad schematic
-.include "~/Source/openjellybean/jellybean.lib"
+.include "jellybean.lib"
 * .tran 1u 20m
 * .control
 *   run
