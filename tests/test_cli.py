@@ -857,3 +857,70 @@ def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, cap
     assert studies["good"]["status"] == "ok"
     assert studies["bad"]["status"] == "error"
     assert "undefined_var" in studies["bad"]["error"].lower() or "undefined" in studies["bad"]["error"].lower()
+
+
+# --- source dc / ac settings ---
+
+def _divider_prepared(parameters: list[dict]) -> str:
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        return cli._prepare_netlist(DIVIDER_NETLIST, ".op", parameters, directory).read_text()
+
+
+def _v1_line(text: str) -> str:
+    return next(l for l in text.splitlines() if l.startswith("V1"))
+
+
+def test_prepare_netlist_sets_source_dc_and_ac():
+    line = _v1_line(_divider_prepared([{"ref": "V1", "dc": "9", "ac": "1"}]))
+
+    assert "DC 9" in line
+    assert "AC 1" in line
+
+
+@pytest.mark.parametrize("keys", [("DC", "AC"), ("Dc", "aC"), ("dc", "ac")])
+def test_source_keys_are_case_insensitive(keys):
+    line = _v1_line(_divider_prepared([{"ref": "V1", keys[0]: "9", keys[1]: "1"}]))
+
+    assert "DC 9" in line and "AC 1" in line
+
+
+def test_last_spelling_of_a_source_key_wins():
+    line = _v1_line(_divider_prepared([{"ref": "V1", "dc": "3", "DC": "9"}]))
+
+    assert "DC 9" in line and "DC 3" not in line
+
+
+def test_dc_only_entry_is_accepted_and_changes_result(tmp_path, capsys):
+    config = divider_config([op_study(probes=["/Vout"], parameters=[{"ref": "V1", "DC": "10"}])])
+    config_path = write_config(tmp_path, config)
+
+    assert main(["run", "--json", str(config_path)]) == 0
+
+    assert json.loads(capsys.readouterr().out)["studies"][0]["probes"]["/Vout"] == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("entry", [{"ref": "V1", "dc": ""}, {"ref": "V1", "AC": 1}, {"ref": "V1", "ac": None}])
+def test_run_rejects_malformed_dc_ac(tmp_path, capsys, entry):
+    config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "parameters" in captured.err.lower()
+
+
+def test_dc_on_a_resistor_fails_only_that_study(tmp_path, capsys):
+    config = divider_config([
+        op_study("bad", probes=["/Vout"], parameters=[{"ref": "R1", "dc": "5"}]),
+        op_study("good", probes=["/Vout"]),
+    ])
+    config_path = write_config(tmp_path, config)
+
+    assert main(["run", "--json", str(config_path)]) != 0
+
+    out = capsys.readouterr().out
+    assert "R1" in out and "dc" in out
+    assert '"good"' in out

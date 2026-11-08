@@ -300,3 +300,14 @@ def test_run_does_not_import_web_dependencies():
 
     code = "import sys, kicadspice.cli; sys.exit(1 if 'uvicorn' in sys.modules or 'fastapi' in sys.modules else 0)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_round_trip_preserves_source_dc_ac_keys(root):
+    config = json.loads(config_file(root).read_text())
+    config["studies"][0]["parameters"] = [{"ref": "V1", "DC": "5", "ac": "1"}, {"ref": "R1", "Dc": "2"}]
+    config_file(root).write_text(json.dumps(config))
+    loaded = projects.load_project_config(root, DIVIDER)
+    loaded["config"]["description"] = "edited"
+    projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    written = json.loads(config_file(root).read_text())
+    assert written["studies"][0]["parameters"] == config["studies"][0]["parameters"]

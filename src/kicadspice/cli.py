@@ -25,8 +25,20 @@ class ConfigError(Exception):
     """A problem with the study configuration itself, found before any study runs."""
 
 
+_SOURCE_SETTINGS = ("dc", "ac")
+
+
+def _source_settings(parameter: dict[str, Any]) -> dict[str, Any]:
+    """The entry's `dc`/`ac` settings, keys matched case-insensitively; the last spelling wins."""
+    found: dict[str, Any] = {}
+    for key, setting in parameter.items():
+        if key.lower() in _SOURCE_SETTINGS:
+            found[key.lower()] = setting
+    return found
+
+
 def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
-    """Apply one `parameters` entry: its value first, then each param in order.
+    """Apply one `parameters` entry: its value, then dc, then ac, then each param in order.
 
     Whether the element supports the setting is netlistmod's call; its error is re-raised
     naming the ref and parameter so the study's error explains what failed.
@@ -37,6 +49,14 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
             netlist = netlist.set_value(ref, parameter["value"])
         except SpiceNetlistError as error:
             raise type(error)(f"Cannot set value {parameter['value']!r} on {ref!r}: {error}") from error
+    settings = _source_settings(parameter)
+    for name in _SOURCE_SETTINGS:
+        if name in settings:
+            try:
+                setter = netlist.set_dc if name == "dc" else netlist.set_ac
+                netlist = setter(ref, settings[name])
+            except SpiceNetlistError as error:
+                raise type(error)(f"Cannot set {name} {settings[name]!r} on {ref!r}: {error}") from error
     # Subcircuit calls take per-instance overrides; every other line takes set_param.
     is_subcircuit_call = ref[:1].upper() == "X"
     for name, setting in parameter.get("params", {}).items():
@@ -212,16 +232,22 @@ def validate_config(data: dict[str, Any]) -> None:
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
                         "missing a non-empty 'ref'."
                     )
-                if "value" not in parameter and "params" not in parameter:
+                if "value" not in parameter and "params" not in parameter and not _source_settings(parameter):
                     raise ConfigError(
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
-                        "needs a 'value', 'params', or both."
+                        "needs a 'value', 'params', 'dc' or 'ac'."
                     )
                 if "value" in parameter and not _is_text(parameter["value"]):
                     raise ConfigError(
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
                         "'value' must be a non-empty string."
                     )
+                for key, setting in parameter.items():
+                    if key.lower() in _SOURCE_SETTINGS and not _is_text(setting):
+                        raise ConfigError(
+                            f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                            f"{key!r} must be a non-empty string."
+                        )
                 if "params" in parameter:
                     settings = parameter["params"]
                     if not isinstance(settings, dict) or not settings or not all(
