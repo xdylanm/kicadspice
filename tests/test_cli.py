@@ -9,7 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
-from tests.support import needs_sim
+from tests.support import CLK_RAILS, needs_sim
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -807,6 +807,7 @@ def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys, clk_
             "type": "op",
             "probes": ["/SHIFTED"],
             "parameters": [{"ref": "XRV1", "params": {"POS": pos}}],
+            "sources": CLK_RAILS,
         }
 
     config_path = write_config(
@@ -847,8 +848,9 @@ def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, cap
         "type": "op",
         "probes": ["/SHIFTED"],
         "parameters": [{"ref": "XRV1", "params": {"POS": "{undefined_var}"}}],
+        "sources": CLK_RAILS,
     }
-    good = {"id": "good", "name": "good", "type": "op", "probes": ["/SHIFTED"]}
+    good = {"id": "good", "name": "good", "type": "op", "probes": ["/SHIFTED"], "sources": CLK_RAILS}
     config_path = write_config(tmp_path, clk_config([bad, good], clk_project), "clk.json")
 
     assert main(["run", "--json", str(config_path)]) == 1
