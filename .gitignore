@@ -32,3 +32,6 @@ tmp/
 
 # Local environment
 .env
+
+# Avoid accidentally picking this up
+jellybean.lib
