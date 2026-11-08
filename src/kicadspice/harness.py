@@ -7,6 +7,8 @@ edited through netlistmod and is pulled into the harness with ``.include``.
 from pathlib import Path
 from typing import Any
 
+from netlistmod import Dialect, Netlist, SpiceNetlistError
+
 SUPPORTED_SOURCE_TYPES = ("V",)
 
 # stimulus type -> (required params, optional params), in SPICE argument order.
@@ -44,10 +46,31 @@ def validate_sources(study_id: str, sources: Any) -> None:
         nets = source.get("nets")
         if not (isinstance(nets, list) and len(nets) == 2 and all(isinstance(n, str) and n for n in nets)):
             raise SourceError(f"{label} must have a 'nets' list of exactly two node names.")
-        if "DC" in source and (isinstance(source["DC"], bool) or not isinstance(source["DC"], (int, float))):
-            raise SourceError(f"{label} has a non-numeric 'DC' value.")
+        if "DC" in source:
+            _validate_dc(label, source["DC"])
         if "stimulus" in source:
             _validate_stimulus(label, source["stimulus"])
+
+
+def _validate_dc(label: str, value: Any) -> None:
+    """Accept a number, or a string that netlistmod reads as one bare DC value."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise SourceError(f"{label} has an invalid 'DC' value {value!r}: expected a number or a SPICE value.")
+    if isinstance(value, str) and not _is_bare_value(value):
+        raise SourceError(f"{label} has an invalid 'DC' value {value!r}: not a single SPICE value.")
+
+
+def _is_bare_value(text: str) -> bool:
+    """True when `V1 a 0 DC <text>` parses as one source with only a DC part (netlistmod decides)."""
+    if not text.strip() or "\n" in text or "\r" in text:
+        return False
+    try:
+        netlist = Netlist.from_text(f".title t\nV1 a 0 DC {text}\n.end\n", dialect=Dialect.NGSPICE)
+        element = netlist.element("V1")
+        only_dc = element.dc is not None and element.ac is None and element.stimulus is None
+        return only_dc and len(netlist.elements()) == 1
+    except (SpiceNetlistError, KeyError):
+        return False
 
 
 def _validate_stimulus(label: str, stimulus: Any) -> None:

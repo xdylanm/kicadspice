@@ -1,4 +1,4 @@
-import { createApp, ref, reactive, computed, onMounted } from "./vendor/vue.esm-browser.prod.js";
+import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -156,6 +156,43 @@ const App = {
             </div>
           </div>
           <button @click="addParameter">+ Add parameter</button>
+
+          <h3>Test harness sources</h3>
+          <div v-for="(s, i) in study.sources || []" :key="i" class="param">
+            <div class="row">
+              <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" aria-label="source name" class="src-name"
+                :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : ''">
+              <span :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
+                <Combo v-model="s.nets[0]" :options="sourceNets" placeholder="+ net" label="positive net" /></span>
+              <span :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
+                <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" label="negative net" /></span>
+              <label class="src">DC
+                <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="e.g. 12 or 450m" aria-label="source DC"></label>
+              <span v-if="s.stimulus" class="badge" :title="'Stimulus is preserved but not editable here.'">{{ s.stimulus.type }}</span>
+              <span class="spacer"></span>
+              <button @click="removeSource(i)" :aria-label="'Remove source ' + s.name">Remove</button>
+            </div>
+          </div>
+          <div class="row">
+            <button @click="addSource">+ Add source</button>
+            <select v-if="copySources.length" :value="''" @change="startCopy($event)" aria-label="Copy sources from">
+              <option value="" disabled selected>Copy sources from&hellip;</option>
+              <option v-for="c in copySources" :key="c.id" :value="c.id">{{ c.name || c.id }} ({{ c.sources.length }})</option>
+            </select>
+          </div>
+          <div v-if="copyPrompt" class="banner error copy-prompt">
+            <span>{{ copyPrompt.clashes.join(', ') }} already exist{{ copyPrompt.clashes.length === 1 ? 's' : '' }} here.</span>
+            <button @click="finishCopy('skip')">Skip</button>
+            <button @click="finishCopy('overwrite')">Overwrite</button>
+            <button @click="finishCopy('both')">Keep both</button>
+            <button @click="copyPrompt = null">Cancel</button>
+          </div>
+        </template>
+        <template v-else-if="study.sources && study.sources.length">
+          <h3>Test harness sources</h3>
+          <div v-for="(s, i) in study.sources" :key="i" class="muted">
+            {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="s.stimulus">, {{ s.stimulus.type }}</span>
+          </div>
         </template>
 
         <h3>Results</h3>
@@ -194,6 +231,7 @@ const App = {
     const leftWidth = ref(300);
     const dragging = ref(false);
     const newProbe = ref("");
+    const copyPrompt = ref(null);
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
@@ -334,6 +372,66 @@ const App = {
       if (text === "") { keys.forEach((k) => delete parameter[k]); return; }
       parameter[keys.length ? keys[keys.length - 1] : name] = text;
     }
+
+    // --- harness sources (op studies) ---
+    const GROUND = new Set(["0", "gnd"]);
+    const dcKeys = (source) => Object.keys(source).filter((k) => k.toLowerCase() === "dc");
+    function dcValue(source) {
+      const keys = dcKeys(source);
+      return keys.length ? String(source[keys[keys.length - 1]]) : "";
+    }
+    // An untouched DC keeps its loaded JSON type; an edit stores the text as typed, empty removes the key.
+    function setDc(source, text) {
+      const keys = dcKeys(source);
+      if (text === "") { keys.forEach((k) => delete source[k]); return; }
+      source[keys.length ? keys[keys.length - 1] : "DC"] = text;
+    }
+    // Suggestions for a source net: ground plus the netlist's nets.
+    const sourceNets = computed(() => ["GND", ...nets.value.filter((n) => !GROUND.has(n.toLowerCase()))]);
+    const unknownNet = (net) => !!net && netlist.value && netlist.value.available
+      && !GROUND.has(net.toLowerCase()) && !nets.value.some((n) => sameName(n, net));
+    const nameClash = (source) => (source.name && netlist.value && netlist.value.available
+      ? components.value.find((c) => sameName(c, "V" + source.name)) : undefined);
+    function addSource() {
+      if (!study.value.sources) study.value.sources = [];
+      study.value.sources.push({ name: "", type: "V", nets: ["", "GND"] });
+    }
+    function removeSource(index) {
+      study.value.sources.splice(index, 1);
+      if (!study.value.sources.length) delete study.value.sources;
+    }
+    const copySources = computed(() => (config.value && study.value
+      ? config.value.studies.filter((s) => s !== study.value && Array.isArray(s.sources) && s.sources.length) : []));
+    function startCopy(event) {
+      const from = config.value.studies.find((s) => s.id === event.target.value);
+      event.target.value = "";
+      if (!from) return;
+      const incoming = JSON.parse(JSON.stringify(from.sources));
+      const have = new Set((study.value.sources || []).map((s) => s.name));
+      const clashes = incoming.filter((s) => have.has(s.name)).map((s) => s.name);
+      if (!clashes.length) mergeSources(incoming, "both"); else copyPrompt.value = { incoming, clashes };
+    }
+    function finishCopy(mode) {
+      const { incoming } = copyPrompt.value;
+      copyPrompt.value = null;
+      mergeSources(incoming, mode);
+    }
+    function mergeSources(incoming, mode) {
+      if (!study.value.sources) study.value.sources = [];
+      const list = study.value.sources;
+      for (const source of incoming) {
+        const at = list.findIndex((s) => s.name === source.name);
+        if (at < 0) { list.push(source); continue; }
+        if (mode === "overwrite") list[at] = source;
+        else if (mode === "both") {
+          let n = 1;
+          while (list.some((s) => s.name === `${source.name}_copy${n}`)) n++;
+          source.name = `${source.name}_copy${n}`;
+          list.push(source);
+        }
+      }
+      if (!list.length) delete study.value.sources;
+    }
     function addParam(parameter) {
       if (!parameter.params) parameter.params = {};
       parameter.params[""] = "";
@@ -377,14 +475,16 @@ const App = {
       window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
     }
 
+    watch(selectedId, () => { copyPrompt.value = null; });
     onMounted(refreshProjects);
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
-      projects, selectedPath, config, netlist, selectedId, checked, running, conflict, message, messageKind, leftWidth, dragging, newProbe,
+      projects, selectedPath, config, netlist, selectedId, checked, running, conflict, message, messageKind, leftWidth, dragging, newProbe, copyPrompt, copySources,
       current, dirty, study, editable, runnable, checkedRunnable, probeOptions, refOptions, result, statusOf, STATUS_ICON, formatVolts,
       refreshProjects, openProject, createConfig, reload, save, addStudy, renameStudy, deleteStudy, toggleChecked,
       addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource, addParam, renameParam, removeParam, runStudies, startDrag,
+      dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource, startCopy, finishCopy,
     };
   },
 };

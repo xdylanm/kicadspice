@@ -75,3 +75,7 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .param .src input { width: 70px; }
 .param .src.warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; padding: 1px 4px; outline: 1px solid var(--warn-text); }
 .param input.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+
+.param .src-name { width: 110px; }
+.warnwrap input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.copy-prompt { margin-top: 6px; border-radius: 6px; }

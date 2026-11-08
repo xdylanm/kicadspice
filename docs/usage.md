@@ -184,7 +184,21 @@ the study's analysis:
 
 This generates `Vaudio /IN GND DC 0 SIN(-4.5 4 8)`. Only `"V"` sources are
 supported. `nets` is `[positive, negative]` and must exist in the circuit
-(`GND`/`0` always do). `DC` is optional (default 0); `stimulus` is optional.
+(`GND`/`0` always do). `DC` is optional (default 0) and is a number or a SPICE
+value string such as `"450m"` (netlistmod must read it as one bare value);
+`stimulus` is optional. Sources work on `op` studies too, which is how to supply
+supply rails that are excluded from the schematic's simulation:
+
+```json
+"sources": [
+    {"name": "p12", "type": "V", "nets": ["/VBUS_+12", "GND"], "DC": 12},
+    {"name": "n12", "type": "V", "nets": ["GND", "/VBUS_-12"], "DC": 12}
+]
+```
+
+The harness emits `V<name>`, so a name must not collide with a component left
+in the netlist (name `1` against an existing `V1`). The `DC` key must be
+spelled `DC`; other spellings are ignored.
 Stimulus types and parameters (in SPICE order; `*` = required):
 
 * `SIN`: `vo*`, `va*`, `f*`, `td`, `theta`, `phase`
@@ -225,14 +239,22 @@ In the UI:
    AC fields; if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. If the
    `<name>.cir` netlist has not been exported yet, these are free text.
-4. **Save** validates the config as `kicadspice run` does. If the file changed
+4. **Test harness sources** (op studies): add rows with a name, a positive and
+   a negative net (default `GND`) and a DC value (any SPICE value, e.g. `12` or
+   `450m`). **Copy sources from…** merges another study's sources into this
+   one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
+   `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
+   with a netlist element, is highlighted as a warning (not blocking). A source
+   with a `SIN`/`PULSE` stimulus shows a badge; the stimulus is kept but cannot
+   be edited here.
+5. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-5. After a run, the results table lists each probed net and its voltage; a
+6. After a run, the results table lists each probed net and its voltage; a
    failed study shows its error instead. Results are not kept across reloads.
 
 Only `op` studies can be edited or run in the UI. Other studies (e.g. `tran`)
-are shown read-only and, like fields the UI does not know about (`description`,
-`sources`, ...), are kept unchanged when the config is saved. Saving rewrites
+are shown read-only (with their sources) and, like fields the UI does not know about (`description`,
+`analysis`, ...), are kept unchanged when the config is saved. Saving rewrites
 the file with 4-space indentation.

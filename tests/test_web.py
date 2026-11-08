@@ -311,3 +311,24 @@ def test_round_trip_preserves_source_dc_ac_keys(root):
     projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     written = json.loads(config_file(root).read_text())
     assert written["studies"][0]["parameters"] == config["studies"][0]["parameters"]
+
+
+def test_round_trip_preserves_op_sources_and_rejects_bad_dc(root):
+    config = json.loads(config_file(root).read_text())
+    config["studies"][0]["sources"] = [
+        {"name": "p5", "type": "V", "nets": ["VCC", "GND"], "DC": 5},
+        {"name": "p3", "type": "V", "nets": ["/Vout", "GND"], "DC": "450m"},
+        {"name": "s", "type": "V", "nets": ["/Vout", "GND"], "stimulus": {"type": "SIN", "params": {"vo": 0, "va": 1, "f": 8}}},
+    ]
+    config_file(root).write_text(json.dumps(config))
+    loaded = projects.load_project_config(root, DIVIDER)
+    loaded["config"]["description"] = "edited"
+    projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    assert json.loads(config_file(root).read_text())["studies"][0]["sources"] == config["studies"][0]["sources"]
+
+    before = config_file(root).read_text()
+    loaded = projects.load_project_config(root, DIVIDER)
+    loaded["config"]["studies"][0]["sources"][1]["DC"] = "abc!"
+    with pytest.raises(projects.InvalidConfig, match="'p3'.*'DC'"):
+        projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    assert config_file(root).read_text() == before

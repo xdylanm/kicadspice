@@ -56,6 +56,14 @@ def sim_unavailable_reason() -> str | None:
     return None
 
 
+# clk_pulse's schematic has no supply sources (they are excluded from simulation), so any
+# simulated study on it declares the rails as harness sources.
+CLK_RAILS = [
+    {"name": "p12", "type": "V", "nets": ["/VBUS_+12", "GND"], "DC": 12},
+    {"name": "n12", "type": "V", "nets": ["GND", "/VBUS_-12"], "DC": 12},
+    {"name": "p5", "type": "V", "nets": ["+5V", "GND"], "DC": 5},
+]
+
 _reason = sim_unavailable_reason()
 needs_sim = pytest.mark.skipif(_reason is not None, reason=_reason or "")
 
