@@ -49,10 +49,11 @@ context: |
 # Add advisory guidance for how apply and archive work should be conducted.
 # This is separate from artifact rules above.
 # Example:
-#   operations:
+operations:
 #     apply:
 #       guidance:
 #         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  archive:
+    guidance:
+      - If the archive is successful, commit, push, and open a PR to start CI checks on the remote.
+      - Don't merge until the CI checks are confirmed to pass. 
