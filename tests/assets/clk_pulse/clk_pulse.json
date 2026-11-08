@@ -6,7 +6,27 @@
             "id":"op",
             "name":"DC analysis",
             "type":"op",
-            "probes": ["/SHIFTED", "/NPULSE"]
+            "probes": ["/SHIFTED", "/NPULSE"],
+            "sources": [
+                {
+                    "name" : "1",
+                    "type" : "V",
+                    "nets" : ["/VBUS_+12", "GND"],
+                    "DC" : 12
+                },
+                {
+                    "name" : "2",
+                    "type" : "V",
+                    "nets" : ["GND", "/VBUS_-12"],
+                    "DC" : 12
+                },
+                {
+                    "name" : "3",
+                    "type" : "V",
+                    "nets" : ["+5V", "GND"],
+                    "DC" : "5000m"
+                }
+            ]
         },
         {
             "id":"tran",
