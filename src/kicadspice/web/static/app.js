@@ -109,6 +109,7 @@ const App = {
           <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
           <span v-if="s.type !== 'op'" class="badge">{{ s.type }}</span>
           <button v-else class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + s.id">&#9654;</button>
+          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + s.id" :aria-label="'Delete ' + s.id">&times;</button>
         </li>
       </ul>
     </aside>
@@ -155,10 +156,6 @@ const App = {
             </div>
           </div>
           <button @click="addParameter">+ Add parameter</button>
-
-          <h3>Study</h3>
-          <button @click="deleteStudy(study)">Delete study</button>
-          <button class="primary" :disabled="running" @click="runStudies([study.id])">Run</button>
         </template>
 
         <h3>Results</h3>
@@ -295,8 +292,10 @@ const App = {
       const index = config.value.studies.indexOf(target);
       config.value.studies.splice(index, 1);
       checked.delete(target.id); delete statuses[target.id]; delete results[target.id];
-      const next = config.value.studies[Math.min(index, config.value.studies.length - 1)];
-      selectedId.value = next ? next.id : null;
+      if (selectedId.value === target.id) {
+        const next = config.value.studies[Math.min(index, config.value.studies.length - 1)];
+        selectedId.value = next ? next.id : null;
+      }
     }
     function toggleChecked(id) { if (!checked.delete(id)) checked.add(id); }
 
