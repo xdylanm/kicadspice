@@ -1,0 +1,195 @@
+"""Project operations behind the web UI: pure functions over paths inside a root directory.
+
+A project is identified by the root-relative POSIX path of its ``.kicad_sch``; its config is the
+sibling ``<name>.json`` and its netlist is resolved the way ``kicadspice run`` resolves it.
+"""
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from netlistmod import Dialect, Netlist, SpiceNetlistError
+
+from kicadspice.cli import ConfigError, load_config, resolve_netlist, run_study, validate_config
+
+SCHEMATIC_SUFFIX = ".kicad_sch"
+JSON_INDENT = 4
+
+
+class ProjectError(Exception):
+    """A failed project operation; ``status`` is the HTTP status the API reports for it."""
+
+    status = 400
+
+
+class PathError(ProjectError):
+    status = 400
+
+
+class NotFound(ProjectError):
+    status = 404
+
+
+class Conflict(ProjectError):
+    status = 409
+
+
+class InvalidConfig(ProjectError):
+    status = 422
+
+
+def resolve_inside(root: Path, relative: str) -> Path:
+    """Resolve ``relative`` under ``root``, rejecting anything that lands outside it (``..``, symlinks)."""
+    if not isinstance(relative, str) or not relative or "\0" in relative:
+        raise PathError("A project path is required.")
+    resolved_root = root.resolve()
+    candidate = (resolved_root / relative).resolve()
+    if not candidate.is_relative_to(resolved_root):
+        raise PathError(f"Path {relative!r} is outside the project root.")
+    return candidate
+
+
+def _schematic(root: Path, relative: str, *, must_exist: bool = True) -> Path:
+    path = resolve_inside(root, relative)
+    if path.suffix != SCHEMATIC_SUFFIX:
+        raise PathError(f"Path {relative!r} is not a {SCHEMATIC_SUFFIX} schematic.")
+    if must_exist and not path.is_file():
+        raise NotFound(f"Schematic {relative!r} does not exist.")
+    return path
+
+
+def _config_path(schematic: Path) -> Path:
+    return schematic.with_suffix(".json")
+
+
+def version_of(path: Path) -> str:
+    """The file's modification state: its mtime in nanoseconds, as a string."""
+    return str(path.stat().st_mtime_ns)
+
+
+def list_projects(root: Path) -> list[dict[str, Any]]:
+    """Every ``.kicad_sch`` under the root, with whether its sibling config and netlist exist."""
+    resolved_root = root.resolve()
+    projects = []
+    for schematic in sorted(resolved_root.rglob(f"*{SCHEMATIC_SUFFIX}")):
+        resolved = schematic.resolve()
+        if not resolved.is_file() or not resolved.is_relative_to(resolved_root):
+            continue
+        projects.append(
+            {
+                "path": schematic.relative_to(resolved_root).as_posix(),
+                "has_config": schematic.with_suffix(".json").is_file(),
+                "has_netlist": schematic.with_suffix(".cir").is_file(),
+            }
+        )
+    return projects
+
+
+def _write_config(path: Path, config: dict[str, Any]) -> None:
+    """Atomically replace ``path`` with ``config`` (temp file in the same directory, then rename)."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w") as stream:
+            json.dump(config, stream, indent=JSON_INDENT)
+            stream.write("\n")
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def create_config(root: Path, relative: str) -> dict[str, Any]:
+    """Write ``<name>.json`` beside the schematic with one empty ``op`` study; never overwrites."""
+    schematic = _schematic(root, relative)
+    config_path = _config_path(schematic)
+    if config_path.exists():
+        raise Conflict(f"{config_path.name} already exists.")
+    config = {
+        "project": schematic.name,
+        "studies": [{"id": "op", "name": "Operating point", "type": "op", "probes": []}],
+    }
+    _write_config(config_path, config)
+    return {"config": config, "version": version_of(config_path)}
+
+
+def load_project_config(root: Path, relative: str) -> dict[str, Any]:
+    """The project's config as parsed JSON, with its version token."""
+    config_path = _config_path(_schematic(root, relative))
+    if not config_path.is_file():
+        raise NotFound(f"{config_path.name} does not exist.")
+    try:
+        config = load_config(config_path)
+    except ConfigError as error:
+        raise InvalidConfig(str(error)) from error
+    return {"config": config, "version": version_of(config_path)}
+
+
+def save_project_config(
+    root: Path, relative: str, config: Any, version: str | None, overwrite: bool = False
+) -> dict[str, str]:
+    """Validate and write ``config``; refuse when the file changed since ``version`` unless overwriting."""
+    config_path = _config_path(_schematic(root, relative))
+    if not config_path.is_file():
+        raise NotFound(f"{config_path.name} does not exist.")
+    if not isinstance(config, dict):
+        raise InvalidConfig("Config must be a JSON object.")
+    try:
+        validate_config(config)
+    except ConfigError as error:
+        raise InvalidConfig(str(error)) from error
+    if not overwrite and version != version_of(config_path):
+        raise Conflict(f"{config_path.name} changed on disk since it was loaded.")
+    _write_config(config_path, config)
+    return {"version": version_of(config_path)}
+
+
+def _netlist_path(schematic: Path) -> Path:
+    config_path = _config_path(schematic)
+    if config_path.is_file():
+        try:
+            project = load_config(config_path).get("project")
+        except ConfigError:
+            project = None
+        if isinstance(project, str) and project:
+            return resolve_netlist(config_path, project)
+    sibling = schematic.with_suffix(".cir")
+    if not sibling.is_file():
+        raise ConfigError(f"Netlist {sibling.name} does not exist; export it from KiCad.")
+    return sibling
+
+
+def netlist_info(root: Path, relative: str) -> dict[str, Any]:
+    """Net names and component designators for the pickers, or ``available: false`` with a reason."""
+    schematic = _schematic(root, relative)
+    try:
+        netlist = Netlist.load(_netlist_path(schematic), dialect=Dialect.NGSPICE)
+        # One entry per net, spelled as written in the netlist. Net.name is the case-folded
+        # canonical name and the spellings include every case variant, so offering them all
+        # would list the same net several times.
+        nets = [net.spellings[0] if net.spellings else net.name for net in netlist.nets()]
+        components = [element.designator for element in netlist.elements()]
+    except (ConfigError, SpiceNetlistError, OSError) as error:
+        return {"available": False, "reason": str(error)}
+    return {"available": True, "nets": nets, "components": components}
+
+
+def run_project_study(root: Path, relative: str, study_id: str) -> dict[str, Any]:
+    """Run one saved ``op`` study exactly as ``kicadspice run --study`` would."""
+    schematic = _schematic(root, relative)
+    config_path = _config_path(schematic)
+    if not config_path.is_file():
+        raise NotFound(f"{config_path.name} does not exist.")
+    try:
+        config = load_config(config_path)
+        validate_config(config)
+        netlist_path = resolve_netlist(config_path, config["project"])
+    except ConfigError as error:
+        raise InvalidConfig(str(error)) from error
+    study = next((s for s in config["studies"] if s["id"] == study_id), None)
+    if study is None:
+        raise NotFound(f"No study with id {study_id!r} in {config_path.name}.")
+    if study["type"] != "op":
+        raise PathError(f"Study {study_id!r} has type {study['type']!r}; only 'op' studies can run from the UI.")
+    return run_study(netlist_path, study, config_path.parent)

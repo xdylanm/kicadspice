@@ -184,3 +184,41 @@ only. `parameters` overrides apply to the circuit inside the harness.
 Model libraries the circuit includes are read from the path written in its
 netlist; kicadspice does not copy them or expand environment variables in
 include paths.
+
+## Web UI
+
+`kicadspice serve` starts a browser UI for creating a project config, editing
+`op` studies and running them:
+
+```bash
+kicadspice serve --root ~/projects          # http://127.0.0.1:8000/
+kicadspice serve --root ~/projects --port 9000
+```
+
+* `--root` is required: the UI lists every `.kicad_sch` under it and can read
+  or write only files inside it.
+* The server listens on `127.0.0.1` only and has no authentication; there is
+  no option to bind another interface.
+
+In the UI:
+
+1. Pick a project. If its schematic has no `<name>.json`, **Create config**
+   writes one beside it, with a `project` entry and one empty `op` study.
+2. The left panel lists the studies: tick checkboxes and use **Run selected**,
+   use **Run all**, or the &#9654; button on a row. Status shows per study as
+   each run finishes. The middle panel edits the selected study.
+3. Probes are chosen from the netlist's nets (type to autocomplete, or enter
+   any text). Parameter rows take a `ref` (autocompleted from the netlist's
+   components), an optional `value` and optional named `params`. If the
+   `<name>.cir` netlist has not been exported yet, these are free text.
+4. **Save** validates the config as `kicadspice run` does. If the file changed
+   on disk since it was loaded, the save is refused and you can **Reload** or
+   **Overwrite**. Running saves unsaved edits first, so a run always uses the
+   file on disk.
+5. After a run, the results table lists each probed net and its voltage; a
+   failed study shows its error instead. Results are not kept across reloads.
+
+Only `op` studies can be edited or run in the UI. Other studies (e.g. `tran`)
+are shown read-only and, like fields the UI does not know about (`description`,
+`sources`, ...), are kept unchanged when the config is saved. Saving rewrites
+the file with 4-space indentation.
