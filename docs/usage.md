@@ -134,9 +134,21 @@ no checking of its own. If netlistmod refuses a setting (while editing) or
 ngspice fails to run it, that study reports an error naming the `ref` and
 parameter with the underlying reason, and other studies still run.
 
+For a voltage or current source, an entry may also set its DC value and AC
+magnitude with `dc` and `ac` (keys are case-insensitive):
+
+```json
+"parameters": [{"ref": "V1", "dc": "5", "ac": "1"}]
+```
+
+Within an entry, `value` is applied first, then `dc`, then `ac`, then `params`.
+Whether `ref` can take them is up to netlistmod (e.g. `dc` on a resistor fails
+that study with netlistmod's message). `ac` only affects the netlist; `op`
+studies report the DC solution.
+
 `parameters` is optional; a study without it runs unmodified. Each entry
-must be an object with a non-empty `ref` and a `value`, `params`, or both
-(`value` a non-empty string; `params` a non-empty object of non-empty strings).
+must be an object with a non-empty `ref` and at least one of `value`, `params`,
+`dc`, `ac` (`value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings).
 A structurally malformed entry is a config-level failure reported before any
 study runs.
 
@@ -209,7 +221,9 @@ In the UI:
    each run finishes. The middle panel edits the selected study.
 3. Probes are chosen from the netlist's nets (type to autocomplete, or enter
    any text). Parameter rows take a `ref` (autocompleted from the netlist's
-   components), an optional `value` and optional named `params`. If the
+   components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC and
+   AC fields; if they are left on another kind of ref they are
+   highlighted as a warning so you can clear them. If the
    `<name>.cir` netlist has not been exported yet, these are free text.
 4. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or

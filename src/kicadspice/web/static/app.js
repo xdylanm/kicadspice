@@ -134,7 +134,15 @@ const App = {
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
             <div class="row">
               <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" />
-              <input :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value">
+              <input v-if="showValue(p)" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
+                :class="{ warn: isSource(p.ref) }" :title="isSource(p.ref) ? 'V and I elements are set with DC/AC; clear this to remove it.' : ''">
+              <template v-if="showSource(p)">
+                <label v-for="k in ['dc', 'ac']" :key="k" class="src" :class="{ warn: !isSource(p.ref) }"
+                  :title="isSource(p.ref) ? '' : 'Only V and I elements take DC/AC; netlistmod will reject this. Clear it to remove.'">
+                  {{ k.toUpperCase() }}
+                  <input :value="sourceValue(p, k)" @input="setSource(p, k, $event.target.value)" :placeholder="k.toUpperCase()" :aria-label="k.toUpperCase()">
+                </label>
+              </template>
               <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
               <span class="spacer"></span>
               <button @click="study.parameters.splice(i, 1)">Remove</button>
@@ -307,10 +315,25 @@ const App = {
     }
     function addParameter() {
       if (!study.value.parameters) study.value.parameters = [];
-      study.value.parameters.push({ ref: "", value: "" });
+      study.value.parameters.push({ ref: "" });
     }
     function setValue(parameter, text) {
       if (text === "") delete parameter.value; else parameter.value = text;
+    }
+    // dc/ac keys are matched in any case; an existing spelling is edited in place, new keys are lowercase.
+    const sourceKeys = (parameter, name) => Object.keys(parameter).filter((k) => k.toLowerCase() === name);
+    const isSource = (ref) => /^[vi]/i.test(ref || "");
+    const showSource = (p) => isSource(p.ref) || sourceKeys(p, "dc").length > 0 || sourceKeys(p, "ac").length > 0;
+    // V/I rows use DC/AC instead of a value; a value already stored is still shown (as a warning) so it can be removed.
+    const showValue = (p) => !isSource(p.ref) || (p.value ?? "") !== "";
+    function sourceValue(parameter, name) {
+      const keys = sourceKeys(parameter, name);
+      return keys.length ? parameter[keys[keys.length - 1]] : "";
+    }
+    function setSource(parameter, name, text) {
+      const keys = sourceKeys(parameter, name);
+      if (text === "") { keys.forEach((k) => delete parameter[k]); return; }
+      parameter[keys.length ? keys[keys.length - 1] : name] = text;
     }
     function addParam(parameter) {
       if (!parameter.params) parameter.params = {};
@@ -362,7 +385,7 @@ const App = {
       projects, selectedPath, config, netlist, selectedId, checked, running, conflict, message, messageKind, leftWidth, dragging, newProbe,
       current, dirty, study, editable, runnable, checkedRunnable, probeOptions, refOptions, result, statusOf, STATUS_ICON, formatVolts,
       refreshProjects, openProject, createConfig, reload, save, addStudy, renameStudy, deleteStudy, toggleChecked,
-      addProbe, addParameter, setValue, addParam, renameParam, removeParam, runStudies, startDrag,
+      addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource, addParam, renameParam, removeParam, runStudies, startDrag,
     };
   },
 };

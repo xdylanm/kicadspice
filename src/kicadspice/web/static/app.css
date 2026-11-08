@@ -71,3 +71,7 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
   border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
 .combo-list li { padding: 3px 10px; cursor: pointer; white-space: nowrap; }
 .combo-list li.active { background: var(--row-selected); }
+.param .src { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; }
+.param .src input { width: 70px; }
+.param .src.warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; padding: 1px 4px; outline: 1px solid var(--warn-text); }
+.param input.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
