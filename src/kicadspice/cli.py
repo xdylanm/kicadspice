@@ -320,6 +320,26 @@ def report_run(config: str, study_id: str | None, as_json: bool, output_dir: str
     return 1 if any(result["status"] == "error" for result in results) else 0
 
 
+DEFAULT_PORT = 8000
+LOOPBACK = "127.0.0.1"
+
+
+def serve(root: str, port: int) -> int:
+    """Start the web UI on the loopback interface, serving projects under root."""
+    root_path = Path(root)
+    if not root_path.is_dir():
+        print(f"Project root {root} is not an existing directory.", file=sys.stderr)
+        return 1
+    # Imported here so `kicadspice run` does not need the web dependencies.
+    import uvicorn
+
+    from kicadspice.web.server import create_app
+
+    print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {root_path.resolve()})")
+    uvicorn.run(create_app(root_path), host=LOOPBACK, port=port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="kicadspice",
@@ -349,9 +369,17 @@ def main(argv: list[str] | None = None) -> int:
         dest="output_dir",
         help="directory to write study output artifacts to; defaults to the config file's directory",
     )
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="serve the browser UI for creating, editing and running studies (127.0.0.1 only)",
+    )
+    serve_parser.add_argument("--root", required=True, help="directory containing the KiCad projects to work on")
+    serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
     args = parser.parse_args(argv)
     if args.command == "run":
         return report_run(args.config, args.study, args.as_json, args.output_dir)
+    if args.command == "serve":
+        return serve(args.root, args.port)
     parser.print_help()
     return 2
 
