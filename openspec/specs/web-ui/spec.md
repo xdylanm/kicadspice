@@ -75,7 +75,7 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 - **THEN** the response reports the netlist as unavailable and the UI falls back to free-text entry with a notice
 
 ### Requirement: Study editing
-The UI SHALL let the user add, edit and delete studies of type `op`, setting each study's `id`, `name`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, labelled "DC" and "AC"). Probes SHALL be chosen from the netlist's nets when available, and any text SHALL also be accepted. Parameter `ref` entry SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. The UI SHALL present `dc` and `ac` inputs for a parameter entry only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and SHALL NOT present them otherwise. The UI SHALL NOT present the `value` input for a parameter entry whose `ref` designates a voltage or current source, except that a non-empty `value` already stored on such an entry SHALL still be shown, highlighted as a warning, so it can be seen and removed; an entry already carrying `dc` or `ac` (key matched in any case) on a ref that is not a source SHALL still show those inputs, visibly highlighted as a warning, so no stored value is hidden and the user can spot and remove it; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. Clearing a `dc` or `ac` input SHALL remove that key. The UI SHALL NOT validate `dc` or `ac` values. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected.
+The UI SHALL let the user add, edit and delete studies of type `op`, setting each study's `id`, `name`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, labelled "DC" and "AC"). Probes SHALL be chosen from the netlist's nets when available, and any text SHALL also be accepted. Parameter `ref` entry SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. The UI SHALL present `dc` and `ac` inputs for a parameter entry only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and SHALL NOT present them otherwise. The UI SHALL NOT present the `value` input for a parameter entry whose `ref` designates a voltage or current source, except that a non-empty `value` already stored on such an entry SHALL still be shown, highlighted as a warning, so it can be seen and removed; an entry already carrying `dc` or `ac` (key matched in any case) on a ref that is not a source SHALL still show those inputs, visibly highlighted as a warning, so no stored value is hidden and the user can spot and remove it; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. Clearing a `dc` or `ac` input SHALL remove that key. The UI SHALL NOT validate `dc` or `ac` values. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a non-`op` study, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
 
 #### Scenario: Add an op study
 - **WHEN** the user adds a study with id `dc2`, a name and probe `/Vout`, then saves
@@ -112,6 +112,22 @@ The UI SHALL let the user add, edit and delete studies of type `op`, setting eac
 #### Scenario: Non-op study is read-only
 - **WHEN** the config contains a `tran` study
 - **THEN** the study is listed with its type, cannot be edited or run in the UI, and is unchanged by saving other edits
+
+#### Scenario: Panel has no study actions
+- **WHEN** a study is selected for editing
+- **THEN** the configuration panel shows no "Study" group and no Run or Delete button
+
+#### Scenario: Delete confirmed from the list
+- **WHEN** the user clicks the delete button on a study's list entry and confirms
+- **THEN** the study is removed from the list and the UI shows unsaved edits
+
+#### Scenario: Delete declined
+- **WHEN** the user clicks the delete button on a study's list entry and cancels the confirmation
+- **THEN** the study remains in the list and nothing changes
+
+#### Scenario: Delete does not select or run
+- **WHEN** the user clicks the delete button or the run arrow on a list entry other than the selected one
+- **THEN** the click performs only that action and does not change the selected study
 
 ### Requirement: Run studies
 The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>` and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is not `op`.
