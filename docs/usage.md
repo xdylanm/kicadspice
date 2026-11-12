@@ -216,7 +216,7 @@ include paths.
 ## Web UI
 
 `kicadspice serve` starts a browser UI for creating a project config, editing
-`op` studies and running them:
+`op` and `tran` studies, running them and plotting `tran` waveforms:
 
 ```bash
 kicadspice serve --root ~/projects          # http://127.0.0.1:8000/
@@ -224,7 +224,8 @@ kicadspice serve --root ~/projects --port 9000
 ```
 
 * `--root` is required: the UI lists every `.kicad_sch` under it and can read
-  or write only files inside it.
+  or write only files inside it. Simulation working files go in a private
+  temporary directory outside the root, deleted when the server stops.
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
 
@@ -262,21 +263,41 @@ In the UI:
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-6. Results appear in the **workspace** as tiles. Running a study that has no
-   tile adds one at the bottom. Its table lists each probed net and its
-   voltage; a failed study shows its error instead. Re-running updates the tile
-   in place. Tiles stay put while you select other studies, so results from
+6. Results appear in the **workspace** as tiles. Running an `op` study that
+   has no tile adds a values tile at the bottom: a table of each probed net and
+   its voltage. Running a `tran` study that has no tiles adds one **waveform
+   tile** per probe, stacked. A failed study shows its error instead.
+   Re-running updates the tiles in place. Tiles stay put while you select other studies, so results from
    several studies can be compared. Use &#9650;/&#9660; to reorder, &times; to
    close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
-   closed tile back. Renaming a study keeps its tile; deleting it leaves the
-   tile marked as removed until you close it.
-7. The workspace layout is kept by the browser for each project (never in the
-   config file) and restored when you reopen the project. Result values are not
-   kept across reloads: restored tiles say "Not run yet" until you run again.
+   closed tile back (for a `tran` study, one probe at a time). Renaming a study
+   keeps its tile; deleting it leaves the tile marked as removed until you
+   close it.
+7. Waveform tiles plot one probe against time. Tiles in the same **x-group**
+   (`X1`, `X2`, ... in the tile header) share the time axis: zooming or panning
+   one moves them all. The tiles a run adds share one group; use the header's
+   group menu to move a tile into another group or a **New group**. Each tile's
+   voltage axis is its own.
 
-`op` and `tran` studies can be edited in the UI, but only `op` studies can be
-run there for now: a `tran` study shows a `tran` badge instead of a run button
-(run it with `kicadspice run`). Studies of other types are shown read-only
+   | Gesture | Effect |
+   |---|---|
+   | wheel | zoom time around the pointer |
+   | Shift+wheel | zoom voltage around the pointer |
+   | drag | pan time (and voltage, once you have zoomed it) |
+   | Ctrl/Cmd+drag | zoom to the box |
+   | double-click, or **Fit** | whole run; voltage fitted to the data |
+
+   Re-running keeps the group's zoom. Long runs stay fast: the server sends at
+   most about two samples per pixel column (the minimum and maximum of each),
+   and full resolution once you zoom in far enough. Plots follow the system's
+   light or dark theme.
+8. The workspace layout (tiles, probes, x-groups, order, heights) is kept by
+   the browser for each project (never in the config file) and restored when
+   you reopen the project. Results and zoom are not kept across reloads or
+   server restarts: restored tiles say "Not run yet" until you run again.
+
+Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
+other types are shown read-only
 (with their sources) and, like fields the UI does not know about
 (`description`, extra `analysis` keys, ...), are kept unchanged when the config
 is saved. Saving rewrites

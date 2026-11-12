@@ -1,3 +1,7 @@
 Vue 3.5.13 (MIT) - vue.esm-browser.prod.js
 Source: https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js
 Replace deliberately; do not float versions.
+
+uPlot 1.6.32 (MIT) - uPlot.esm.js, uPlot.min.css
+Source: https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/
+Replace deliberately; do not float versions.
