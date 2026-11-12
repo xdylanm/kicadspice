@@ -32,6 +32,8 @@ tmp/
 
 # Local environment
 .env
+.claude/launch.json
+
 
 # Avoid accidentally picking this up
 jellybean.lib
