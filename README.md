@@ -24,7 +24,8 @@ A library for interactive SPICE simulation with KiCad and ngspice.
     * takes the nominal netlist as input (Netlist.load)
     * manages pre-processing of the netlist to update simulation configuration, parameter substitution, etc.
     * adequate consistency checks are required (e.g. all devices have models, ground is correctly set to net 0, etc.)
-* yaml2plot (https://github.com/Jianxun/yaml2plot) is used for waveform visualization
+* Waveforms are plotted in the browser UI (`kicadspice serve`), using uPlot (vendored)
+    * the server keeps each run's full-resolution data and sends only what a plot can show (min/max per pixel column), so long runs stay responsive
     * supersedes the standard wave-view plotter
     
 ## Continuous integration

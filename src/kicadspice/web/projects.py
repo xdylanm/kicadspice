@@ -6,13 +6,15 @@ sibling ``<name>.json`` and its netlist is resolved the way ``kicadspice run`` r
 
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
-from kicadspice.cli import ConfigError, load_config, resolve_netlist, run_study, validate_config
+from kicadspice.cli import STUDY_ERRORS, ConfigError, load_config, resolve_netlist, run_study, simulate_transient, validate_config
+from kicadspice.web.runs import RunStore
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
 JSON_INDENT = 4
@@ -38,6 +40,10 @@ class Conflict(ProjectError):
 
 class InvalidConfig(ProjectError):
     status = 422
+
+
+class BadRequest(ProjectError):
+    status = 400
 
 
 def resolve_inside(root: Path, relative: str) -> Path:
@@ -175,8 +181,15 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     return {"available": True, "nets": nets, "components": components}
 
 
-def run_project_study(root: Path, relative: str, study_id: str) -> dict[str, Any]:
-    """Run one saved ``op`` study exactly as ``kicadspice run --study`` would."""
+RUNNABLE_TYPES = ("op", "tran")
+
+
+def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore | None = None) -> dict[str, Any]:
+    """Run one saved study as ``kicadspice run --study`` would; a ``tran`` run is kept in ``runs``.
+
+    An ``op`` study returns its probed values. A ``tran`` study writes no CSV files: its working
+    files go in the store's scratch directory (deleted once read), and it returns a run summary.
+    """
     schematic = _schematic(root, relative)
     config_path = _config_path(schematic)
     if not config_path.is_file():
@@ -190,6 +203,28 @@ def run_project_study(root: Path, relative: str, study_id: str) -> dict[str, Any
     study = next((s for s in config["studies"] if s["id"] == study_id), None)
     if study is None:
         raise NotFound(f"No study with id {study_id!r} in {config_path.name}.")
-    if study["type"] != "op":
-        raise PathError(f"Study {study_id!r} has type {study['type']!r}; only 'op' studies can run from the UI.")
-    return run_study(netlist_path, study, config_path.parent)
+    if study["type"] not in RUNNABLE_TYPES:
+        raise BadRequest(f"Study {study_id!r} has type {study['type']!r}; only 'op' and 'tran' studies can run from the UI.")
+    if study["type"] == "op":
+        return run_study(netlist_path, study, config_path.parent)
+    if runs is None:
+        raise BadRequest("Tran studies can only run through the server.")
+    return _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study)
+
+
+def _run_tran(runs: RunStore, project: str, netlist_path: Path, study: dict[str, Any]) -> dict[str, Any]:
+    key = (project, study["id"])
+    runs.discard(key)  # a failed re-run leaves no stale result behind
+    run_id = runs.new_run_id()
+    work_dir = runs.work_dir(run_id)
+    head = {"id": study["id"], "name": study["name"]}
+    try:
+        times, voltages = simulate_transient(
+            netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir
+        )
+        run = runs.add(key, run_id, times, voltages)
+    except STUDY_ERRORS as error:
+        return {**head, "status": "error", "error": str(error)}
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    return {**head, "status": "ok", "type": "tran", **run.summary()}

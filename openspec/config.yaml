@@ -9,7 +9,7 @@ context: |
   Tech stack: 
   - Python 3.x controller
   - netlistmod for netlist loading and editing
-  - yaml2plot for waveform visualization
+  - uPlot for waveform visualization
   - ngspice in batch mode as a simulation engine
   - KiCad for schematic capture and netlist export
   Source control:

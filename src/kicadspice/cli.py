@@ -122,6 +122,43 @@ def run_operating_point(
         return voltages
 
 
+def tran_directive(analysis: dict[str, Any]) -> str:
+    """The `.tran` line for a validated analysis object."""
+    directive = f".tran {analysis['tstep']} {analysis['tstop']}"
+    if analysis.get("tstart") is not None:
+        directive += f" {analysis['tstart']}"
+    if analysis.get("uic"):
+        directive += " uic"
+    return directive
+
+
+def simulate_transient(
+    netlist_path: Path,
+    node_names: list[str],
+    analysis: dict[str, Any],
+    parameters: list[dict[str, Any]] | None,
+    sources: list[dict[str, Any]] | None,
+    work_dir: Path,
+) -> tuple[list[float], dict[str, list[float]]]:
+    """Run a transient analysis with its working files in ``work_dir``.
+
+    Returns the time axis and each node's voltages, read once from the raw file.
+    """
+    temporary_netlist = _prepare_netlist(netlist_path, tran_directive(analysis), parameters, str(work_dir), sources)
+    raw = read_raw(run_ngspice(temporary_netlist, "transient analysis"))
+    try:
+        times = [float(t) for t in raw.get_wave("time")]
+    except KeyError:
+        raise LookupError("The transient results contain no time axis.") from None
+    voltages: dict[str, list[float]] = {}
+    for node_name in node_names:
+        try:
+            voltages[node_name] = [float(v) for v in raw.get_wave(f"V({node_name})")]
+        except KeyError:
+            raise LookupError(f"Node {node_name!r} is not present in the transient results.") from None
+    return times, voltages
+
+
 def run_transient(
     netlist_path: Path,
     node_names: list[str],
@@ -130,26 +167,9 @@ def run_transient(
     sources: list[dict[str, Any]] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
-    directive = f".tran {analysis['tstep']} {analysis['tstop']}"
-    if analysis.get("tstart") is not None:
-        directive += f" {analysis['tstart']}"
-    if analysis.get("uic"):
-        directive += " uic"
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = _prepare_netlist(netlist_path, directive, parameters, output_directory, sources)
-        raw = read_raw(run_ngspice(temporary_netlist, "transient analysis"))
-        try:
-            times = [float(t) for t in raw.get_wave("time")]
-        except KeyError:
-            raise LookupError("The transient results contain no time axis.") from None
-        waveforms: dict[str, list[tuple[float, float]]] = {}
-        for node_name in node_names:
-            try:
-                values = raw.get_wave(f"V({node_name})")
-            except KeyError:
-                raise LookupError(f"Node {node_name!r} is not present in the transient results.") from None
-            waveforms[node_name] = list(zip(times, (float(v) for v in values)))
-        return waveforms
+        times, voltages = simulate_transient(netlist_path, node_names, analysis, parameters, sources, Path(output_directory))
+    return {node: list(zip(times, values)) for node, values in voltages.items()}
 
 
 _UNSAFE_PROBE_CHARS = re.compile(r"[^A-Za-z0-9._-]")
@@ -314,6 +334,10 @@ def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tu
     return str(csv_path)
 
 
+# Failures that belong to one study's run (not to the config); reported as that study's error.
+STUDY_ERRORS = (SpiceNetlistError, RawReadError, RuntimeError, LookupError)
+
+
 def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> dict[str, Any]:
     """Run one study and return its result, isolating simulation/lookup failures to this study."""
     parameters = study.get("parameters", [])
@@ -327,7 +351,7 @@ def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> di
             }
         else:
             probes = run_operating_point(netlist_path, study["probes"], parameters, sources)
-    except (SpiceNetlistError, RawReadError, RuntimeError, LookupError) as error:
+    except STUDY_ERRORS as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 
@@ -385,8 +409,13 @@ def serve(root: str, port: int) -> int:
 
     from kicadspice.web.server import create_app
 
+    try:
+        app = create_app(root_path)
+    except RuntimeError as error:
+        print(error, file=sys.stderr)
+        return 1
     print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {root_path.resolve()})")
-    uvicorn.run(create_app(root_path), host=LOOPBACK, port=port, log_level="warning")
+    uvicorn.run(app, host=LOOPBACK, port=port, log_level="warning")
     return 0
 
 

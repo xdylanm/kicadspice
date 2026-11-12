@@ -223,9 +223,17 @@ def test_run_op_study_returns_voltage(root):
     assert result["probes"]["/Vout"] == pytest.approx(2.5)
 
 
-def test_run_rejects_non_op_study(root):
+def test_run_rejects_unsupported_study_type(root):
+    rich = json.loads(json.dumps(RICH))
+    rich["studies"][1]["type"] = "ac"
+    config_file(root).write_text(json.dumps(rich))
+    with pytest.raises(projects.InvalidConfig, match="'ac'"):
+        projects.run_project_study(root, DIVIDER, "tran")
+
+
+def test_run_tran_needs_a_run_store(root):
     config_file(root).write_text(json.dumps(RICH))
-    with pytest.raises(projects.ProjectError, match="tran"):
+    with pytest.raises(projects.BadRequest):
         projects.run_project_study(root, DIVIDER, "tran")
 
 
@@ -280,10 +288,9 @@ def test_api_create_201(client, root):
 
 def test_api_netlist_and_run_errors(client, root):
     assert client.get("/api/projects/netlist", params={"path": DIVIDER}).json()["available"] is True
-    config_file(root).write_text(json.dumps(RICH))
-    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "tran"})
-    assert response.status_code == 400
-    assert "tran" in response.json()["error"]
+    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "nope"})
+    assert response.status_code == 404
+    assert "nope" in response.json()["error"]
 
 
 def test_api_info_reports_resolved_root(client, root):
@@ -359,3 +366,105 @@ def test_round_trip_preserves_op_sources_and_rejects_bad_dc(root):
     with pytest.raises(projects.InvalidConfig, match="'p3'.*'DC'"):
         projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     assert config_file(root).read_text() == before
+
+
+# --- tran runs, run store and waveform data -----------------------------------------------
+
+INVERTER = "bjt_inverter/bjt_inverter.kicad_sch"  # its config has tran study "tran" probing /Vin and /Vout, tstop 2u
+
+
+def snapshot(base: Path) -> dict[str, int]:
+    return {str(p.relative_to(base)): p.stat().st_mtime_ns for p in base.rglob("*") if p.is_file()}
+
+
+def run_tran(client) -> dict:
+    response = client.post("/api/projects/run", json={"path": INVERTER, "study_id": "tran"})
+    assert response.status_code == 200
+    return response.json()
+
+
+def waveform(client, run_id: str, **params):
+    return client.get(f"/api/runs/{run_id}/waveform", params={"probe": "/Vout", "width": 500, **params})
+
+
+def test_scratch_is_outside_root_and_removed_on_shutdown(root):
+    with TestClient(create_app(root)) as client:
+        scratch = client.app.state.runs.scratch
+        assert scratch.is_dir()
+        assert not scratch.is_relative_to(root.resolve())
+    assert not scratch.exists()
+
+
+@needs_ngspice
+def test_tran_run_returns_summary_and_writes_nothing_under_root(root):
+    before = snapshot(root)
+    with TestClient(create_app(root)) as client:
+        result = run_tran(client)
+        assert list(client.app.state.runs.scratch.iterdir()) == []  # work files deleted once read
+    assert result["status"] == "ok" and result["type"] == "tran"
+    assert result["run_id"]
+    assert result["t1"] == pytest.approx(2e-6)
+    assert result["points"] > 0
+    assert set(result["probes"]) == {"/Vin", "/Vout"}
+    vout = result["probes"]["/Vout"]
+    assert vout["min"] <= vout["max"]
+    assert snapshot(root) == before
+
+
+@needs_ngspice
+def test_waveform_full_resolution_and_decimated(root):
+    with TestClient(create_app(root)) as client:
+        summary = run_tran(client)
+        full = waveform(client, summary["run_id"], width=10000).json()
+        assert full["decimated"] is False
+        assert full["points"] == summary["points"] == len(full["time"])
+        assert full["t0"] == summary["t0"] and full["t1"] == summary["t1"]
+        assert min(full["values"]) == summary["probes"]["/Vout"]["min"]
+        small = waveform(client, summary["run_id"], width=5).json()
+        assert small["decimated"] is True and len(small["time"]) <= 12
+        assert max(small["values"]) == summary["probes"]["/Vout"]["max"]
+        assert waveform(client, summary["run_id"], probe="/vout").json()["probe"] == "/Vout"
+
+
+@needs_ngspice
+def test_waveform_errors(root):
+    with TestClient(create_app(root)) as client:
+        run_id = run_tran(client)["run_id"]
+        missing = waveform(client, run_id, probe="/nope")
+        assert missing.status_code == 404 and "/nope" in missing.json()["error"]
+        assert waveform(client, "deadbeef").status_code == 404
+        assert waveform(client, run_id, t0=1e-6, t1=1e-6).status_code == 400
+        assert waveform(client, run_id, width=0).status_code == 422
+        assert waveform(client, run_id, width=10001).status_code == 422
+
+
+@needs_ngspice
+def test_rerun_discards_previous_run(root):
+    with TestClient(create_app(root)) as client:
+        first = run_tran(client)["run_id"]
+        second = run_tran(client)["run_id"]
+        assert first != second
+        assert waveform(client, second).status_code == 200
+        assert waveform(client, first).status_code == 404
+
+
+@needs_ngspice
+def test_failed_rerun_discards_previous_run(root):
+    with TestClient(create_app(root)) as client:
+        first = run_tran(client)["run_id"]
+        path = root / INVERTER.replace(".kicad_sch", ".json")
+        config = json.loads(path.read_text())
+        next(s for s in config["studies"] if s["id"] == "tran")["probes"] = ["/nope"]
+        path.write_text(json.dumps(config))
+        failed = run_tran(client)
+        assert failed["status"] == "error" and "/nope" in failed["error"]
+        assert waveform(client, first).status_code == 404
+
+
+def test_serve_refuses_scratch_inside_root(root, monkeypatch, capsys):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    assert cli.main(["serve", "--root", str(root)]) == 1
+    assert "inside the project root" in capsys.readouterr().err
+    assert not list(root.glob("kicadspice-*"))

@@ -1,14 +1,17 @@
 """FastAPI app: a thin JSON API over the project operations, plus the static browser UI."""
 
+import atexit
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from kicadspice.web import projects
+from kicadspice.web import projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -31,11 +34,26 @@ class RunBody(BaseModel):
 def create_app(root: Path) -> FastAPI:
     """Build the app serving projects under ``root``; every API path is confined to it."""
     root = Path(root)
-    app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    # Run working files live in a private scratch directory outside the root, removed on shutdown
+    # (atexit covers a process that exits without running the lifespan's shutdown).
+    store = runs.RunStore(runs.create_scratch(root))
+    atexit.register(store.close)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        store.close()
+
+    app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app.state.runs = store
 
     @app.exception_handler(projects.ProjectError)
     def _project_error(_: Request, error: projects.ProjectError) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
+
+    @app.exception_handler(runs.RunNotFound)
+    def _run_not_found(_: Request, error: runs.RunNotFound) -> JSONResponse:
+        return JSONResponse({"error": str(error)}, status_code=404)
 
     # Plain `def` handlers run in FastAPI's thread pool, so ngspice never blocks the event loop.
     @app.get("/api/info")
@@ -65,7 +83,22 @@ def create_app(root: Path) -> FastAPI:
 
     @app.post("/api/projects/run")
     def run(body: RunBody) -> dict[str, Any]:
-        return projects.run_project_study(root, body.path, body.study_id)
+        return projects.run_project_study(root, body.path, body.study_id, store)
+
+    @app.get("/api/runs/{run_id}/waveform")
+    def waveform(
+        run_id: str,
+        probe: str,
+        width: int = Query(ge=1, le=10000),
+        t0: float | None = None,
+        t1: float | None = None,
+    ) -> dict[str, Any]:
+        run = store.get(run_id)
+        start = run.times[0] if t0 is None else t0
+        stop = run.times[-1] if t1 is None else t1
+        if not start < stop:
+            raise projects.BadRequest("The window start t0 must be less than its end t1.")
+        return run.waveform(probe, start, stop, width)
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

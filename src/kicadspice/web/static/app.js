@@ -1,7 +1,7 @@
 import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
 import { Combo, useStudyEditors } from "./editors.js";
 import { loadJSON, saveJSON } from "./storage.js";
-import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, renameStudyTiles } from "./workspace.js";
+import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles, renameStudyTiles } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -37,9 +37,9 @@ function loadPanels() {
   }
   return panels;
 }
-// Study types the config panel edits, and the subset the UI can run (tran runs come later).
+// Study types the config panel edits, and the subset the UI can run.
 const EDITABLE_TYPES = ["op", "tran"];
-const RUNNABLE_TYPES = ["op"];
+const RUNNABLE_TYPES = ["op", "tran"];
 const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
 const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
@@ -92,8 +92,8 @@ const App = {
           <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
           <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
-          <span v-if="!isRunnable(s)" class="badge" :title="s.type === 'tran' ? 'Running tran studies from the UI is not available yet.' : ''">{{ s.type }}</span>
-          <button v-else class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + s.id">&#9654;</button>
+          <span v-if="!isRunnable(s) || s.type === 'tran'" class="badge">{{ s.type }}</span>
+          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + s.id">&#9654;</button>
           <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + s.id" :aria-label="'Delete ' + s.id">&times;</button>
         </li>
       </ul>
@@ -111,7 +111,6 @@ const App = {
       <template v-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
         <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
-        <div v-else-if="!isRunnable(study)" class="muted note">Editable here; running tran studies from the UI is not available yet.</div>
         <template v-if="editable">
           <div class="field"><label for="f-id">ID</label>
             <input id="f-id" class="grow" :value="study.id" @change="renameStudy(study, $event.target.value)"></div>
@@ -241,9 +240,21 @@ const App = {
     const editable = computed(() => !!study.value && EDITABLE_TYPES.includes(study.value.type));
     const runnable = computed(() => (config.value ? config.value.studies.filter(isRunnable).map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
-    // Studies a values tile can be added for: op studies without a tile.
-    const addable = computed(() => (config.value
-      ? config.value.studies.filter((s) => isRunnable(s) && !findTile(layout.value, s.id)) : []));
+    // Tiles that can be added: a values tile per op study without one, a waveform tile per tran probe without one.
+    const addable = computed(() => {
+      if (!config.value) return [];
+      const entries = [];
+      for (const s of config.value.studies) {
+        const label = `${s.name || s.id} (${s.id})`;
+        if (s.type === "op" && !findTile(layout.value, s.id)) entries.push({ key: `v\u0000${s.id}`, study: s.id, label });
+        if (s.type === "tran") {
+          for (const probe of s.probes || []) {
+            if (!findWaveformTile(layout.value, s.id, probe)) entries.push({ key: `w\u0000${s.id}\u0000${probe}`, study: s.id, probe, label: `${label} \u203a ${probe}` });
+          }
+        }
+      }
+      return entries;
+    });
     const statusOf = (id) => statuses[id] || "idle";
 
     const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt });
@@ -360,7 +371,10 @@ const App = {
       try {
         if (dirty.value && !(await save())) return;
         for (const id of ids) {
-          if (!findTile(layout.value, id)) addTile(layout.value, id);
+          const target = config.value.studies.find((s) => s.id === id);
+          if (target && target.type === "tran") {
+            if (!hasWaveformTiles(layout.value, id)) addWaveformTiles(layout.value, id, target.probes || []);
+          } else if (!findTile(layout.value, id)) addTile(layout.value, id);
           statuses[id] = "running"; delete results[id];
           try {
             const outcome = await api("POST", "/api/projects/run", { path: selectedPath.value, study_id: id });
