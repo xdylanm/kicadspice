@@ -37,6 +37,11 @@ function loadPanels() {
   }
   return panels;
 }
+// Study types the config panel edits, and the subset the UI can run (tran runs come later).
+const EDITABLE_TYPES = ["op", "tran"];
+const RUNNABLE_TYPES = ["op"];
+const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
+const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
@@ -75,16 +80,19 @@ const App = {
       <div class="panel-head">Studies<span class="spacer"></span>
         <button class="collapse" @click="panels.list.collapsed = true" title="Hide studies" aria-label="Hide studies">&#171;</button></div>
       <div class="actions">
-        <button @click="addStudy">+ Add</button>
+        <select :value="''" @change="addStudyFrom($event)" aria-label="Add study">
+          <option value="" disabled selected>+ Add study&hellip;</option>
+          <option v-for="t in EDITABLE_TYPES" :key="t" :value="t">{{ t }}</option>
+        </select>
         <button :disabled="running || !checkedRunnable.length" @click="runStudies(checkedRunnable)">Run selected</button>
         <button :disabled="running || !runnable.length" @click="runStudies(runnable)">Run all</button>
       </div>
       <ul class="studies">
         <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
-          <input type="checkbox" :disabled="s.type !== 'op'" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
+          <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
           <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
-          <span v-if="s.type !== 'op'" class="badge">{{ s.type }}</span>
+          <span v-if="!isRunnable(s)" class="badge" :title="s.type === 'tran' ? 'Running tran studies from the UI is not available yet.' : ''">{{ s.type }}</span>
           <button v-else class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + s.id">&#9654;</button>
           <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + s.id" :aria-label="'Delete ' + s.id">&times;</button>
         </li>
@@ -102,7 +110,8 @@ const App = {
       <div class="config-body">
       <template v-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
-        <div v-if="!editable" class="muted note">Read-only: only op studies can be edited or run here.</div>
+        <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
+        <div v-else-if="!isRunnable(study)" class="muted note">Editable here; running tran studies from the UI is not available yet.</div>
         <template v-if="editable">
           <div class="field"><label for="f-id">ID</label>
             <input id="f-id" class="grow" :value="study.id" @change="renameStudy(study, $event.target.value)"></div>
@@ -115,6 +124,17 @@ const App = {
               <button @click="study.probes.splice(i, 1)" :aria-label="'Remove ' + probe">&times;</button></span>
             <Combo v-model="newProbe" :options="probeOptions" placeholder="add net&hellip;" label="add probe" commit-on-blur @commit="addProbe" />
           </div>
+
+          <template v-if="study.type === 'tran'">
+            <h3>Analysis</h3>
+            <div class="analysis">
+              <label v-for="k in ['tstep', 'tstop', 'tstart']" :key="k" class="src">{{ k }}
+                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'tstart' ? 'optional' : 'e.g. 1u'" :aria-label="k"></label>
+              <label class="src uic"><input type="checkbox" :checked="study.analysis && study.analysis.uic === true"
+                @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
+            </div>
+          </template>
 
           <h3>Parameters</h3>
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
@@ -218,12 +238,12 @@ const App = {
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
     const study = computed(() => (config.value ? config.value.studies.find((s) => s.id === selectedId.value) : null));
-    const editable = computed(() => !!study.value && study.value.type === "op");
-    const runnable = computed(() => (config.value ? config.value.studies.filter((s) => s.type === "op").map((s) => s.id) : []));
+    const editable = computed(() => !!study.value && EDITABLE_TYPES.includes(study.value.type));
+    const runnable = computed(() => (config.value ? config.value.studies.filter(isRunnable).map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
     // Studies a values tile can be added for: op studies without a tile.
     const addable = computed(() => (config.value
-      ? config.value.studies.filter((s) => s.type === "op" && !findTile(layout.value, s.id)) : []));
+      ? config.value.studies.filter((s) => isRunnable(s) && !findTile(layout.value, s.id)) : []));
     const statusOf = (id) => statuses[id] || "idle";
 
     const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt });
@@ -295,10 +315,17 @@ const App = {
       while (taken.has(`study${n}`)) n++;
       return `study${n}`;
     }
-    function addStudy() {
+    function addStudy(type = "op") {
       const id = uniqueId();
-      config.value.studies.push({ id, name: "New study", type: "op", probes: [] });
+      const created = { id, name: "New study", type, probes: [] };
+      if (type === "tran") created.analysis = { ...NEW_TRAN_ANALYSIS };
+      config.value.studies.push(created);
       selectedId.value = id;
+    }
+    function addStudyFrom(event) {
+      const type = event.target.value;
+      event.target.value = "";
+      if (EDITABLE_TYPES.includes(type)) addStudy(type);
     }
     function moveKey(map, from, to) {
       if (from in map) { map[to] = map[from]; delete map[from]; }
@@ -373,8 +400,8 @@ const App = {
     return {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, newProbe, copyPrompt, layout, addable,
-      current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
+      current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
       ...editors,
     };
   },

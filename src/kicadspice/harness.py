@@ -56,11 +56,11 @@ def _validate_dc(label: str, value: Any) -> None:
     """Accept a number, or a string that netlistmod reads as one bare DC value."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise SourceError(f"{label} has an invalid 'DC' value {value!r}: expected a number or a SPICE value.")
-    if isinstance(value, str) and not _is_bare_value(value):
+    if isinstance(value, str) and not is_bare_value(value):
         raise SourceError(f"{label} has an invalid 'DC' value {value!r}: not a single SPICE value.")
 
 
-def _is_bare_value(text: str) -> bool:
+def is_bare_value(text: str) -> bool:
     """True when `V1 a 0 DC <text>` parses as one source with only a DC part (netlistmod decides)."""
     if not text.strip() or "\n" in text or "\r" in text:
         return False

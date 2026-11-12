@@ -116,7 +116,6 @@ When a `"tran"` study runs, the command SHALL perform one transient simulation u
 - **WHEN** a `"tran"` study's probe is absent from the transient simulation results
 - **THEN** the command reports an error outcome for that study, writes no CSV file for it, and other requested studies still run and report their own outcome
 
-
 ### Requirement: Per-study component value overrides
 Each study MAY declare a `parameters` list. Each entry SHALL be an object with a `ref` (a component reference expected to exist in the resolved netlist, e.g. `R1`, `XRV1`, `V1`) and at least one of `value` (the value to set on that component, e.g. `47k`), `params` (an object mapping parameter names to the setting for each, e.g. `{"POS": "0.3"}`), `dc` (the DC value to set on a voltage or current source, e.g. `5`) and `ac` (the AC magnitude to set on a voltage or current source, e.g. `1`). The keys `dc` and `ac` SHALL be matched case-insensitively (`DC`, `Dc`, `dc` are equivalent); if an entry spells the same key in more than one case, the one listed last SHALL take effect. Before running a study's analysis, the command SHALL apply that study's `parameters` entries, in order, to a private copy of the resolved netlist; within an entry, `value` SHALL be applied first, then `dc`, then `ac`, then each item of `params` in the order listed. Which combinations an element supports (including whether it accepts `dc` and `ac`) SHALL be determined by the netlist editing layer, and the command SHALL NOT impose its own rules about element types, parameter names or setting values. A `parameters` entry whose `ref` does not match any component in the netlist, a setting the netlist editing layer refuses to apply, or a setting that makes the simulation fail SHALL cause that study to fail and report an error, isolated from other requested studies, consistent with per-study execution and failure isolation. The reported error SHALL identify the `ref` and, where applicable, the parameter name (`dc` and `ac` count as parameter names), and SHALL include the underlying reason given by the netlist editing layer or the simulator unaltered.
 
@@ -174,3 +173,26 @@ The command SHALL fail before running any study, exit with a nonzero status, and
 #### Scenario: Missing stimulus parameter
 - **WHEN** a `SIN` stimulus lacks `f`
 - **THEN** the command fails before running any study and identifies the missing parameter on standard error
+
+### Requirement: Transient analysis value validation
+For a `"tran"` study, each of `analysis.tstep`, `analysis.tstop` and, when present, `analysis.tstart` SHALL be either a JSON number (not a boolean) or a string that the netlist editing layer reads as one bare SPICE value (for example `1u` or `20e-3`); a string that is empty, contains whitespace between parts, contains a line break, or reads as anything other than a single value SHALL be rejected. When present, `analysis.uic` SHALL be `true` or `false`. A violation SHALL make the command fail before running any study, exit with a nonzero status, and write a diagnostic to standard error naming the study and the field with its value. Numeric values SHALL be accepted and rendered into the `.tran` statement exactly as before.
+
+#### Scenario: SPICE value strings accepted
+- **WHEN** a `"tran"` study declares `"tstep": "1u"` and `"tstop": "20m"`
+- **THEN** the configuration is accepted and the transient analysis uses those values
+
+#### Scenario: Numbers unchanged
+- **WHEN** a `"tran"` study declares `"tstep": 1e-6` and `"tstop": 0.02`
+- **THEN** the configuration is accepted and the `.tran` statement is the same as before this requirement
+
+#### Scenario: Split value rejected
+- **WHEN** a `"tran"` study declares `"tstep": "1 u"`
+- **THEN** the command fails before running any study and names the study and `analysis.tstep` on standard error
+
+#### Scenario: Injected line rejected
+- **WHEN** a `"tran"` study declares a `tstop` string containing a line break followed by another netlist line
+- **THEN** the command fails before running any study and names the study and `analysis.tstop` on standard error
+
+#### Scenario: Non-boolean uic rejected
+- **WHEN** a `"tran"` study declares `"uic": "yes"`
+- **THEN** the command fails before running any study and names the study and `analysis.uic` on standard error

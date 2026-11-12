@@ -104,7 +104,25 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt }
     if (!Object.keys(parameter.params).length) delete parameter.params;
   }
 
-  // --- harness sources (op studies) ---
+  // --- transient analysis (tran studies) ---
+  // Same rule as source DC: an untouched value keeps its JSON type, an edit stores the text as
+  // typed, empty removes the key (so a cleared tstep/tstop is caught by save validation).
+  function analysisValue(target, key) {
+    const analysis = target.analysis || {};
+    return key in analysis ? String(analysis[key]) : "";
+  }
+  function setAnalysis(target, key, text) {
+    if (!target.analysis) target.analysis = {};
+    if (text === "") delete target.analysis[key]; else target.analysis[key] = text;
+  }
+  // Checked saves true; unchecked saves false only if the key was already there.
+  function setUic(target, checked) {
+    if (!target.analysis) target.analysis = {};
+    if (checked) target.analysis.uic = true;
+    else if ("uic" in target.analysis) target.analysis.uic = false;
+  }
+
+  // --- harness sources ---
   const GROUND = new Set(["0", "gnd"]);
   const dcKeys = (source) => Object.keys(source).filter((k) => k.toLowerCase() === "dc");
   function dcValue(source) {
@@ -166,7 +184,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt }
 
   return {
     probeOptions, refOptions, addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
-    addParam, renameParam, removeParam, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
+    addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
   };
 }

@@ -12,7 +12,7 @@ from typing import Any
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
 from kicadspice import __version__
-from kicadspice.harness import SourceError, missing_nets, render_harness, validate_sources
+from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 
@@ -180,6 +180,29 @@ SUPPORTED_STUDY_TYPES = {"op", "tran"}
 REQUIRED_TRAN_ANALYSIS_FIELDS = ("tstep", "tstop")
 
 
+TRAN_TIME_FIELDS = ("tstep", "tstop", "tstart")
+
+
+def _validate_tran_analysis(study_id: str, analysis: dict[str, Any]) -> None:
+    """Time values go into the `.tran` line as written, so each must be one SPICE value (netlistmod decides)."""
+    for field in TRAN_TIME_FIELDS:
+        if field not in analysis:
+            continue
+        value = analysis[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise ConfigError(
+                f"Study {study_id!r} has an invalid 'analysis.{field}' value {value!r}: expected a number or a SPICE value."
+            )
+        if isinstance(value, str) and not is_bare_value(value):
+            raise ConfigError(
+                f"Study {study_id!r} has an invalid 'analysis.{field}' value {value!r}: not a single SPICE value."
+            )
+    if "uic" in analysis and not isinstance(analysis["uic"], bool):
+        raise ConfigError(
+            f"Study {study_id!r} has an invalid 'analysis.uic' value {analysis['uic']!r}: expected true or false."
+        )
+
+
 def validate_config(data: dict[str, Any]) -> None:
     """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
     if "project" not in data:
@@ -212,6 +235,7 @@ def validate_config(data: dict[str, Any]) -> None:
                     raise ConfigError(
                         f"Study {study_id!r} is missing the required 'analysis.{analysis_field}' field."
                     )
+            _validate_tran_analysis(study_id, analysis)
         if "sources" in study:
             try:
                 validate_sources(study_id, study["sources"])
