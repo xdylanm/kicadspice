@@ -295,6 +295,43 @@ def test_run_rejects_tran_study_missing_tstop(tmp_path, capsys):
     assert "tstop" in captured.err
 
 
+def test_run_accepts_spice_value_strings_in_tran_analysis(tmp_path):
+    study = tran_study(analysis_overrides={"tstep": "10n", "tstop": "500n", "tstart": "0", "uic": False})
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 0
+    rows = read_csv_rows(tmp_path / "tran._Vout.csv")
+    assert float(rows[-1][0]) == pytest.approx(5e-7)
+
+
+def test_validate_config_accepts_numeric_tran_analysis():
+    cli.validate_config(bjt_config([tran_study(analysis_overrides={"tstart": 0, "uic": True})]))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("tstep", "1 u", "not a single SPICE value"),
+        ("tstop", "500n\n.include /etc/passwd", "not a single SPICE value"),
+        ("tstart", "", "not a single SPICE value"),
+        ("tstep", True, "expected a number or a SPICE value"),
+        ("tstop", ["1m"], "expected a number or a SPICE value"),
+        ("uic", "yes", "expected true or false"),
+    ],
+)
+def test_run_rejects_invalid_tran_analysis_value(tmp_path, capsys, field, value, reason):
+    study = tran_study(analysis_overrides={field: value})
+    config_path = write_config(tmp_path, bjt_config([study]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert f"'analysis.{field}'" in captured.err
+    assert "'tran'" in captured.err
+    assert reason in captured.err
+    assert captured.out == ""
+
+
 def test_run_rejects_missing_netlist_sibling(tmp_path, capsys):
     schematic = tmp_path / "orphan.kicad_sch"
     schematic.write_text("")

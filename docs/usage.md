@@ -70,9 +70,11 @@ with the transient timing parameters ngspice's `.tran` statement needs:
 }
 ```
 
-`tstep` and `tstop` are required; `tstart` and `uic` are optional. A `"tran"`
-study missing `analysis`, or missing `tstep`/`tstop` within it, is a
-config-level failure reported before any study runs.
+`tstep` and `tstop` are required; `tstart` and `uic` are optional. Each time
+value is a number or a single SPICE value string (e.g. `"1u"`, `"20m"`), and
+`uic` is `true` or `false`. A `"tran"` study missing `analysis`, missing
+`tstep`/`tstop` within it, or with a value that is not a single SPICE value
+(e.g. `"1 u"`) is a config-level failure reported before any study runs.
 
 For each probe, the command writes a CSV file with a `time,<probe>` header
 row followed by one row per simulation time point. Files are named
@@ -231,8 +233,10 @@ In the UI:
 1. Pick a project. If its schematic has no `<name>.json`, **Create config**
    writes one beside it, with a `project` entry and one empty `op` study.
 2. The window has three panels, left to right: **Studies**, **Config** and
-   **Workspace**. The studies panel lists the studies: tick checkboxes and use
-   **Run selected**, use **Run all**, or the &#9654; button on a row. Status shows
+   **Workspace**. The studies panel lists the studies: **+ Add study…** creates
+   an `op` or a `tran` study (a new `tran` study starts with `tstep` `1u` and
+   `tstop` `1m`); tick checkboxes and use **Run selected**, use **Run all**, or
+   the &#9654; button on a row. Status shows
    per study as each run finishes. The config panel edits the selected study.
    Drag a panel's right edge to resize it, or use &#171; to collapse it to a
    rail (click the rail to expand it). Widths and collapsed states are
@@ -243,7 +247,10 @@ In the UI:
    AC fields; if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. If the
    `<name>.cir` netlist has not been exported yet, these are free text.
-4. **Test harness sources** (op studies): add rows with a name, a positive and
+   For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
+   SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
+   checkbox. Values you don't touch are saved exactly as loaded.
+4. **Test harness sources** (op and tran studies): add rows with a name, a positive and
    a negative net (default `GND`) and a DC value (any SPICE value, e.g. `12` or
    `450m`). **Copy sources from…** merges another study's sources into this
    one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
@@ -267,7 +274,10 @@ In the UI:
    config file) and restored when you reopen the project. Result values are not
    kept across reloads: restored tiles say "Not run yet" until you run again.
 
-Only `op` studies can be edited or run in the UI. Other studies (e.g. `tran`)
-are shown read-only (with their sources) and, like fields the UI does not know about (`description`,
-`analysis`, ...), are kept unchanged when the config is saved. Saving rewrites
+`op` and `tran` studies can be edited in the UI, but only `op` studies can be
+run there for now: a `tran` study shows a `tran` badge instead of a run button
+(run it with `kicadspice run`). Studies of other types are shown read-only
+(with their sources) and, like fields the UI does not know about
+(`description`, extra `analysis` keys, ...), are kept unchanged when the config
+is saved. Saving rewrites
 the file with 4-space indentation.

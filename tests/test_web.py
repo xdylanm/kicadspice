@@ -142,6 +142,27 @@ def test_save_invalid_config_is_not_written(root):
     assert config_file(root).read_text() == before
 
 
+def _with_tran_study(config: dict, analysis: dict) -> dict:
+    tran = {"id": "tran", "name": "Transient", "type": "tran", "probes": ["/Vout"], "analysis": analysis}
+    return {**config, "studies": [*config["studies"], tran]}
+
+
+def test_save_tran_study_with_string_analysis_round_trips(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    config = _with_tran_study(loaded["config"], {"tstep": "1u", "tstop": "1m", "uic": True, "extra": 3})
+    projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    assert json.loads(config_file(root).read_text()) == config
+
+
+def test_save_rejects_tran_study_with_split_tstep(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    before = config_file(root).read_text()
+    config = _with_tran_study(loaded["config"], {"tstep": "1 u", "tstop": "1m"})
+    with pytest.raises(projects.InvalidConfig, match=r"'analysis\.tstep' value '1 u': not a single SPICE value"):
+        projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    assert config_file(root).read_text() == before
+
+
 def test_save_conflict_and_explicit_overwrite(root):
     loaded = projects.load_project_config(root, DIVIDER)
     external = json.loads(config_file(root).read_text())
