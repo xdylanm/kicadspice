@@ -9,10 +9,14 @@ import tempfile
 import threading
 import uuid
 from array import array
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from kicadspice.cli import sanitize_probe_name
+from kicadspice.measure import gate_stats, value_at
 from kicadspice.waveform import Window, window
 
 
@@ -25,6 +29,7 @@ class Run:
     run_id: str
     times: array
     probes: dict[str, tuple[str, array]] = field(default_factory=dict)  # lowercase name -> (name, values)
+    study: str = ""
 
     def probe(self, name: str) -> tuple[str, array]:
         try:
@@ -56,6 +61,51 @@ class Run:
             "time": result.time,
             "values": result.values,
         }
+
+    def measure(self, name: str, times: list[float], gate: tuple[float, float] | None) -> dict[str, Any]:
+        """Interpolated values at ``times`` and, when a gate is given, its statistics."""
+        probe, values = self.probe(name)
+        stats = None
+        if gate is not None:
+            stats = gate_stats(self.times, values, *gate)._asdict()
+        return {
+            "run_id": self.run_id,
+            "probe": probe,
+            "values": [{"t": t, "value": value_at(self.times, values, t)} for t in times],
+            "gate": stats,
+            "markers": [],
+        }
+
+    def csv_name(self, name: str) -> str:
+        probe, _ = self.probe(name)
+        return f"{sanitize_probe_name(self.study)}.{sanitize_probe_name(probe)}.csv"
+
+    def csv_rows(self, name: str, t0: float | None, t1: float | None) -> Iterator[str]:
+        """The CSV text, header first, of the samples with ``t0 <= time <= t1``."""
+        probe, values = self.probe(name)
+        start = 0 if t0 is None else bisect_left(self.times, t0)
+        stop = len(self.times) if t1 is None else bisect_right(self.times, t1)
+        times = self.times
+
+        def rows() -> Iterator[str]:
+            yield f"time,{_csv_field(probe)}\r\n"
+            chunk: list[str] = []
+            for i in range(start, stop):
+                chunk.append(f"{times[i]!r},{values[i]!r}\r\n")
+                if len(chunk) == 4096:
+                    yield "".join(chunk)
+                    chunk.clear()
+            if chunk:
+                yield "".join(chunk)
+
+        return rows()
+
+
+def _csv_field(text: str) -> str:
+    """Quote a CSV field the way ``csv.writer`` does by default."""
+    if any(c in text for c in ',"\r\n'):
+        return '"' + text.replace('"', '""') + '"'
+    return text
 
 
 def create_scratch(root: Path) -> Path:
@@ -93,7 +143,8 @@ class RunStore:
     def add(self, key: tuple[str, str], run_id: str, times: list[float], voltages: dict[str, list[float]]) -> Run:
         if not times:
             raise LookupError("The transient results contain no time samples.")
-        run = Run(run_id, array("d", times), {name.lower(): (name, array("d", values)) for name, values in voltages.items()})
+        probes = {name.lower(): (name, array("d", values)) for name, values in voltages.items()}
+        run = Run(run_id, array("d", times), probes, study=key[1])
         with self._lock:
             old = self._latest.pop(key, None)
             if old is not None:

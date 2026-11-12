@@ -2,7 +2,9 @@
   --bg: #ffffff; --panel: #f5f6f8; --border: #d8dce2; --text: #1f2430; --muted: #6b7280;
   --accent: #2563eb; --accent-text: #ffffff; --ok: #15803d; --err: #b91c1c; --warn-bg: #fef3c7; --warn-text: #78350f;
   --row-hover: #e8ecf3; --row-selected: #dbe6fb; --chip: #e5e9f0;
+  /* Light plot colours: keep in sync with LIGHT_TOKENS in plot.js (used for PNG export). */
   --plot-bg: #ffffff; --plot-grid: #e6e9ee; --plot-axis: #9aa3b2; --plot-text: #4b5563; --plot-trace: #1d4ed8;
+  --plot-cursor: #c2410c; --plot-ycursor: #047857; --plot-crosshair: #6b7280;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -10,6 +12,7 @@
     --accent: #5b8def; --accent-text: #0b1020; --ok: #4ade80; --err: #f87171; --warn-bg: #3b2f10; --warn-text: #fde68a;
     --row-hover: #262c36; --row-selected: #26354f; --chip: #2a303b;
     --plot-bg: #11141a; --plot-grid: #232933; --plot-axis: #4b5563; --plot-text: #aab3c2; --plot-trace: #60a5fa;
+    --plot-cursor: #fb923c; --plot-ycursor: #34d399; --plot-crosshair: #8b95a5;
   }
 }
 * { box-sizing: border-box; }
@@ -127,3 +130,15 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .plot-box { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 .tile-head select.group { padding: 0 4px; font-size: 12px; }
 .tile-head .probe { font-family: ui-monospace, monospace; font-weight: normal; margin-left: 6px; }
+.tile-head button.toggle { padding: 0 6px; font-size: 12px; font-family: ui-monospace, monospace; }
+.tile-head button.toggle.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.tile-head select.export { padding: 0 4px; font-size: 12px; }
+.wave .hover-tag { position: absolute; top: 4px; left: 72px; padding: 1px 6px; border-radius: 3px; font: 11px ui-monospace, monospace;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--text); pointer-events: none; white-space: nowrap; }
+.wave .readout { flex: none; display: flex; gap: 12px; padding: 3px 8px; border-top: 1px solid var(--border); background: var(--panel);
+  font: 12px ui-monospace, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.wave .readout b { font-weight: 600; color: var(--muted); margin-right: 2px; }
+.wave .readout .xc b { color: var(--plot-cursor); }
+.wave .readout .yc b { color: var(--plot-ycursor); }
+.wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }
+.wave .notice button { padding: 0 6px; margin-left: auto; }

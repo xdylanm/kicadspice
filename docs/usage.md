@@ -284,6 +284,7 @@ In the UI:
    | wheel | zoom time around the pointer |
    | Shift+wheel | zoom voltage around the pointer |
    | drag | pan time (and voltage, once you have zoomed it) |
+   | drag a cursor's handle | move that cursor |
    | Ctrl/Cmd+drag | zoom to the box |
    | double-click, or **Fit** | whole run; voltage fitted to the data |
 
@@ -291,10 +292,31 @@ In the UI:
    most about two samples per pixel column (the minimum and maximum of each),
    and full resolution once you zoom in far enough. Plots follow the system's
    light or dark theme.
+
+   **Cursors and measurements.** Hovering over a plot shows a dashed line at
+   that time in every tile of its group, with each tile's value. **X1|2** in a
+   tile header shows the group's time cursors X1 and X2 (in every tile of the
+   group, starting at a third and two thirds of the visible range); drag the
+   labelled tabs at the top of the plot to move them. **Y1|2** shows that
+   tile's own voltage cursors, moved by the tabs on the right edge. A readout
+   strip under the plot shows X1 and X2 with the probe's value at each, ΔX,
+   1/ΔX, Y1, Y2 and ΔY. X1–X2 is the measurement gate: the strip also shows
+   the probe's min, max, peak-to-peak, mean and RMS over it, computed by the
+   server from every sample (mean and RMS weighted by time). While you drag,
+   values come from the plotted data and are marked `≈`; they become exact
+   when you let go.
+
+   **Export** in a tile header saves a **PNG** of the plot as shown (always in
+   light colours, with its cursors and a title) or a **CSV** of every sample of
+   the probe over the visible range, the whole run, or X1–X2 (offered while
+   the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
+   `tran._Vout.csv`, and are downloaded by the browser; nothing is written on
+   the server.
 8. The workspace layout (tiles, probes, x-groups, order, heights) is kept by
    the browser for each project (never in the config file) and restored when
    you reopen the project. Results and zoom are not kept across reloads or
-   server restarts: restored tiles say "Not run yet" until you run again.
+   server restarts: restored tiles say "Not run yet" until you run again, with
+   their cursors off.
 
 Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
 other types are shown read-only
