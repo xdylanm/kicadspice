@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -29,6 +29,22 @@ class SaveBody(BaseModel):
 class RunBody(BaseModel):
     path: str
     study_id: str
+
+
+class Gate(BaseModel):
+    t0: float
+    t1: float
+
+
+class MeasureBody(BaseModel):
+    probe: str
+    times: list[float] = []
+    gate: Gate | None = None
+    options: dict[str, Any] = {}
+
+
+MAX_MEASURE_TIMES = 16
+MEASURE_OPTIONS: frozenset[str] = frozenset()  # none yet; edge timing etc. will add keys here
 
 
 def create_app(root: Path) -> FastAPI:
@@ -99,6 +115,35 @@ def create_app(root: Path) -> FastAPI:
         if not start < stop:
             raise projects.BadRequest("The window start t0 must be less than its end t1.")
         return run.waveform(probe, start, stop, width)
+
+    @app.post("/api/runs/{run_id}/measure")
+    def measure(run_id: str, body: MeasureBody) -> dict[str, Any]:
+        run = store.get(run_id)
+        unknown = sorted(set(body.options) - MEASURE_OPTIONS)
+        if unknown:
+            raise projects.BadRequest(f"Unsupported measurement option {unknown[0]!r}.")
+        if len(body.times) > MAX_MEASURE_TIMES:
+            raise projects.BadRequest(f"At most {MAX_MEASURE_TIMES} times can be measured in one request.")
+        gate = None
+        if body.gate is not None:
+            if not body.gate.t0 < body.gate.t1:
+                raise projects.BadRequest("The gate start t0 must be less than its end t1.")
+            gate = (body.gate.t0, body.gate.t1)
+        return run.measure(body.probe, body.times, gate)
+
+    @app.get("/api/runs/{run_id}/csv")
+    def csv(run_id: str, probe: str, t0: float | None = None, t1: float | None = None) -> StreamingResponse:
+        run = store.get(run_id)
+        start = run.times[0] if t0 is None else t0
+        stop = run.times[-1] if t1 is None else t1
+        if not start < stop:
+            raise projects.BadRequest("The window start t0 must be less than its end t1.")
+        name = run.csv_name(probe)  # raises RunNotFound before the response starts
+        return StreamingResponse(
+            run.csv_rows(probe, t0, t1),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

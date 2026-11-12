@@ -468,3 +468,87 @@ def test_serve_refuses_scratch_inside_root(root, monkeypatch, capsys):
     assert cli.main(["serve", "--root", str(root)]) == 1
     assert "inside the project root" in capsys.readouterr().err
     assert not list(root.glob("kicadspice-*"))
+
+
+# --- measurements and CSV export -----------------------------------------------------------
+
+
+def measure(client, run_id: str, **body):
+    return client.post(f"/api/runs/{run_id}/measure", json={"probe": "/Vout", **body})
+
+
+def stored(client, run_id: str, probe: str = "/Vout"):
+    run = client.app.state.runs.get(run_id)
+    return run.times, run.probe(probe)[1]
+
+
+@needs_ngspice
+def test_measure_values_and_gate(root):
+    from kicadspice.measure import gate_stats, value_at
+
+    before = snapshot(root)
+    with TestClient(create_app(root)) as client:
+        summary = run_tran(client)
+        run_id = summary["run_id"]
+        times, values = stored(client, run_id)
+        body = measure(client, run_id, times=[1e-6, 5.0], gate={"t0": 0.5e-6, "t1": 1.5e-6}).json()
+        assert body["run_id"] == run_id and body["probe"] == "/Vout"
+        assert body["values"] == [{"t": 1e-6, "value": value_at(times, values, 1e-6)}, {"t": 5.0, "value": None}]
+        assert body["gate"] == gate_stats(times, values, 0.5e-6, 1.5e-6)._asdict()
+        assert body["gate"]["pp"] == body["gate"]["max"] - body["gate"]["min"]
+        assert body["markers"] == []
+        whole = measure(client, run_id, gate={"t0": -1.0, "t1": 1.0}).json()["gate"]
+        assert (whole["t0"], whole["t1"]) == (summary["t0"], summary["t1"])
+        assert (whole["min"], whole["max"]) == (summary["probes"]["/Vout"]["min"], summary["probes"]["/Vout"]["max"])
+        outside = measure(client, run_id, gate={"t0": 1.0, "t1": 2.0}).json()["gate"]
+        assert outside["mean"] is None and outside["min"] is None
+        assert measure(client, run_id).json()["gate"] is None
+    assert snapshot(root) == before
+
+
+@needs_ngspice
+def test_measure_errors(root):
+    with TestClient(create_app(root)) as client:
+        run_id = run_tran(client)["run_id"]
+        bad_gate = measure(client, run_id, gate={"t0": 1e-6, "t1": 1e-6})
+        assert bad_gate.status_code == 400 and "t0" in bad_gate.json()["error"]
+        bad_option = measure(client, run_id, options={"edges": True})
+        assert bad_option.status_code == 400 and "edges" in bad_option.json()["error"]
+        assert measure(client, run_id, times=[0.0] * 17).status_code == 400
+        missing = measure(client, run_id, probe="/nope")
+        assert missing.status_code == 404 and "/nope" in missing.json()["error"]
+        assert measure(client, "deadbeef").status_code == 404
+        newer = run_tran(client)["run_id"]
+        assert measure(client, run_id).status_code == 404
+        assert measure(client, newer).status_code == 200
+
+
+def csv_lines(response) -> list[str]:
+    return response.text.splitlines()
+
+
+@needs_ngspice
+def test_csv_export(root):
+    before = snapshot(root)
+    with TestClient(create_app(root)) as client:
+        summary = run_tran(client)
+        run_id = summary["run_id"]
+        times, values = stored(client, run_id)
+        whole = client.get(f"/api/runs/{run_id}/csv", params={"probe": "/vout"})
+        assert whole.status_code == 200
+        assert whole.headers["content-type"].startswith("text/csv")
+        assert whole.headers["content-disposition"] == 'attachment; filename="tran._Vout.csv"'
+        lines = csv_lines(whole)
+        assert lines[0] == "time,/Vout"
+        assert len(lines) - 1 == summary["points"]
+        assert [tuple(map(float, line.split(","))) for line in lines[1:]] == list(zip(times, values))
+        t0, t1 = times[10], times[20]
+        window = csv_lines(client.get(f"/api/runs/{run_id}/csv", params={"probe": "/Vout", "t0": t0, "t1": t1}))
+        assert [float(line.split(",")[0]) for line in window[1:]] == [t for t in times if t0 <= t <= t1]
+        gap = (times[1] - times[0]) / 4
+        empty = client.get(f"/api/runs/{run_id}/csv", params={"probe": "/Vout", "t0": times[0] + gap, "t1": times[0] + 2 * gap})
+        assert csv_lines(empty) == ["time,/Vout"]
+        assert client.get(f"/api/runs/{run_id}/csv", params={"probe": "/Vout", "t0": t0, "t1": t0}).status_code == 400
+        assert client.get(f"/api/runs/{run_id}/csv", params={"probe": "/nope"}).status_code == 404
+        assert client.get("/api/runs/deadbeef/csv", params={"probe": "/Vout"}).status_code == 404
+    assert snapshot(root) == before

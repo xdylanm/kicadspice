@@ -8,7 +8,7 @@
 // `sizes` are flex weights, so tiles keep their proportions when the window is resized. Later
 // changes add node types (rows, nested splits) and tile kinds; `version` lets them migrate. The
 // waveform kind is additive, so layouts saved before it still load as version 1.
-import { createWaveformPlot, fitRange, siFormat } from "./plot.js";
+import { createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
 
 export const LAYOUT_VERSION = 1;
 export const STATUS_ICON = { idle: "", running: "…", ok: "✓", error: "✗" };
@@ -115,6 +115,24 @@ export function renameStudyTiles(layout, from, to) {
   for (const tile of layout.root.children) if (tile.study === from) tile.study = to;
 }
 
+// A probe or study name made safe for a file name, as the CLI does for its CSV files.
+export const sanitizeName = (name) => String(name).replace(/[^A-Za-z0-9._-]/g, "_");
+export const exportName = (study, probe, ext) => `${sanitizeName(study)}.${sanitizeName(probe)}.${ext}`;
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// X cursors start at one third and two thirds of the visible range.
+export const thirds = ([min, max]) => [min + (max - min) / 3, min + (2 * (max - min)) / 3];
+
 // The summary entry for `probe` in a tran run result (probe names are case-insensitive).
 const runProbe = (result, probe) => {
   if (!result || result.status !== "ok" || !result.probes) return null;
@@ -125,11 +143,62 @@ const runProbe = (result, probe) => {
 // The plot of one waveform tile. It owns the uPlot instance, its voltage-axis state and data
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
 const WaveformPlot = {
-  props: { tile: Object, result: Object, view: Object, fitSignal: Number },
-  emits: ["x-range", "fit"],
-  data() { return { failure: "" }; },
+  props: { tile: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object },
+  emits: ["x-range", "fit", "hover", "x-cursor", "x-release", "y-cursor"],
+  // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
+  data() { return { failure: "", dataVersion: 0, decimated: false, exact: null, measureError: "" }; },
   computed: {
     runId() { return runProbe(this.result, this.tile.probe) !== null ? this.result.run_id : null; },
+    xCursors() { const c = this.view.cursors; return c && c.shown ? c : null; },
+    yCursors() { const c = this.ycursor; return c && c.shown && c.y1 !== null ? c : null; },
+    // Identifies the cursor times a measurement belongs to; null while a cursor is dragged.
+    cursorKey() { return this.runId && this.xCursors ? JSON.stringify([this.runId, this.xCursors.x1, this.xCursors.x2]) : null; },
+    measureKey() { return this.view.dragging ? null : this.cursorKey; },
+    overlay() {
+      return {
+        hover: this.runId ? this.view.hover : null,
+        x: this.xCursors ? { x1: this.xCursors.x1, x2: this.xCursors.x2 } : null,
+        y: this.yCursors ? { y1: this.yCursors.y1, y2: this.yCursors.y2 } : null,
+      };
+    },
+    hoverText() {
+      const t = this.view.hover;
+      if (!this.runId || t === null || t === undefined) return "";
+      const value = this.plotted(t);
+      return `${siFormat(t, "s")}  ${value === null ? "—" : (this.decimated ? "≈" : "") + siFormat(value, "V")}`;
+    },
+    // The readout strip: X cursors with values and gate statistics, then Y cursors.
+    readout() {
+      const items = [];
+      const volts = (v) => (v === null || v === undefined ? "—" : siFormat(v, "V"));
+      const c = this.xCursors;
+      if (c && this.runId) {
+        const dx = c.x2 - c.x1;
+        const exact = this.exact && this.exact.key === this.cursorKey ? this.exact : null;
+        const value = (i, t) => {
+          if (exact) return volts(exact.values[i]);
+          const v = this.plotted(t);
+          return v === null ? "—" : `≈${siFormat(v, "V")}`;
+        };
+        items.push({ label: "X1", text: `${siFormat(c.x1, "s")}  ${value(0, c.x1)}`, cls: "xc" });
+        items.push({ label: "X2", text: `${siFormat(c.x2, "s")}  ${value(1, c.x2)}`, cls: "xc" });
+        items.push({ label: "ΔX", text: siFormat(dx, "s") });
+        items.push({ label: "1/ΔX", text: dx === 0 ? "—" : siFormat(1 / dx, "Hz") });
+        const gate = exact ? exact.gate : null;
+        const stat = (key) => (exact ? volts(gate ? gate[key] : null) : "…");
+        for (const [key, label] of [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mean"], ["rms", "rms"]]) {
+          items.push({ label, text: stat(key), cls: "gate" });
+        }
+        if (this.measureError) items.push({ label: "", text: this.measureError, cls: "errtext" });
+      }
+      const y = this.yCursors;
+      if (y) {
+        items.push({ label: "Y1", text: siFormat(y.y1, "V"), cls: "yc" });
+        items.push({ label: "Y2", text: siFormat(y.y2, "V"), cls: "yc" });
+        items.push({ label: "ΔY", text: siFormat(y.y2 - y.y1, "V") });
+      }
+      return items;
+    },
   },
   watch: {
     runId() { this.failure = ""; this.adoptRun(); this.schedule(); },
@@ -137,6 +206,13 @@ const WaveformPlot = {
     // Moved into a new group: it keeps showing the range it had.
     view(next) { if (!next.x) { if (this.x) this.$emit("x-range", this.x); else this.adoptRun(); } },
     fitSignal() { this.fit(); },
+    overlay: { deep: true, handler(next) { if (this.plot) this.plot.setOverlay(next); } },
+    measureKey(key) { if (key) this.measure(); },
+    // First shown: Y1 and Y2 start at one third and two thirds of the visible voltage range.
+    ycursor: {
+      deep: true,
+      handler(c) { if (c && c.shown && c.y1 === null && this.plot) { const [y1, y2] = thirds(this.plot.yRange); this.$emit("y-cursor", { y1, y2 }); } },
+    },
   },
   mounted() {
     this.y = { manual: false };
@@ -149,7 +225,15 @@ const WaveformPlot = {
       onYRange: (min, max) => { if (max > min) { this.y.manual = true; this.plot.setY(min, max); } },
       onFit: () => this.fit(),
       yPannable: () => this.y.manual,
+      onHover: (t) => this.$emit("hover", t),
+      onCursorDrag: (name, value) => {
+        if (name[0] === "x") this.$emit("x-cursor", { name, value });
+        else this.$emit("y-cursor", { [name]: value });
+      },
+      onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
     });
+    this.plot.setOverlay(this.overlay);
+    this.measureController = null;
     this.resize = new ResizeObserver(() => {
       const width = this.plot.plotWidth;
       if (width > 0 && width !== this.lastWidth) { this.lastWidth = width; this.schedule(); }
@@ -158,10 +242,12 @@ const WaveformPlot = {
     if (this.x) this.plot.setX(...this.x);
     this.adoptRun();
     this.schedule();
+    if (this.measureKey) this.measure();
   },
   beforeUnmount() {
     clearTimeout(this.timer);
     if (this.controller) this.controller.abort();
+    if (this.measureController) this.measureController.abort();
     this.resize.disconnect();
     this.plot.destroy();
   },
@@ -190,6 +276,8 @@ const WaveformPlot = {
         if (!response.ok) { this.failure = response.status === 404 ? "gone" : (data.error || response.statusText); return; }
         this.failure = "";
         this.plot.setData(data.time, data.values);
+        this.decimated = data.decimated;
+        this.dataVersion += 1;
         if (!this.y.manual) {
           const inside = data.values.filter((_, i) => data.time[i] >= range[0] && data.time[i] <= range[1]);
           this.plot.setY(...fitRange(inside.length ? inside : data.values));
@@ -200,9 +288,45 @@ const WaveformPlot = {
         if (this.controller === controller) this.controller = null;
       }
     },
+    // The probe's value at t on the plotted data (approximate where the data is decimated).
+    plotted(t) {
+      void this.dataVersion;
+      const [time, values] = this.plot ? this.plot.data : [[], []];
+      return interpolate(time, values, t);
+    },
+    // Exact values at X1 and X2 and the gate statistics, from the server's full-resolution data.
+    async measure() {
+      const key = this.measureKey;
+      const c = this.xCursors;
+      if (!key || !c) return;
+      if (this.measureController) this.measureController.abort();
+      const controller = new AbortController();
+      this.measureController = controller;
+      const lo = Math.min(c.x1, c.x2);
+      const hi = Math.max(c.x1, c.x2);
+      const body = { probe: this.tile.probe, times: [c.x1, c.x2], gate: lo < hi ? { t0: lo, t1: hi } : null, options: {} };
+      try {
+        const response = await fetch(`/api/runs/${this.runId}/measure`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) { this.measureError = data.error || response.statusText; return; }
+        this.measureError = "";
+        this.exact = { key, values: data.values.map((entry) => entry.value), gate: data.gate };
+      } catch (error) {
+        if (error.name !== "AbortError") this.measureError = error.message;
+      } finally {
+        if (this.measureController === controller) this.measureController = null;
+      }
+    },
+    png(title) { return this.plot.toPng({ title }); },
   },
   template: `
     <div class="plot" ref="plot"></div>
+    <div v-if="hoverText" class="hover-tag">{{ hoverText }}</div>
+    <div v-if="readout.length" class="readout">
+      <span v-for="(item, i) in readout" :key="i" :class="item.cls"><b v-if="item.label">{{ item.label }}</b> {{ item.text }}</span>
+    </div>
     <div v-if="failure === 'gone'" class="state muted">The run is no longer on the server; run the study again.</div>
     <div v-else-if="failure" class="state errtext">{{ failure }}</div>`,
 };
@@ -216,9 +340,13 @@ export const Workspace = {
     results: { type: Object, required: true },
     addable: { type: Array, default: () => [] },
   },
-  // views: x-group id -> { x: [min, max] | null }; not saved, so a reload starts each group unset.
+  // None of this is saved, so a reload starts each group unset with its cursors off.
+  // views: x-group id -> { x: [min, max] | null, hover: t | null, cursors: { shown, x1, x2 } | null,
+  //        dragging: "x1" | "x2" | null }.
+  // ycursors: tile id -> { shown, y1, y2 } (y1 and y2 are null until the plot places them).
   // fits: tile id -> count of Fit button presses, passed down so the tile also refits its voltage axis.
-  data() { return { resizing: -1, views: {}, fits: {} }; },
+  // notices: tile id -> an export error to show in the tile.
+  data() { return { resizing: -1, views: {}, ycursors: {}, fits: {}, notices: {} }; },
   computed: {
     tiles() { return this.layout.root.children; },
     sizes() { return this.layout.root.sizes; },
@@ -228,9 +356,14 @@ export const Workspace = {
     // Every group gets its view before the tiles that use it render.
     labels: {
       immediate: true,
-      handler(labels) { for (const group of Object.keys(labels)) if (!this.views[group]) this.views[group] = { x: null }; },
+      handler(labels) {
+        for (const group of Object.keys(labels)) {
+          if (!this.views[group]) this.views[group] = { x: null, hover: null, cursors: null, dragging: null };
+        }
+      },
     },
   },
+  created() { this.plots = {}; },
   methods: {
     studyOf(tile) { return this.studies.find((s) => s.id === tile.study); },
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
@@ -255,6 +388,65 @@ export const Workspace = {
         if (result && result.status === "ok" && result.t1 > result.t0) { min = Math.min(min, result.t0); max = Math.max(max, result.t1); }
       }
       if (max > min) this.setX(group, [min, max]);
+    },
+    dismiss(tile) { delete this.notices[tile.id]; },
+    setHover(group, t) { if (this.views[group]) this.views[group].hover = t; },
+    xShown(tile) { const c = this.views[tile.group] && this.views[tile.group].cursors; return Boolean(c && c.shown); },
+    yShown(tile) { const c = this.ycursors[tile.id]; return Boolean(c && c.shown); },
+    // Show or hide a group's X cursors; the first time, place them at thirds of the visible range.
+    toggleX(group) {
+      const view = this.views[group];
+      if (!view) return;
+      if (view.cursors) view.cursors.shown = !view.cursors.shown;
+      else if (view.x) { const [x1, x2] = thirds(view.x); view.cursors = { shown: true, x1, x2 }; }
+    },
+    moveX(group, { name, value }) {
+      const view = this.views[group];
+      if (!view || !view.cursors) return;
+      view.cursors[name] = value;
+      view.dragging = name;
+    },
+    releaseX(group) { if (this.views[group]) this.views[group].dragging = null; },
+    toggleY(tile) {
+      const c = this.ycursors[tile.id];
+      if (c) c.shown = !c.shown;
+      else this.ycursors[tile.id] = { shown: true, y1: null, y2: null };
+    },
+    moveY(tile, values) { const c = this.ycursors[tile.id]; if (c) Object.assign(c, values); },
+    exportChoices(tile) {
+      const choices = [["png", "PNG"], ["csv-visible", "CSV (visible range)"], ["csv-run", "CSV (whole run)"]];
+      if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
+      return choices;
+    },
+    async exportTile(tile, event) {
+      const kind = event.target.value;
+      event.target.value = "";
+      const result = this.resultOf(tile);
+      const plot = this.plots[tile.id];
+      if (!kind || !result || !result.run_id || !plot) return;
+      delete this.notices[tile.id];
+      try {
+        if (kind === "png") {
+          const study = this.studyOf(tile);
+          const title = `${study ? study.name || tile.study : tile.study} (${tile.study}) — ${tile.probe}`;
+          download(await plot.png(title), exportName(tile.study, tile.probe, "png"));
+          return;
+        }
+        const params = new URLSearchParams({ probe: tile.probe });
+        const view = this.views[tile.group];
+        let range = null;
+        if (kind === "csv-visible") range = view.x;
+        if (kind === "csv-gate") { const { x1, x2 } = view.cursors; range = [Math.min(x1, x2), Math.max(x1, x2)]; }
+        if (range) { params.set("t0", String(range[0])); params.set("t1", String(range[1])); }
+        const response = await fetch(`/api/runs/${result.run_id}/csv?${params}`);
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || response.statusText);
+        }
+        download(await response.blob(), exportName(tile.study, tile.probe, "csv"));
+      } catch (error) {
+        this.notices[tile.id] = `Export failed: ${error.message}`;
+      }
     },
     regroup(tile, event) {
       const value = event.target.value;
@@ -316,6 +508,14 @@ export const Workspace = {
                   <option value="new">New group</option>
                 </select>
                 <button @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit">Fit</button>
+                <button class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
+                        :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tile.probe">X1|2</button>
+                <button class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
+                        :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tile.probe">Y1|2</button>
+                <select class="export" :value="''" :disabled="waveState(tile) !== 'ok'" @change="exportTile(tile, $event)" :aria-label="'Export ' + tile.probe">
+                  <option value="" disabled selected>Export</option>
+                  <option v-for="[value, label] in exportChoices(tile)" :key="value" :value="value">{{ label }}</option>
+                </select>
               </template>
               <button :disabled="i === 0" @click="move(i, -1)" :title="'Move up'" aria-label="Move tile up">&#9650;</button>
               <button :disabled="i === tiles.length - 1" @click="move(i, 1)" :title="'Move down'" aria-label="Move tile down">&#9660;</button>
@@ -336,8 +536,11 @@ export const Workspace = {
               <div v-else class="muted">Not run yet.</div>
             </div>
             <div v-else class="tile-body wave">
-              <WaveformPlot v-if="views[tile.group]" :tile="tile" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0"
-                            @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" />
+              <WaveformPlot v-if="views[tile.group]" :ref="(el) => { if (el) plots[tile.id] = el; else delete plots[tile.id]; }"
+                            :tile="tile" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]"
+                            @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)"
+                            @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)" />
+              <div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" aria-label="Dismiss">&times;</button></div>
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
