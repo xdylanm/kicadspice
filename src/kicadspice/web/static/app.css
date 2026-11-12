@@ -31,11 +31,31 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .banner.info { background: var(--panel); color: var(--muted); }
 
 .layout { flex: 1; min-height: 0; display: flex; }
-.left { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 160px; max-width: 70%; }
-.splitter { width: 5px; cursor: col-resize; margin-left: -3px; z-index: 1; }
+.left { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 160px; flex: none; }
+.config { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 280px; flex: none; }
+.config-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 14px; }
+.splitter { width: 5px; cursor: col-resize; margin-left: -3px; z-index: 1; flex: none; }
 .splitter:hover, .splitter.drag { background: var(--accent); opacity: .5; }
 .middle { flex: 1; min-width: 0; overflow: auto; padding: 14px 18px; }
-.panel-head { padding: 8px 10px; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.panel-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.panel-head .collapse { padding: 0 6px; font-size: 13px; line-height: 1.2; }
+.rail { flex: none; width: 28px; border: 0; border-right: 1px solid var(--border); border-radius: 0; background: var(--panel); padding: 8px 0;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); }
+.rail-label { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+
+.workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ws-head select { text-transform: none; letter-spacing: normal; font-weight: normal; font-size: 13px; }
+.ws-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; overflow: hidden; }
+.ws-empty { padding: 30px 8px; }
+.tile { min-height: 60px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tile-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.tile-head .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tile-head .label small { color: var(--muted); margin-left: 6px; font-weight: normal; }
+.tile-head button { padding: 0 6px; }
+.tile-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+.tile-body table.results { margin-top: 0; }
+.tile-divider { flex: none; height: 7px; cursor: row-resize; margin: 0 4px; border-radius: 3px; }
+.tile-divider:hover, .tile-divider.drag { background: var(--accent); opacity: .5; }
 .actions { display: flex; gap: 6px; padding: 0 10px 8px; flex-wrap: wrap; }
 .studies { flex: 1; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .study { display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; }
@@ -50,7 +70,8 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 
 .field { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .field > label { width: 80px; color: var(--muted); }
-.field > input.grow { flex: 1; max-width: 360px; }
+.field > input.grow { flex: 1; min-width: 0; max-width: 360px; }
+.note { margin: -4px 0 10px; }
 h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { background: var(--chip); border-radius: 12px; padding: 1px 4px 1px 10px; display: inline-flex; gap: 4px; align-items: center; }
@@ -76,6 +97,15 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .param .src.warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; padding: 1px 4px; outline: 1px solid var(--warn-text); }
 .param input.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 
-.param .src-name { width: 110px; }
+.param .src-name { flex: 1 1 100px; min-width: 0; }
+
+/* Narrow config panel: each editor row wraps, and its inputs shrink to share the line. */
+.config .param .row > .combo, .config .param .row > .net { flex: 1 1 110px; min-width: 0; }
+.config .param .row > .net .combo { display: block; }
+.config .param .combo input { width: 100%; }
+.config .param .row > input.value { flex: 1 1 110px; min-width: 0; }
+.config .param .kv input { flex: 1 1 70px; min-width: 0; }
+.config .param .kv { margin-left: 12px; flex-wrap: nowrap; }
+.config .chips .combo input { width: 140px; }
 .warnwrap input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 .copy-prompt { margin-top: 6px; border-radius: 6px; }

@@ -230,9 +230,13 @@ In the UI:
 
 1. Pick a project. If its schematic has no `<name>.json`, **Create config**
    writes one beside it, with a `project` entry and one empty `op` study.
-2. The left panel lists the studies: tick checkboxes and use **Run selected**,
-   use **Run all**, or the &#9654; button on a row. Status shows per study as
-   each run finishes. The middle panel edits the selected study.
+2. The window has three panels, left to right: **Studies**, **Config** and
+   **Workspace**. The studies panel lists the studies: tick checkboxes and use
+   **Run selected**, use **Run all**, or the &#9654; button on a row. Status shows
+   per study as each run finishes. The config panel edits the selected study.
+   Drag a panel's right edge to resize it, or use &#171; to collapse it to a
+   rail (click the rail to expand it). Widths and collapsed states are
+   remembered by the browser.
 3. Probes are chosen from the netlist's nets (type to autocomplete, or enter
    any text). Parameter rows take a `ref` (autocompleted from the netlist's
    components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC and
@@ -251,8 +255,17 @@ In the UI:
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-6. After a run, the results table lists each probed net and its voltage; a
-   failed study shows its error instead. Results are not kept across reloads.
+6. Results appear in the **workspace** as tiles. Running a study that has no
+   tile adds one at the bottom. Its table lists each probed net and its
+   voltage; a failed study shows its error instead. Re-running updates the tile
+   in place. Tiles stay put while you select other studies, so results from
+   several studies can be compared. Use &#9650;/&#9660; to reorder, &times; to
+   close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
+   closed tile back. Renaming a study keeps its tile; deleting it leaves the
+   tile marked as removed until you close it.
+7. The workspace layout is kept by the browser for each project (never in the
+   config file) and restored when you reopen the project. Result values are not
+   kept across reloads: restored tiles say "Not run yet" until you run again.
 
 Only `op` studies can be edited or run in the UI. Other studies (e.g. `tran`)
 are shown read-only (with their sources) and, like fields the UI does not know about (`description`,
