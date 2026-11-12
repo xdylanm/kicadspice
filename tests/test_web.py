@@ -265,6 +265,12 @@ def test_api_netlist_and_run_errors(client, root):
     assert "tran" in response.json()["error"]
 
 
+def test_api_info_reports_resolved_root(client, root):
+    response = client.get("/api/info")
+    assert response.status_code == 200
+    assert response.json() == {"root": str(root.resolve())}
+
+
 def test_index_is_served(client):
     response = client.get("/")
     assert response.status_code == 200

@@ -9,6 +9,7 @@ or a save conflict, `422` for an invalid config.
 
 | Request | Response |
 |---|---|
+| `GET /api/info` | `{"root"}`: the resolved `--root` (the UI keys its stored layouts by it) |
 | `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]` |
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one empty `op` study |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |

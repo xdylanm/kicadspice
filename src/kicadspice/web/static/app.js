@@ -1,4 +1,7 @@
 import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
+import { Combo, useStudyEditors } from "./editors.js";
+import { loadJSON, saveJSON } from "./storage.js";
+import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, renameStudyTiles } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -18,56 +21,26 @@ async function api(method, url, body) {
 }
 
 const query = (path) => `?path=${encodeURIComponent(path)}`;
-const formatVolts = (value) => (typeof value === "number" ? String(Number(value.toPrecision(6))) : String(value));
-const STATUS_ICON = { idle: "", running: "…", ok: "✓", error: "✗" };
 
-// Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
-// list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
-// text (Enter, picking an item, and blur when `commitOnBlur`).
-const Combo = {
-  props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean },
-  emits: ["update:modelValue", "commit"],
-  data() { return { open: false, typed: false, active: -1 }; },
-  computed: {
-    // Until the user types, show every option (so a filled field can be re-picked).
-    filtered() {
-      const needle = this.typed ? this.modelValue.trim().toLowerCase() : "";
-      return this.options.filter((option) => option.toLowerCase().includes(needle));
-    },
-  },
-  methods: {
-    onInput(event) { this.typed = true; this.active = -1; this.open = true; this.$emit("update:modelValue", event.target.value); },
-    onFocus() { this.typed = false; this.open = true; },
-    onBlur() { this.open = false; if (this.commitOnBlur && this.modelValue.trim()) this.$emit("commit", this.modelValue.trim()); },
-    pick(option) { this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.$emit("commit", option); },
-    onKey(event) {
-      const count = this.filtered.length;
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        if (!count) return;
-        this.open = true;
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        this.active = (this.active + step + count) % count;
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        if (this.open && this.active >= 0 && this.filtered[this.active] !== undefined) this.pick(this.filtered[this.active]);
-        else { this.open = false; if (this.modelValue.trim()) this.$emit("commit", this.modelValue.trim()); }
-      } else if (event.key === "Escape") { this.open = false; }
-    },
-  },
-  template: `
-    <span class="combo">
-      <input :value="modelValue" :placeholder="placeholder" :aria-label="label" autocomplete="off" role="combobox"
-             :aria-expanded="open && filtered.length > 0" @input="onInput" @focus="onFocus" @blur="onBlur" @keydown="onKey">
-      <ul v-if="open && filtered.length" class="combo-list" role="listbox">
-        <li v-for="(option, i) in filtered" :key="option" role="option" :class="{ active: i === active }"
-            @mousedown.prevent="pick(option)" @mousemove="active = i">{{ option }}</li>
-      </ul>
-    </span>`,
-};
+// Side panels: default and minimum widths (px). Widths and collapsed states are remembered per browser.
+const PANELS_KEY = "kicadspice:panels";
+const PANEL_DEFAULTS = { list: { width: 300, min: 160 }, config: { width: 380, min: 280 } };
+function loadPanels() {
+  const stored = loadJSON(PANELS_KEY, {}) || {};
+  const panels = {};
+  for (const [name, { width, min }] of Object.entries(PANEL_DEFAULTS)) {
+    const saved = stored[name] || {};
+    panels[name] = {
+      width: typeof saved.width === "number" && Number.isFinite(saved.width) ? Math.max(min, saved.width) : width,
+      collapsed: saved.collapsed === true,
+    };
+  }
+  return panels;
+}
+const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Combo },
+  components: { Combo, Workspace },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -95,8 +68,12 @@ const App = {
     No netlist yet ({{ netlist.reason }}). Probes and refs are free text until it is exported.
   </div>
   <div class="layout" v-if="config">
-    <aside class="left" :style="{ width: leftWidth + 'px' }">
-      <div class="panel-head">Studies</div>
+    <button v-if="panels.list.collapsed" class="rail" @click="panels.list.collapsed = false" title="Show studies" aria-label="Show studies">
+      <span>&#187;</span><span class="rail-label">Studies</span></button>
+    <template v-else>
+    <aside class="left" :style="{ width: panels.list.width + 'px' }">
+      <div class="panel-head">Studies<span class="spacer"></span>
+        <button class="collapse" @click="panels.list.collapsed = true" title="Hide studies" aria-label="Hide studies">&#171;</button></div>
       <div class="actions">
         <button @click="addStudy">+ Add</button>
         <button :disabled="running || !checkedRunnable.length" @click="runStudies(checkedRunnable)">Run selected</button>
@@ -113,11 +90,19 @@ const App = {
         </li>
       </ul>
     </aside>
-    <div class="splitter" :class="{ drag: dragging }" @mousedown.prevent="startDrag"></div>
-    <main class="middle">
+    <div class="splitter" :class="{ drag: dragging === 'list' }" @mousedown.prevent="startDrag('list', $event)"></div>
+    </template>
+
+    <button v-if="panels.config.collapsed" class="rail" @click="panels.config.collapsed = false" title="Show config" aria-label="Show config">
+      <span>&#187;</span><span class="rail-label">Config</span></button>
+    <template v-else>
+    <aside class="config" :style="{ width: panels.config.width + 'px' }">
+      <div class="panel-head">Config<span class="spacer"></span>
+        <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config">&#171;</button></div>
+      <div class="config-body">
       <template v-if="study">
-        <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span>
-          <span v-if="!editable" class="muted">Read-only: only op studies can be edited or run here.</span></div>
+        <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
+        <div v-if="!editable" class="muted note">Read-only: only op studies can be edited or run here.</div>
         <template v-if="editable">
           <div class="field"><label for="f-id">ID</label>
             <input id="f-id" class="grow" :value="study.id" @change="renameStudy(study, $event.target.value)"></div>
@@ -135,7 +120,10 @@ const App = {
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
             <div class="row">
               <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" />
-              <input v-if="showValue(p)" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
+              <button @click="study.parameters.splice(i, 1)">Remove</button>
+            </div>
+            <div class="row">
+              <input v-if="showValue(p)" class="value" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
                 :class="{ warn: isSource(p.ref) }" :title="isSource(p.ref) ? 'V and I elements are set with DC/AC; clear this to remove it.' : ''">
               <template v-if="showSource(p)">
                 <label v-for="k in ['dc', 'ac']" :key="k" class="src" :class="{ warn: !isSource(p.ref) }"
@@ -145,8 +133,6 @@ const App = {
                 </label>
               </template>
               <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
-              <span class="spacer"></span>
-              <button @click="study.parameters.splice(i, 1)">Remove</button>
             </div>
             <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
               <input :value="name" @change="renameParam(p, name, $event.target.value)" placeholder="name" aria-label="param name">
@@ -162,15 +148,16 @@ const App = {
             <div class="row">
               <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" aria-label="source name" class="src-name"
                 :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : ''">
-              <span :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
+              <span v-if="s.stimulus" class="badge" :title="'Stimulus is preserved but not editable here.'">{{ s.stimulus.type }}</span>
+              <button @click="removeSource(i)" :aria-label="'Remove source ' + s.name">Remove</button>
+            </div>
+            <div class="row">
+              <span class="net" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
                 <Combo v-model="s.nets[0]" :options="sourceNets" placeholder="+ net" label="positive net" /></span>
-              <span :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
+              <span class="net" :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
                 <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" label="negative net" /></span>
               <label class="src">DC
                 <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="e.g. 12 or 450m" aria-label="source DC"></label>
-              <span v-if="s.stimulus" class="badge" :title="'Stimulus is preserved but not editable here.'">{{ s.stimulus.type }}</span>
-              <span class="spacer"></span>
-              <button @click="removeSource(i)" :aria-label="'Remove source ' + s.name">Remove</button>
             </div>
           </div>
           <div class="row">
@@ -194,27 +181,20 @@ const App = {
             {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="s.stimulus">, {{ s.stimulus.type }}</span>
           </div>
         </template>
-
-        <h3>Results</h3>
-        <div v-if="result && result.status === 'ok'">
-          <table class="results">
-            <thead><tr><th>Net</th><th>Voltage (V)</th></tr></thead>
-            <tbody>
-              <tr v-for="(value, net) in result.probes" :key="net"><td>{{ net }}</td><td class="num">{{ formatVolts(value) }}</td></tr>
-              <tr v-if="!Object.keys(result.probes).length"><td colspan="2" class="muted">No probes.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-else-if="result" class="errtext">{{ result.error }}</div>
-        <div v-else class="muted">{{ statusOf(study.id) === 'running' ? 'Running…' : 'Not run yet.' }}</div>
       </template>
       <div v-else class="empty">Select a study, or add one.</div>
-    </main>
+      </div>
+    </aside>
+    <div class="splitter" :class="{ drag: dragging === 'config' }" @mousedown.prevent="startDrag('config', $event)"></div>
+    </template>
+
+    <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :addable="addable" />
   </div>
   <div v-else class="middle"><div class="empty">Select a project to begin.</div></div>
   `,
   setup() {
     const projects = ref([]);
+    const rootPath = ref("");
     const selectedPath = ref("");
     const config = ref(null);
     const version = ref(null);
@@ -228,10 +208,12 @@ const App = {
     const conflict = ref(false);
     const message = ref("");
     const messageKind = ref("error");
-    const leftWidth = ref(300);
-    const dragging = ref(false);
+    const panels = reactive(loadPanels());
+    const dragging = ref("");
     const newProbe = ref("");
     const copyPrompt = ref(null);
+    const layout = ref(emptyLayout());
+    const layoutKey = ref("");
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
@@ -239,10 +221,12 @@ const App = {
     const editable = computed(() => !!study.value && study.value.type === "op");
     const runnable = computed(() => (config.value ? config.value.studies.filter((s) => s.type === "op").map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
-    const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
-    const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
-    const result = computed(() => (study.value ? results[study.value.id] : null));
+    // Studies a values tile can be added for: op studies without a tile.
+    const addable = computed(() => (config.value
+      ? config.value.studies.filter((s) => s.type === "op" && !findTile(layout.value, s.id)) : []));
     const statusOf = (id) => statuses[id] || "idle";
+
+    const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
     const clearRun = () => { checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
@@ -260,6 +244,9 @@ const App = {
       conflict.value = false;
       selectedId.value = config.value.studies.length ? config.value.studies[0].id : null;
       clearRun();
+      // The layout is saved on every change, so reloading the config restores the same tiles.
+      layoutKey.value = workspaceKey(rootPath.value, selectedPath.value);
+      layout.value = parseLayout(loadJSON(layoutKey.value, null));
       try { netlist.value = await api("GET", "/api/projects/netlist" + query(selectedPath.value)); }
       catch (error) { netlist.value = { available: false, reason: error.message }; }
     }
@@ -269,6 +256,7 @@ const App = {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
       config.value = null; netlist.value = null; message.value = ""; conflict.value = false;
+      layoutKey.value = ""; layout.value = emptyLayout();
       if (current.value && current.value.has_config) {
         try { await loadConfig(); } catch (error) { fail(error); }
       }
@@ -322,9 +310,11 @@ const App = {
       if (config.value.studies.some((s) => s !== target && s.id === newId)) { fail(new Error(`Duplicate study id '${newId}'.`)); return; }
       target.id = newId;
       moveKey(statuses, old, newId); moveKey(results, old, newId);
+      renameStudyTiles(layout.value, old, newId);
       if (checked.delete(old)) checked.add(newId);
       if (selectedId.value === old) selectedId.value = newId;
     }
+    // Tiles of a deleted study stay in place and say the study is not in the config.
     function deleteStudy(target) {
       if (!confirm(`Delete study '${target.id}'?`)) return;
       const index = config.value.studies.indexOf(target);
@@ -337,123 +327,13 @@ const App = {
     }
     function toggleChecked(id) { if (!checked.delete(id)) checked.add(id); }
 
-    const sameName = (a, b) => a.toLowerCase() === b.toLowerCase(); // SPICE names are case-insensitive
-    // Suggestions exclude what is already used: a probe once, a component ref once.
-    const probeOptions = computed(() => (study.value ? nets.value.filter((n) => !study.value.probes.some((p) => sameName(p, n))) : []));
-    function refOptions(index) {
-      const used = (study.value.parameters || []).filter((_, i) => i !== index).map((p) => p.ref || "");
-      return components.value.filter((c) => !used.some((u) => sameName(u, c)));
-    }
-
-    function addProbe(text) {
-      const probe = (typeof text === "string" ? text : newProbe.value).trim();
-      if (probe && !study.value.probes.some((p) => sameName(p, probe))) study.value.probes.push(probe);
-      newProbe.value = "";
-    }
-    function addParameter() {
-      if (!study.value.parameters) study.value.parameters = [];
-      study.value.parameters.push({ ref: "" });
-    }
-    function setValue(parameter, text) {
-      if (text === "") delete parameter.value; else parameter.value = text;
-    }
-    // dc/ac keys are matched in any case; an existing spelling is edited in place, new keys are lowercase.
-    const sourceKeys = (parameter, name) => Object.keys(parameter).filter((k) => k.toLowerCase() === name);
-    const isSource = (ref) => /^[vi]/i.test(ref || "");
-    const showSource = (p) => isSource(p.ref) || sourceKeys(p, "dc").length > 0 || sourceKeys(p, "ac").length > 0;
-    // V/I rows use DC/AC instead of a value; a value already stored is still shown (as a warning) so it can be removed.
-    const showValue = (p) => !isSource(p.ref) || (p.value ?? "") !== "";
-    function sourceValue(parameter, name) {
-      const keys = sourceKeys(parameter, name);
-      return keys.length ? parameter[keys[keys.length - 1]] : "";
-    }
-    function setSource(parameter, name, text) {
-      const keys = sourceKeys(parameter, name);
-      if (text === "") { keys.forEach((k) => delete parameter[k]); return; }
-      parameter[keys.length ? keys[keys.length - 1] : name] = text;
-    }
-
-    // --- harness sources (op studies) ---
-    const GROUND = new Set(["0", "gnd"]);
-    const dcKeys = (source) => Object.keys(source).filter((k) => k.toLowerCase() === "dc");
-    function dcValue(source) {
-      const keys = dcKeys(source);
-      return keys.length ? String(source[keys[keys.length - 1]]) : "";
-    }
-    // An untouched DC keeps its loaded JSON type; an edit stores the text as typed, empty removes the key.
-    function setDc(source, text) {
-      const keys = dcKeys(source);
-      if (text === "") { keys.forEach((k) => delete source[k]); return; }
-      source[keys.length ? keys[keys.length - 1] : "DC"] = text;
-    }
-    // Suggestions for a source net: ground plus the netlist's nets.
-    const sourceNets = computed(() => ["GND", ...nets.value.filter((n) => !GROUND.has(n.toLowerCase()))]);
-    const unknownNet = (net) => !!net && netlist.value && netlist.value.available
-      && !GROUND.has(net.toLowerCase()) && !nets.value.some((n) => sameName(n, net));
-    const nameClash = (source) => (source.name && netlist.value && netlist.value.available
-      ? components.value.find((c) => sameName(c, "V" + source.name)) : undefined);
-    function addSource() {
-      if (!study.value.sources) study.value.sources = [];
-      study.value.sources.push({ name: "", type: "V", nets: ["", "GND"] });
-    }
-    function removeSource(index) {
-      study.value.sources.splice(index, 1);
-      if (!study.value.sources.length) delete study.value.sources;
-    }
-    const copySources = computed(() => (config.value && study.value
-      ? config.value.studies.filter((s) => s !== study.value && Array.isArray(s.sources) && s.sources.length) : []));
-    function startCopy(event) {
-      const from = config.value.studies.find((s) => s.id === event.target.value);
-      event.target.value = "";
-      if (!from) return;
-      const incoming = JSON.parse(JSON.stringify(from.sources));
-      const have = new Set((study.value.sources || []).map((s) => s.name));
-      const clashes = incoming.filter((s) => have.has(s.name)).map((s) => s.name);
-      if (!clashes.length) mergeSources(incoming, "both"); else copyPrompt.value = { incoming, clashes };
-    }
-    function finishCopy(mode) {
-      const { incoming } = copyPrompt.value;
-      copyPrompt.value = null;
-      mergeSources(incoming, mode);
-    }
-    function mergeSources(incoming, mode) {
-      if (!study.value.sources) study.value.sources = [];
-      const list = study.value.sources;
-      for (const source of incoming) {
-        const at = list.findIndex((s) => s.name === source.name);
-        if (at < 0) { list.push(source); continue; }
-        if (mode === "overwrite") list[at] = source;
-        else if (mode === "both") {
-          let n = 1;
-          while (list.some((s) => s.name === `${source.name}_copy${n}`)) n++;
-          source.name = `${source.name}_copy${n}`;
-          list.push(source);
-        }
-      }
-      if (!list.length) delete study.value.sources;
-    }
-    function addParam(parameter) {
-      if (!parameter.params) parameter.params = {};
-      parameter.params[""] = "";
-    }
-    function renameParam(parameter, from, to) {
-      to = to.trim();
-      if (to === from || (to in parameter.params)) return;
-      const rebuilt = {};
-      for (const [k, v] of Object.entries(parameter.params)) rebuilt[k === from ? to : k] = v;
-      parameter.params = rebuilt;
-    }
-    function removeParam(parameter, name) {
-      delete parameter.params[name];
-      if (!Object.keys(parameter.params).length) delete parameter.params;
-    }
-
     async function runStudies(ids) {
       if (running.value || !ids.length) return;
       running.value = true;
       try {
         if (dirty.value && !(await save())) return;
         for (const id of ids) {
+          if (!findTile(layout.value, id)) addTile(layout.value, id);
           statuses[id] = "running"; delete results[id];
           try {
             const outcome = await api("POST", "/api/projects/run", { path: selectedPath.value, study_id: id });
@@ -467,24 +347,35 @@ const App = {
       } finally { running.value = false; }
     }
 
-    let startX = 0, startWidth = 0;
-    function onMove(event) { leftWidth.value = Math.max(160, startWidth + event.clientX - startX); }
-    function onUp() { dragging.value = false; window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); }
-    function startDrag(event) {
-      startX = event.clientX; startWidth = leftWidth.value; dragging.value = true;
+    // Drag a side panel's right edge. The workspace keeps at least a third of the window.
+    function startDrag(name, event) {
+      const startX = event.clientX;
+      const startWidth = panels[name].width;
+      const { min } = PANEL_DEFAULTS[name];
+      dragging.value = name;
+      const onMove = (e) => {
+        const max = Math.max(min, window.innerWidth * 0.66 - (name === "list" ? 0 : (panels.list.collapsed ? 0 : panels.list.width)));
+        panels[name].width = Math.round(Math.min(max, Math.max(min, startWidth + e.clientX - startX)));
+      };
+      const onUp = () => { dragging.value = ""; window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); };
       window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
     }
 
+    watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
+    watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
     watch(selectedId, () => { copyPrompt.value = null; });
-    onMounted(refreshProjects);
+    onMounted(async () => {
+      try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
+      await refreshProjects();
+    });
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
-      projects, selectedPath, config, netlist, selectedId, checked, running, conflict, message, messageKind, leftWidth, dragging, newProbe, copyPrompt, copySources,
-      current, dirty, study, editable, runnable, checkedRunnable, probeOptions, refOptions, result, statusOf, STATUS_ICON, formatVolts,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, renameStudy, deleteStudy, toggleChecked,
-      addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource, addParam, renameParam, removeParam, runStudies, startDrag,
-      dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource, startCopy, finishCopy,
+      projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
+      panels, dragging, newProbe, copyPrompt, layout, addable,
+      current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
+      ...editors,
     };
   },
 };

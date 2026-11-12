@@ -38,6 +38,11 @@ def create_app(root: Path) -> FastAPI:
         return JSONResponse({"error": str(error)}, status_code=error.status)
 
     # Plain `def` handlers run in FastAPI's thread pool, so ngspice never blocks the event loop.
+    @app.get("/api/info")
+    def info() -> dict[str, str]:
+        # The UI keys its browser-stored layouts by root, since one port can serve different roots over time.
+        return {"root": str(root.resolve())}
+
     @app.get("/api/projects")
     def list_projects() -> list[dict[str, Any]]:
         return projects.list_projects(root)
