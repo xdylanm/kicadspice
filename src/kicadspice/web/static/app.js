@@ -1,5 +1,6 @@
 import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
 import { Combo, useStudyEditors } from "./editors.js";
+import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles, renameStudyTiles } from "./workspace.js";
 
@@ -45,7 +46,7 @@ const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Combo, Workspace },
+  components: { Combo, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -163,12 +164,22 @@ const App = {
           <button @click="addParameter">+ Add parameter</button>
 
           <h3>Test harness sources</h3>
-          <div v-for="(s, i) in study.sources || []" :key="i" class="param">
+          <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">
             <div class="row">
               <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" aria-label="source name" class="src-name"
                 :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : ''">
-              <span v-if="s.stimulus" class="badge" :title="'Stimulus is preserved but not editable here.'">{{ s.stimulus.type }}</span>
-              <button @click="removeSource(i)" :aria-label="'Remove source ' + s.name">Remove</button>
+              <select v-if="stimulusKnown(s)" class="fn" :value="stimulusType(s)" @change="setFunction(s, $event.target.value); if ($event.target.value) expandedSource = s"
+                aria-label="stimulus function">
+                <option value="">DC only</option>
+                <option v-for="f in stimulusFunctions" :key="f.name" :value="f.name">{{ f.name }}</option>
+              </select>
+              <span v-else class="badge" :title="'Stimulus type ' + s.stimulus.type + ' is preserved but not editable here.'">{{ s.stimulus.type }}</span>
+              <span v-if="s.stimulus && stimulusKnown(s)" class="summary" :title="summaryOf(s, Infinity)">{{ summaryOf(s) }}</span>
+              <span v-else class="spacer"></span>
+              <button v-if="s.stimulus && stimulusKnown(s)" class="expand" @click="expandedSource = expandedSource === s ? null : s"
+                :aria-expanded="expandedSource === s" :aria-label="(expandedSource === s ? 'Collapse ' : 'Edit stimulus of ') + s.name"
+                :title="expandedSource === s ? 'Hide stimulus editor' : 'Edit stimulus'"><span class="chevron">&#171;</span></button>
+              <button class="remove" @click="removeSource(i)" :aria-label="'Remove source ' + s.name" title="Remove source">&times;</button>
             </div>
             <div class="row">
               <span class="net" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
@@ -176,7 +187,42 @@ const App = {
               <span class="net" :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
                 <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" label="negative net" /></span>
               <label class="src">DC
-                <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="e.g. 12 or 450m" aria-label="source DC"></label>
+                <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" aria-label="source DC"></label>
+              <StimulusSparkline v-if="s.stimulus && stimulusKnown(s)" :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
+            </div>
+            <div v-if="expandedSource === s && s.stimulus && stimulusKnown(s)" class="stim-editor">
+              <div v-if="!fnOf(s.stimulus.type).points" class="stim-grid">
+                <label v-for="p in positionalParams(s)" :key="p.name" :class="{ warn: !!gapWarnings(s)[p.name] }"
+                  :title="gapWarnings(s)[p.name] ? 'Set ' + p.name + ': ' + gapWarnings(s)[p.name] + ' is set and ' + p.name + ' has no default it can be filled with.' : p.label">
+                  <span class="pname">{{ p.name }}<b v-if="p.required" class="req">*</b></span>
+                  <input :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)"
+                    :placeholder="p.required ? 'required' : p.default" :aria-label="p.label">
+                </label>
+              </div>
+              <template v-else>
+                <div class="pwl-points">
+                  <div class="pwl-head"><span>time</span><span>value</span><span></span></div>
+                  <div v-for="(pt, j) in s.stimulus.points" :key="j" class="pwl-row">
+                    <input :value="pointText(pt, 0)" @input="setPoint(s, j, 0, $event.target.value)" :aria-label="'point ' + (j + 1) + ' time'">
+                    <input :value="pointText(pt, 1)" @input="setPoint(s, j, 1, $event.target.value)" :aria-label="'point ' + (j + 1) + ' value'">
+                    <button @click="removePoint(s, j)" :disabled="s.stimulus.points.length < 2" :aria-label="'Remove point ' + (j + 1)">&times;</button>
+                  </div>
+                </div>
+                <div class="row">
+                  <button @click="addPoint(s)">+ point</button>
+                  <label class="import">Import&hellip;<input type="file" accept=".txt,.csv,.pwl,text/plain,text/csv" @change="importPoints(s, $event)" aria-label="Import PWL points"></label>
+                  <span class="spacer"></span>
+                </div>
+                <div v-if="noticeFor(s)" class="preview-error">{{ noticeFor(s) }}</div>
+                <div class="stim-grid">
+                  <label v-for="p in namedParams(s)" :key="p.name">
+                    <span class="pname">{{ p.name }}</span>
+                    <input :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)" :placeholder="p.default" :aria-label="p.label">
+                  </label>
+                </div>
+              </template>
+              <StimulusPreview :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
+              <div v-if="study.type === 'op'" class="muted note">The operating point uses the stimulus value at t = 0.</div>
             </div>
           </div>
           <div class="row">
@@ -197,7 +243,7 @@ const App = {
         <template v-else-if="study.sources && study.sources.length">
           <h3>Test harness sources</h3>
           <div v-for="(s, i) in study.sources" :key="i" class="muted">
-            {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="s.stimulus">, {{ s.stimulus.type }}</span>
+            {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="s.stimulus">, {{ summaryOf(s, Infinity) }}</span>
           </div>
         </template>
       </template>
@@ -233,6 +279,8 @@ const App = {
     const copyPrompt = ref(null);
     const layout = ref(emptyLayout());
     const layoutKey = ref("");
+    const stimulusFunctions = ref([]);
+    const expandedSource = ref(null);
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
@@ -257,7 +305,7 @@ const App = {
     });
     const statusOf = (id) => statuses[id] || "idle";
 
-    const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt });
+    const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions: stimulusFunctions });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
     const clearRun = () => { checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
@@ -404,16 +452,17 @@ const App = {
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
-    watch(selectedId, () => { copyPrompt.value = null; });
+    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
+      try { stimulusFunctions.value = await api("GET", "/api/stimulus/functions"); } catch (error) { fail(error); }
     });
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, newProbe, copyPrompt, layout, addable,
+      panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
       ...editors,

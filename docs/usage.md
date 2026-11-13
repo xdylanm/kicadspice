@@ -201,10 +201,37 @@ supply rails that are excluded from the schematic's simulation:
 The harness emits `V<name>`, so a name must not collide with a component left
 in the netlist (name `1` against an existing `V1`). The `DC` key must be
 spelled `DC`; other spellings are ignored.
-Stimulus types and parameters (in SPICE order; `*` = required):
+Stimulus types and parameters (ngspice manual §4.1, in SPICE order; `*` = required):
 
-* `SIN`: `vo*`, `va*`, `f*`, `td`, `theta`, `phase`
-* `PULSE`: `v1*`, `v2*`, `td`, `tr`, `tf`, `pw`, `per`
+| Type | Parameters |
+|---|---|
+| `PULSE` | `v1*`, `v2*`, `td`, `tr`, `tf`, `pw`, `per`, `np` |
+| `SIN` | `vo*`, `va*`, `f`, `td`, `theta`, `phase` |
+| `EXP` | `v1*`, `v2*`, `td1`, `tau1`, `td2`, `tau2` |
+| `PWL` | `points*` (a list of `[time, value]`), `r`, `td` |
+| `SFFM` | `vo*`, `va*`, `fc`, `mdi`, `fm`, `td`, `phasem`, `phasec` |
+| `AM` | `vo*`, `vmo*`, `vma`, `fm`, `fc`, `td`, `phasem`, `phasec` |
+| `TRNOISE` | `na*`, `nt*`, `nalpha`, `namp`, `rtsam`, `rtscapt`, `rtsemt` |
+| `TRRANDOM` | `type*`, `ts*`, `td`, `param1`, `param2` |
+
+`EXTERNAL`, RF ports and PWL `file=` are not supported (import a PWL file in
+the web UI instead). Each value is a number or a SPICE value string such as
+`"1u"` (netlistmod must read it as one value); ranges and PWL time order are
+not checked, so ngspice reports those when the study runs. A `PWL` stimulus
+renders its points in order and `r`/`td` as named options:
+
+```json
+"stimulus": {"type": "PWL", "points": [[0, 0], ["1u", 5], ["4u", 0]], "params": {"r": 0, "td": "10u"}}
+```
+
+This generates `PWL(0 0 1u 5 4u 0) r=0 td=10u`. Parameters you leave out are
+left off the line, so ngspice applies its defaults. Because the arguments are
+positional, an empty parameter *before* one you set is written with a value
+ngspice treats as its default (for example `0` for PULSE `td`/`tr`/`tf`, `90`
+for SFFM `mdi`, `1` for AM `vma`). Where no such value exists the config is
+rejected and names the parameter to set: PULSE `pw` and `per`, EXP `td2`, SFFM
+and AM `fc` and `fm`, TRNOISE `nalpha` and `rtscapt`. (Before, every gap was
+written as `0`, which silently gave PULSE a one-TSTEP pulse width.)
 
 A malformed source is a config-level failure; an unknown net fails that study
 only. `parameters` overrides apply to the circuit inside the harness.
@@ -256,9 +283,23 @@ In the UI:
    `450m`). **Copy sources from…** merges another study's sources into this
    one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
    `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
-   with a netlist element, is highlighted as a warning (not blocking). A source
-   with a `SIN`/`PULSE` stimulus shows a badge; the stimulus is kept but cannot
-   be edited here.
+   with a netlist element, is highlighted as a warning (not blocking). Each row's
+   function picker sets a stimulus (or **DC only**); the row then shows a
+   one-line summary such as `PULSE(0 5 1u …)` (hover for the full text) and a
+   sparkline. **&#9656;** opens one source at a time: a grid of its parameters
+   in SPICE order (`*` required, the placeholder shows the default), with an
+   empty parameter that must be set highlighted. A `PWL` source edits a list
+   of time/value points; **Import…** reads a two-column text or CSV file in the
+   browser (separated by spaces, commas or semicolons; `*`, `#` and `;` lines
+   and one header line skipped; at most 10,000 points) and replaces the points,
+   keeping no reference to the file. The larger preview shows the time span and
+   min/max, or the validation/ngspice error (which does not block saving).
+   Previews are framed by the stimulus's own timing (for example one period),
+   and any default that depends on the analysis is assumed for TSTOP = 1 ms
+   and TSTEP = 1 µs, so `SIN(0 1)` previews as one 1 kHz period; the run
+   itself uses the study's analysis. Values are saved as typed, untouched
+   values keep their JSON type, and switching function and back restores what
+   you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
 5. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the

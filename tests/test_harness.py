@@ -7,7 +7,15 @@ import pytest
 
 from kicadspice import cli
 from kicadspice.cli import main
-from kicadspice.harness import SourceError, missing_nets, render_harness, render_source, validate_sources
+from kicadspice.harness import (
+    STIMULUS_FUNCTIONS,
+    SourceError,
+    missing_nets,
+    render_harness,
+    render_source,
+    stimulus_functions_json,
+    validate_sources,
+)
 from tests.support import CLK_RAILS, needs_sim
 
 CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
@@ -67,6 +75,99 @@ def test_render_harness_includes_dut_sources_and_analysis(tmp_path):
     assert ".tran 1u 20m" in lines
 
 
+def _source(stimulus: dict) -> dict:
+    return {"name": "s", "type": "V", "nets": ["a", "0"], "stimulus": stimulus}
+
+
+# The delta spec's table: parameters in SPICE order, required ones marked *.
+SPEC_TABLE = {
+    "PULSE": "v1* v2* td tr tf pw per np",
+    "SIN": "vo* va* f td theta phase",
+    "EXP": "v1* v2* td1 tau1 td2 tau2",
+    "SFFM": "vo* va* fc mdi fm td phasem phasec",
+    "AM": "vo* vmo* vma fm fc td phasem phasec",
+    "TRNOISE": "na* nt* nalpha namp rtsam rtscapt rtsemt",
+    "TRRANDOM": "type* ts* td param1 param2",
+    "PWL": "r td",
+}
+
+
+def test_function_table_matches_spec():
+    assert list(STIMULUS_FUNCTIONS) == ["PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE", "TRRANDOM"]
+    for name, spec in SPEC_TABLE.items():
+        params = STIMULUS_FUNCTIONS[name].params
+        assert " ".join(p.name + ("*" if p.required else "") for p in params) == spec
+    assert STIMULUS_FUNCTIONS["PWL"].points and all(p.named for p in STIMULUS_FUNCTIONS["PWL"].params)
+    shape = stimulus_functions_json()
+    assert shape[0]["name"] == "PULSE" and shape[0]["params"][5] == {
+        "name": "pw", "label": "Pulse width", "required": False, "default": "TSTOP", "fillable": False, "fill": None, "named": False,
+    }
+
+
+def test_render_spice_strings_in_pulse():
+    params = {"v1": 0, "v2": "3.3", "td": "1u", "tr": "10n", "tf": "10n", "pw": "2u", "per": "5u"}
+    source = _source({"type": "PULSE", "params": params})
+    validate_sources("tran", [source])
+    assert render_source(source).endswith(" PULSE(0 3.3 1u 10n 10n 2u 5u)")
+
+
+def test_sin_without_frequency():
+    source = _source({"type": "SIN", "params": {"vo": 0, "va": 1}})
+    validate_sources("tran", [source])
+    assert render_source(source).endswith(" SIN(0 1)")
+
+
+def test_gap_filled_with_default():
+    source = _source({"type": "PULSE", "params": {"v1": 0, "v2": 5, "pw": "1m"}})
+    validate_sources("tran", [source])
+    assert render_source(source).endswith(" PULSE(0 5 0 0 0 1m)")
+
+
+@pytest.mark.parametrize(
+    "stimulus, missing, later",
+    [
+        ({"type": "PULSE", "params": {"v1": 0, "v2": 5, "per": "5u"}}, "pw", "per"),
+        ({"type": "SFFM", "params": {"vo": 0, "va": 1, "fm": "1k"}}, "fc", "fm"),
+        ({"type": "TRNOISE", "params": {"na": 0, "nt": "1u", "namp": "1m"}}, "nalpha", "namp"),
+    ],
+)
+def test_gap_without_default_rejected(stimulus, missing, later):
+    with pytest.raises(SourceError, match=f"'s'.*sets '{later}' but not '{missing}'"):
+        validate_sources("tran", [_source(stimulus)])
+
+
+def test_constant_default_fills():
+    am = _source({"type": "AM", "params": {"vo": 0, "vmo": 1, "fm": "1k", "fc": "100k"}})
+    rnd = _source({"type": "TRRANDOM", "params": {"type": 1, "ts": "1u", "param2": "0.5"}})
+    validate_sources("tran", [am]); validate_sources("tran", [rnd])
+    assert render_source(am).endswith(" AM(0 1 1 1k 100k)")
+    assert render_source(rnd).endswith(" TRRANDOM(1 1u 0 1 0.5)")
+
+
+def test_pwl_rendering():
+    source = _source({"type": "PWL", "points": [[0, 0], ["1u", 5], ["2u", 5], ["3u", 0]], "params": {"r": 0, "td": "10u"}})
+    validate_sources("tran", [source])
+    assert render_source(source).endswith(" PWL(0 0 1u 5 2u 5 3u 0) r=0 td=10u")
+    plain = _source({"type": "PWL", "points": [[0, 1]]})
+    validate_sources("tran", [plain])
+    assert render_source(plain).endswith(" PWL(0 1)")
+
+
+@pytest.mark.parametrize(
+    "points, fragment",
+    [(None, "needs 'points'"), ([], "needs 'points'"), ([[1]], "malformed 'points' entry"), ([[0, "1 AC 1"]], r"points\[0\]\[1\]")],
+)
+def test_pwl_points_rejected(points, fragment):
+    stimulus = {"type": "PWL"} if points is None else {"type": "PWL", "points": points}
+    with pytest.raises(SourceError, match=fragment):
+        validate_sources("tran", [_source(stimulus)])
+
+
+def test_points_only_for_pwl():
+    with pytest.raises(SourceError, match="does not take 'points'"):
+        validate_sources("tran", [_source({"type": "SIN", "params": {"vo": 0, "va": 1}, "points": [[0, 0]]})])
+
+
 # --- net check ---
 
 
@@ -85,9 +186,12 @@ def test_missing_nets_is_case_insensitive_and_allows_ground():
         (lambda s: s.update(type="I"), "unsupported type"),
         (lambda s: s.pop("name"), "'name'"),
         (lambda s: s["stimulus"].update(type="SAW"), "unsupported stimulus type"),
-        (lambda s: s["stimulus"]["params"].pop("f"), "'f'"),
+        (lambda s: s["stimulus"]["params"].pop("va"), "'va'"),
         (lambda s: s["stimulus"]["params"].update(bogus=1), "unknown parameter"),
-        (lambda s: s["stimulus"]["params"].update(f="8"), "numeric"),
+        (lambda s: s["stimulus"]["params"].update(va="1 AC 1"), "'audio' SIN stimulus parameter 'va'.*'1 AC 1'"),
+        (lambda s: s["stimulus"]["params"].update(va="1)"), "parameter 'va'.*invalid value"),
+        (lambda s: s["stimulus"]["params"].update(va=True), "parameter 'va'"),
+        (lambda s: s["stimulus"].update(type="EXTERNAL"), "supported types are PULSE, SIN, EXP, PWL, SFFM, AM, TRNOISE, TRRANDOM"),
         (lambda s: s.update(DC="abc!"), "'DC'"),
         (lambda s: s.update(DC=True), "'DC'"),
     ],

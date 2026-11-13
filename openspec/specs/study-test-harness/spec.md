@@ -5,7 +5,37 @@ Let a study apply test stimulus to a circuit module that the schematic does not 
 ## Requirements
 
 ### Requirement: Harness source declaration
-A study MAY declare a `sources` list. Each entry SHALL be an object with a non-empty `name`, a `type` of `"V"`, a `nets` list of exactly two node names (positive, negative), and an optional `DC` (default 0). `DC` SHALL be either a number or a non-empty string holding a SPICE value such as `"450m"`. A string `DC` SHALL be validated by the netlist parser as a single value, and a string that is not a valid SPICE value (or that would add anything other than a value to the source line) SHALL be rejected with a message naming the source. An entry MAY declare a `stimulus` object with a `type` (`"SIN"` or `"PULSE"`) and a `params` object of named numeric parameters. For `SIN`, the parameters are `vo`, `va`, `f` (required) and `td`, `theta`, `phase` (optional). For `PULSE`, the parameters are `v1`, `v2` (required) and `td`, `tr`, `tf`, `pw`, `per` (optional). Source names SHALL be unique within a study.
+A study MAY declare a `sources` list. Each entry SHALL be an object with:
+
+- a non-empty `name`;
+- a `type` of `"V"`;
+- a `nets` list of exactly two node names (positive, negative);
+- an optional `DC` (default 0).
+
+`DC` SHALL be either a number or a non-empty string holding a SPICE value such as `"450m"`. A string `DC` SHALL be validated by the netlist parser as a single value. A string that is not a valid SPICE value, or that would add anything other than a value to the source line, SHALL be rejected with a message naming the source. Source names SHALL be unique within a study.
+
+An entry MAY declare a `stimulus` object with a `type` naming one of the ngspice independent-source functions below, and a `params` object of named parameters. Parameter names SHALL be lowercase and SHALL be rendered in the order listed. Parameters marked * are required:
+
+| Type | Parameters |
+|---|---|
+| `PULSE` | `v1`*, `v2`*, `td`, `tr`, `tf`, `pw`, `per`, `np` |
+| `SIN` | `vo`*, `va`*, `f`, `td`, `theta`, `phase` |
+| `EXP` | `v1`*, `v2`*, `td1`, `tau1`, `td2`, `tau2` |
+| `SFFM` | `vo`*, `va`*, `fc`, `mdi`, `fm`, `td`, `phasem`, `phasec` |
+| `AM` | `vo`*, `vmo`*, `vma`, `fm`, `fc`, `td`, `phasem`, `phasec` |
+| `TRNOISE` | `na`*, `nt`*, `nalpha`, `namp`, `rtsam`, `rtscapt`, `rtsemt` |
+| `TRRANDOM` | `type`*, `ts`*, `td`, `param1`, `param2` |
+| `PWL` | `r`, `td` (named options) |
+
+A `PWL` stimulus SHALL also declare a `points` list of at least one `[time, value]` pair, rendered in order as the function's arguments, and SHALL render a given `r` and `td` as `r=<value>` and `td=<value>` after the list.
+
+`EXTERNAL`, the RF-port options and PWL `file=` SHALL NOT be accepted.
+
+Every parameter value and every point coordinate SHALL be either a JSON number (not a boolean) or a string accepted by the same single-value rule as a string `DC`.
+
+The command SHALL NOT check value ranges or the ordering of PWL times. An invalid combination SHALL be reported by the simulator when the study runs.
+
+When an optional positional parameter is given while an earlier optional one is not, the earlier one SHALL be filled with a value that the simulator treats as that parameter's default. A parameter that has no such value SHALL instead make the config invalid, with a message naming that parameter and the later one that requires it.
 
 #### Scenario: Sinusoidal source declared
 - **WHEN** a study declares a source with `nets` `["/IN","GND"]`, `DC` 0 and a `SIN` stimulus with `vo` -4.5, `va` 4, `f` 8
@@ -26,6 +56,38 @@ A study MAY declare a `sources` list. Each entry SHALL be an object with a non-e
 #### Scenario: Numeric DC unchanged
 - **WHEN** a source declares `"DC": 12`
 - **THEN** it is accepted and rendered exactly as before this change
+
+#### Scenario: SPICE strings in stimulus parameters
+- **WHEN** a source declares a `PULSE` stimulus with `v1` 0, `v2` `"3.3"`, `td` `"1u"`, `tr` `"10n"`, `tf` `"10n"`, `pw` `"2u"` and `per` `"5u"`
+- **THEN** the config is accepted and the harness contains `PULSE(0 3.3 1u 10n 10n 2u 5u)`
+
+#### Scenario: Parameter string that is not one value
+- **WHEN** a `SIN` stimulus declares `va` as `"1 AC 1"` or `"1)"`
+- **THEN** the config is rejected with a message naming the source, the parameter and its value, and no simulation runs
+
+#### Scenario: SIN without frequency
+- **WHEN** a `SIN` stimulus declares only `vo` 0 and `va` 1
+- **THEN** the config is accepted and the harness contains `SIN(0 1)`
+
+#### Scenario: Gap filled with the default
+- **WHEN** a `PULSE` stimulus declares `v1` 0, `v2` 5 and `pw` `"1m"` but not `td`, `tr` or `tf`
+- **THEN** the harness contains `PULSE(0 5 0 0 0 1m)`, which ngspice runs with its default delay, rise and fall times
+
+#### Scenario: Gap without a default value
+- **WHEN** a `PULSE` stimulus declares `v1`, `v2` and `per` but not `pw`
+- **THEN** the config is rejected with a message naming `pw` and `per`, and no simulation runs
+
+#### Scenario: Piece-wise linear source
+- **WHEN** a source declares a `PWL` stimulus with `points` `[[0, 0], ["1u", 5], ["2u", 5], ["3u", 0]]` and `params` `{"r": 0, "td": "10u"}`
+- **THEN** the harness contains `PWL(0 0 1u 5 2u 5 3u 0) r=0 td=10u`
+
+#### Scenario: Every supported function runs
+- **WHEN** a `tran` study declares one source of each supported type, each with only its required parameters (and `points` for `PWL`)
+- **THEN** the study runs without a simulator error
+
+#### Scenario: Unsupported function rejected
+- **WHEN** a source declares a stimulus of type `EXTERNAL` or `SAW`
+- **THEN** the config is rejected with a message naming the type and listing the supported types
 
 ### Requirement: Run through a generated harness netlist
 When a study of any supported type declares one or more `sources`, the command SHALL generate a harness netlist in the study's private temporary directory and run the simulator on it. The harness SHALL include the DUT netlist (with the study's `parameters` overrides applied), contain the declared sources, and contain the study's analysis statement. The DUT netlist file supplied by the user SHALL NOT be modified, and no source line SHALL be added to the DUT netlist itself. Probe results SHALL be reported exactly as for a study without sources. A study without `sources` SHALL run as before.

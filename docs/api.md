@@ -5,8 +5,8 @@ A project is identified by the root-relative POSIX path of its `.kicad_sch`
 (`path`); its config is the sibling `<name>.json`. Errors are
 `{"error": "<message>"}`: `400` for a path outside the root, a bad
 waveform/CSV window or a bad measure request, `404` for a missing schematic/config/study/run/probe, `409`
-for an existing config or a save conflict, `422` for an invalid config (or a
-`width` out of range).
+for an existing config or a save conflict, `422` for an invalid config, an
+invalid or failing stimulus preview (or a `width` out of range).
 
 | Request | Response |
 |---|---|
@@ -20,6 +20,8 @@ for an existing config or a save conflict, `422` for an invalid config (or a
 | `GET /api/runs/{run_id}/waveform?probe=&width=&t0=&t1=` | one probe's samples in a time window (below) |
 | `POST /api/runs/{run_id}/measure` `{"probe", "times"?, "gate"?, "options"?}` | values at times and gate statistics (below) |
 | `GET /api/runs/{run_id}/csv?probe=&t0=&t1=` | one probe's full-resolution samples as a CSV download (below) |
+| `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
+| `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
 
 `version` is an opaque token (the config file's mtime in nanoseconds); send
 back the one you last received. `run` executes the study as saved on disk.
@@ -67,6 +69,31 @@ is always `[]`. Nothing is written.
 characters replaced by `_`) as `kicadspice run`. A window with no samples gives
 only the header. Nothing is written on the server.
 
+`stimulus/functions` lists each function in SPICE order, as the UI's editor
+uses it: `{"name", "points", "random", "params": [{"name", "label",
+"required", "default", "fillable", "fill", "named"}]}`. `default` is the text
+shown for an empty input (`"0"`, `"TSTEP"`, `"1/TSTOP"`, …); `fill` is what an
+empty parameter is written as when a later one is set (`null` when it must be
+set instead); `named` marks PWL's `r` and `td`.
+
+`stimulus/preview` validates the stimulus and optional `DC` like a harness
+source, runs that source alone through ngspice and returns `{"t0", "t1",
+"points", "decimated", "time", "values", "random"}`, decimated to `width`
+pixels (1-2000, default 200) like `waveform`. The window starts at 0 and comes
+from the stimulus's own timing: one period for `PULSE` (`td + per`) and `SIN`
+(`td + 1/f`), one modulation period for `SFFM`/`AM`, `td2 + 5·tau2` for `EXP`,
+the point sequence (plus one repeat with `r`) for `PWL`, `200·nt` for
+`TRNOISE` and `td + 50·ts` for `TRRANDOM`. Defaults that depend on the analysis
+are written out as if TSTOP = 1 ms and TSTEP = 1 µs (for the preview only).
+`random` is true for `TRNOISE`/`TRRANDOM`, whose preview is one random sample.
+An invalid stimulus or an ngspice error is a `422` `{"error"}` with the
+message. Nothing is written under the root and nothing is kept.
+
+```json
+{"t0": 0.0, "t1": 6e-06, "points": 1021, "decimated": true, "random": false,
+ "time": [0.0, 6.768e-08, …], "values": [0.0, 0.0, …]}
+```
+
 ```bash
 curl -s 'http://127.0.0.1:8000/api/projects/config?path=basic_R_divider/basic_R_divider.kicad_sch'
 curl -s -X POST http://127.0.0.1:8000/api/projects/run \
@@ -77,4 +104,8 @@ curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/
   -H 'Content-Type: application/json' \
   -d '{"probe": "/Vout", "times": [5e-7, 3e-6], "gate": {"t0": 2e-7, "t1": 1.2e-6}}'
 curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vout'   # saves tran._Vout.csv
+curl -s http://127.0.0.1:8000/api/stimulus/functions
+curl -s -X POST http://127.0.0.1:8000/api/stimulus/preview \
+  -H 'Content-Type: application/json' \
+  -d '{"stimulus": {"type": "PULSE", "params": {"v1": 0, "v2": 5, "td": "1u", "tr": "10n", "tf": "10n", "pw": "2u", "per": "5u"}}, "width": 96}'
 ```

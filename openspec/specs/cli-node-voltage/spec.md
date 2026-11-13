@@ -160,7 +160,21 @@ Each study MAY declare a `parameters` list. Each entry SHALL be an object with a
 - **THEN** the command reports an error outcome for that study including the simulator's reported reason, and other requested studies still run and report their own outcome
 
 ### Requirement: Study sources config validation
-The command SHALL fail before running any study, exit with a nonzero status, and write an actionable diagnostic to standard error when a study's `sources` field is present but is not a list; an entry is not an object; an entry lacks a non-empty `name`, a `type` of `"V"`, or a `nets` list of exactly two names; an entry's `stimulus` has an unsupported `type` or lacks a required parameter for its type; or two sources in one study share a `name`.
+The command SHALL fail before running any study when a study's `sources` field is invalid. It SHALL exit with a nonzero status and write an actionable diagnostic to standard error. The field is invalid when any of the following holds:
+
+- `sources` is present but is not a list.
+- An entry is not an object.
+- An entry lacks a non-empty `name`.
+- An entry lacks a `type` of `"V"`.
+- An entry lacks a `nets` list of exactly two names.
+- Two sources in one study share a `name`.
+- An entry's `stimulus` has an unsupported `type`.
+- An entry's `stimulus` lacks a required parameter for its type.
+- An entry's `stimulus` has a parameter its type does not define.
+- A stimulus parameter value is neither a number nor a single SPICE value.
+- An earlier optional parameter that has no default value is left unset while a later one is given.
+- A `PWL` stimulus lacks a `points` list of at least one `[time, value]` pair.
+- A `PWL` point coordinate is neither a number nor a single SPICE value.
 
 #### Scenario: Malformed source entry
 - **WHEN** a study's source has a `nets` list with one element
@@ -171,8 +185,16 @@ The command SHALL fail before running any study, exit with a nonzero status, and
 - **THEN** the command fails before running any study and identifies the unsupported stimulus type on standard error
 
 #### Scenario: Missing stimulus parameter
-- **WHEN** a `SIN` stimulus lacks `f`
+- **WHEN** a `SIN` stimulus lacks `va`
 - **THEN** the command fails before running any study and identifies the missing parameter on standard error
+
+#### Scenario: Invalid stimulus parameter value
+- **WHEN** a `PULSE` stimulus declares `v2` as `"5 AC 1"`
+- **THEN** the command fails before running any study and identifies the source, the parameter `v2` and its value on standard error
+
+#### Scenario: Malformed PWL points
+- **WHEN** a `PWL` stimulus has `points` `[]`, or a point `[1]`
+- **THEN** the command fails before running any study and identifies the source and its `points` on standard error
 
 ### Requirement: Transient analysis value validation
 For a `"tran"` study, each of `analysis.tstep`, `analysis.tstop` and, when present, `analysis.tstart` SHALL be either a JSON number (not a boolean) or a string that the netlist editing layer reads as one bare SPICE value (for example `1u` or `20e-3`); a string that is empty, contains whitespace between parts, contains a line break, or reads as anything other than a single value SHALL be rejected. When present, `analysis.uic` SHALL be `true` or `false`. A violation SHALL make the command fail before running any study, exit with a nonzero status, and write a diagnostic to standard error naming the study and the field with its value. Numeric values SHALL be accepted and rendered into the `.tran` statement exactly as before.

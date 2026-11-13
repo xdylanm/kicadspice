@@ -1,16 +1,19 @@
 """FastAPI app: a thin JSON API over the project operations, plus the static browser UI."""
 
 import atexit
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from kicadspice.harness import netlistmod_ready, stimulus_functions_json
+from kicadspice.preview import PreviewError, preview_stimulus
 from kicadspice.web import projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -43,6 +46,12 @@ class MeasureBody(BaseModel):
     options: dict[str, Any] = {}
 
 
+class PreviewBody(BaseModel):
+    stimulus: Any
+    DC: Any = None
+    width: int = Field(default=200, ge=1, le=2000)
+
+
 MAX_MEASURE_TIMES = 16
 MEASURE_OPTIONS: frozenset[str] = frozenset()  # none yet; edge timing etc. will add keys here
 
@@ -57,6 +66,9 @@ def create_app(root: Path) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # netlistmod builds its grammar on first use (~10 s); do it now so the first preview or
+        # save does not wait for it.
+        threading.Thread(target=netlistmod_ready, daemon=True).start()
         yield
         store.close()
 
@@ -89,15 +101,15 @@ def create_app(root: Path) -> FastAPI:
     def get_config(path: str) -> dict[str, Any]:
         return projects.load_project_config(root, path)
 
-    @app.put("/api/projects/config")
+    @app.put("/api/projects/config", dependencies=[Depends(netlistmod_ready)])
     def put_config(path: str, body: SaveBody) -> dict[str, str]:
         return projects.save_project_config(root, path, body.config, body.version, body.overwrite)
 
-    @app.get("/api/projects/netlist")
+    @app.get("/api/projects/netlist", dependencies=[Depends(netlistmod_ready)])
     def get_netlist(path: str) -> dict[str, Any]:
         return projects.netlist_info(root, path)
 
-    @app.post("/api/projects/run")
+    @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
     def run(body: RunBody) -> dict[str, Any]:
         return projects.run_project_study(root, body.path, body.study_id, store)
 
@@ -144,6 +156,17 @@ def create_app(root: Path) -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )
+
+    @app.get("/api/stimulus/functions")
+    def stimulus_functions() -> list[dict[str, Any]]:
+        return stimulus_functions_json()
+
+    @app.post("/api/stimulus/preview", dependencies=[Depends(netlistmod_ready)])
+    def stimulus_preview(body: PreviewBody) -> Any:
+        try:
+            return preview_stimulus(store.scratch, body.stimulus, body.DC, body.width)
+        except PreviewError as error:
+            return JSONResponse({"error": str(error)}, status_code=422)
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

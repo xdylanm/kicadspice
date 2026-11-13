@@ -14,7 +14,7 @@ What exists today:
 - **ngspice 47** was checked by hand while this change was planned (scratch netlists, `-b`):
   - Each function runs with only its required parameters.
   - Some zero-filled gaps are not the default. With PULSE `pw` = 0 the output is a TSTEP-wide pulse, not TSTOP. AM `vma` = 0 removes the modulation, and TRRANDOM `param1` = 0 gives a constant.
-  - Other gaps are safe to fill with 0: PULSE `td`, `tr` and `tf`, SIN `f`, and EXP `td1`–`tau2`.
+  - Other gaps are safe to fill with 0: PULSE `td`, `tr` and `tf`, SIN `f`, and EXP `td1` and `tau1`. EXP `td2` = 0 is not its default (found by the comparison test).
   - `.param p=5u` followed by `.tran {w/500} {w}` with `w={p_td + 2*p_per}` evaluates as expected.
 - **UI**
   - `editors.js` `useStudyEditors` owns the source editing (`dcValue` and `setDc`, nets, copy and merge).
@@ -62,7 +62,7 @@ Starting fills:
 |---|---|---|
 | PULSE | `td` = `tr` = `tf` = 0 | `pw`, `per` |
 | SIN | `f` = `td` = `theta` = 0 | |
-| EXP | `td1` = `tau1` = `td2` = 0 | |
+| EXP | `td1` = `tau1` = 0 | `td2` |
 | SFFM | `mdi` = 90; `td` = `phasem` = 0 | `fc`, `fm` |
 | AM | `vma` = 1; `td` = `phasem` = 0 | `fm`, `fc` |
 | TRNOISE | `namp` = `rtsam` = 0 | `nalpha`, `rtscapt` |
@@ -135,8 +135,8 @@ Because ngspice evaluates the expressions, kicadspice never converts `5u` to a n
 
 ### D-S6: UI layout uses a two-line collapsed row and one expanded editor
 A collapsed row has two lines:
-1. `[name] [function ▾] [summary………] [▸] [Remove]`
-2. `[+ net] [− net] DC [__] [sparkline 96×20]`
+1. `[name] [function ▾] [summary………] [▸] [×]` (Remove became an × button to fit a 280 px panel)
+2. `[+ net] [− net] DC [__] [sparkline 64×20]` (drawn from 96 px of preview data)
 
 The summary is the rendered SPICE function text from the table order. It is cut to about 28 characters with `…` and has the full text as its tooltip.
 
@@ -207,3 +207,12 @@ None. The user settled the following during review:
 - the assumed TSTOP = 1 ms and TSTEP = 1 µs, with no note about the analysis;
 - PWL import instead of `file=`;
 - excluding RF ports.
+
+## Implementation Notes
+
+- **The netlistmod start-up cost.** The first netlistmod parse in a process builds its grammar (about 11 s). Threads that start parsing before that build finishes each build their own, competing for the CPU. A fresh server that got the page-load netlist request, a save and the previews at once took about 45 s.
+  - `harness.netlistmod_ready()` now does the build once under a lock.
+  - The server starts that build in a background thread at startup.
+  - The routes that parse (save, netlist, run, preview) wait for it through a FastAPI dependency.
+- **Preview errors show the first ngspice error.** The run-path tail of the log would show only knock-on errors, such as `p_f` undefined instead of the user's `{nope}`. Validation messages lose the meaningless "Study 'preview' source 'preview'" prefix.
+- **The ngspice comparison test moved EXP `td2` to "no fill"** (0 is not `td1 + TSTEP`). It also showed that a fill only matters with a later parameter set. Each fill is therefore compared against the explicit default in that context. Comparing it against the omitted parameter misleads: PULSE `tf` = 0 with `pw` omitted changes ngspice's `pw` default.
