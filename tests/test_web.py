@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from kicadspice import cli
 from kicadspice.web import projects
 from kicadspice.web.server import create_app
+from tests.support import needs_sim
 
 ASSETS = Path(__file__).parent / "assets"
 needs_ngspice = pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
@@ -551,4 +552,43 @@ def test_csv_export(root):
         assert client.get(f"/api/runs/{run_id}/csv", params={"probe": "/Vout", "t0": t0, "t1": t0}).status_code == 400
         assert client.get(f"/api/runs/{run_id}/csv", params={"probe": "/nope"}).status_code == 404
         assert client.get("/api/runs/deadbeef/csv", params={"probe": "/Vout"}).status_code == 404
+    assert snapshot(root) == before
+
+
+# --- stimulus functions and preview --------------------------------------------------------
+
+
+def test_stimulus_functions(client):
+    functions = client.get("/api/stimulus/functions").json()
+    assert [f["name"] for f in functions] == ["PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE", "TRRANDOM"]
+    sin = functions[1]
+    assert sin["params"][2] == {"name": "f", "label": "Frequency", "required": False, "default": "1/TSTOP", "fillable": True, "fill": "0", "named": False}
+    assert functions[3]["points"] is True and functions[6]["random"] is True
+
+
+def test_stimulus_preview_rejects_bad_requests(client):
+    bad = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": 0, "va": "1 AC 1"}}})
+    assert bad.status_code == 422
+    assert "'va'" in bad.json()["error"]
+    unknown = client.post("/api/stimulus/preview", json={"stimulus": {"type": "EXTERNAL"}})
+    assert unknown.status_code == 422 and "supported types" in unknown.json()["error"]
+    for width in (0, 2001):
+        response = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": 0, "va": 1}}, "width": width})
+        assert response.status_code == 422
+
+
+@needs_sim
+def test_stimulus_preview(root):
+    before = snapshot(root)
+    with TestClient(create_app(root)) as client:
+        body = {"stimulus": {"type": "PULSE", "params": {"v1": 0, "v2": 5, "td": "1u", "tr": "10n", "tf": "10n", "pw": "2u", "per": "5u"}}, "DC": 0, "width": 96}
+        result = client.post("/api/stimulus/preview", json=body)
+        assert result.status_code == 200
+        data = result.json()
+        assert data["t0"] == 0 and data["t1"] == pytest.approx(6e-6)
+        assert data["decimated"] and len(data["time"]) <= 2 * 96 + 2
+        assert data["random"] is False and max(data["values"]) == pytest.approx(5)
+        failed = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "{nope}"}}})
+        assert failed.status_code == 422
+        assert "ngspice" in failed.json()["error"] and "nope" in failed.json()["error"].lower()
     assert snapshot(root) == before

@@ -142,3 +142,44 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .wave .readout .yc b { color: var(--plot-ycursor); }
 .wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }
 .wave .notice button { padding: 0 6px; margin-left: auto; }
+
+/* Harness source stimuli: a two-line row (name, function, summary / nets, DC, sparkline) and one open editor. */
+.param.source .row { flex-wrap: nowrap; gap: 4px; }
+.config .param.source .row > .src-name { flex: 1 1 56px; min-width: 44px; }
+.param.source select.fn { flex: none; padding: 2px 0; font-size: 12px; width: 70px; }
+.param.source .summary { flex: 3 1 40px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 12px ui-monospace, monospace; color: var(--muted); }
+.param.source .spacer { flex: 1 1 0; }
+.param.source button.expand, .param.source button.remove { padding: 0 6px; flex: none; }
+/* The panel show/hide chevron («), turned to point down when closed and up when open. */
+.param.source button.expand .chevron { display: inline-block; font-size: 13px; line-height: 1; transform: rotate(-90deg); }
+.param.source.open button.expand .chevron { transform: rotate(90deg); }
+.config .param.source .row > .net { flex: 1 1 60px; min-width: 0; }
+.param.source .row > .src { flex: 0 1 auto; min-width: 0; }
+.param.source .row > .src input { width: 48px; min-width: 0; }
+.param.source.open { border-color: var(--accent); }
+.sparkline { flex: none; width: 64px; height: 20px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); }
+.sparkline polyline { fill: none; stroke: var(--plot-trace, var(--accent)); stroke-width: 1; }
+.sparkline.failed { border: 1px dashed var(--err); }
+.sparkline.loading polyline, .stim-preview.loading svg { opacity: .5; }
+.stim-editor { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.stim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.stim-grid label { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); border-radius: 4px; }
+.stim-grid label .pname { flex: none; width: 52px; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+.stim-grid label .req { color: var(--err); font-weight: normal; margin-left: 1px; }
+.stim-grid label input, .pwl-row input { flex: 1; min-width: 0; width: 0; color: var(--text); }
+.stim-grid label.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); padding: 0 2px; }
+.pwl-points { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.pwl-head, .pwl-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px; gap: 4px; }
+.pwl-head { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.pwl-row input { min-width: 0; width: 100%; }
+.pwl-row button { padding: 0; }
+label.import { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+label.import:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.stim-preview svg { display: block; width: 100%; height: 72px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.stim-preview polyline { fill: none; stroke: var(--plot-trace, var(--accent)); stroke-width: 1.25; }
+.stim-preview .preview-labels { display: flex; gap: 6px; align-items: center; font: 11px ui-monospace, monospace; color: var(--muted); margin-top: 2px; }
+.stim-preview .preview-labels .spacer { flex: 1; }
+.preview-error { font: 12px ui-monospace, monospace; color: var(--err); white-space: pre-wrap; max-height: 140px; overflow: auto;
+  border: 1px solid var(--err); border-radius: 4px; padding: 4px 6px; }

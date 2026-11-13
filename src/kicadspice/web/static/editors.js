@@ -1,6 +1,7 @@
 // Study editors: the suggestion combo box and the editing logic for probes, parameters and
 // test-harness sources. The markup lives in the App template; this module holds the behaviour.
-import { computed } from "./vendor/vue.esm-browser.prod.js";
+import { computed, ref } from "./vendor/vue.esm-browser.prod.js";
+import { stimulusSummary, parsePwlText } from "./stimulus.js";
 
 // Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
 // list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
@@ -49,7 +50,7 @@ export const Combo = {
 
 // Editing behaviour for the selected study. `config`, `study`, `netlist`, `newProbe` and
 // `copyPrompt` are refs owned by the App.
-export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt }) {
+export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions }) {
   const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
   const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
 
@@ -182,7 +183,70 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt }
     if (!list.length) delete study.value.sources;
   }
 
+  // --- source stimuli (the function table comes from /api/stimulus/functions) ---
+  const fnOf = (type) => (functions.value || []).find((f) => f.name === type);
+  const stimulusKnown = (source) => !source.stimulus || !!fnOf(source.stimulus.type);
+  const stimulusType = (source) => (source.stimulus ? source.stimulus.type : "");
+  const summaryOf = (source, keep) => stimulusSummary(fnOf(stimulusType(source)), source.stimulus, keep);
+  // Stimuli set aside by a function switch, restored when the source switches back (never saved).
+  const setAside = new WeakMap();
+  function setFunction(source, type) {
+    const stash = setAside.get(source) || {};
+    setAside.set(source, stash);
+    if (source.stimulus) stash[source.stimulus.type] = source.stimulus;
+    if (!type) { delete source.stimulus; return; }
+    const fn = fnOf(type);
+    source.stimulus = stash[type] || (fn && fn.points ? { type, points: [[0, 0]] } : { type, params: {} });
+  }
+  // Same rule as DC: an untouched value keeps its JSON type, an edit stores the text, empty removes it.
+  function stimulusValue(source, name) {
+    const params = (source.stimulus && source.stimulus.params) || {};
+    return name in params ? String(params[name]) : "";
+  }
+  function setStimulusParam(source, name, text) {
+    const stimulus = source.stimulus;
+    if (text === "") {
+      if (stimulus.params) { delete stimulus.params[name]; if (!Object.keys(stimulus.params).length) delete stimulus.params; }
+      return;
+    }
+    if (!stimulus.params) stimulus.params = {};
+    stimulus.params[name] = text;
+  }
+  const positionalParams = (source) => (fnOf(stimulusType(source))?.params || []).filter((p) => !p.named);
+  const namedParams = (source) => (fnOf(stimulusType(source))?.params || []).filter((p) => p.named);
+  // Empty parameters that have no gap fill but sit before a set one: name -> the later parameter.
+  function gapWarnings(source) {
+    const params = (source.stimulus && source.stimulus.params) || {};
+    const positional = positionalParams(source);
+    const warnings = {};
+    positional.forEach((p, i) => {
+      if (p.name in params || p.fillable || p.required) return;
+      const later = positional.slice(i + 1).find((q) => q.name in params);
+      if (later) warnings[p.name] = later.name;
+    });
+    return warnings;
+  }
+  const pointText = (point, j) => (point[j] === undefined ? "" : String(point[j]));
+  function setPoint(source, i, j, text) { source.stimulus.points[i][j] = text; }
+  function addPoint(source) { source.stimulus.points.push(["", ""]); }
+  function removePoint(source, i) { source.stimulus.points.splice(i, 1); }
+  // PWL file import: read in the browser, never sent to the server, no reference kept.
+  const importNotice = ref(null); // { source, text }
+  async function importPoints(source, event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const parsed = parsePwlText(await file.text());
+    if (parsed.error) { importNotice.value = { source, text: `${file.name}: ${parsed.error}` }; return; }
+    if (source.stimulus.points.length > 1 && !confirm(`Replace the ${source.stimulus.points.length} points with ${parsed.points.length} from ${file.name}?`)) return;
+    source.stimulus.points = parsed.points;
+    importNotice.value = null;
+  }
+  const noticeFor = (source) => (importNotice.value && importNotice.value.source === source ? importNotice.value.text : "");
+
   return {
+    fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
+    gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
     probeOptions, refOptions, addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
