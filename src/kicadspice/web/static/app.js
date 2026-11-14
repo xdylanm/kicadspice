@@ -2,6 +2,7 @@ import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/v
 import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
+import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
 import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles, renameStudyTiles } from "./workspace.js";
 
 async function api(method, url, body) {
@@ -154,10 +155,17 @@ const App = {
             <input id="f-name" class="grow" v-model="study.name"></div>
 
           <h3>Probes</h3>
+          <h4>Voltage</h4>
           <div class="chips">
-            <span v-for="(probe, i) in study.probes" :key="i" class="chip">{{ probe }}
-              <button @click="study.probes.splice(i, 1)" :aria-label="'Remove ' + probe">&times;</button></span>
-            <Combo v-model="newProbe" :options="probeOptions" placeholder="add net&hellip;" label="add probe" commit-on-blur @commit="addProbe" />
+            <span v-for="(probe, i) in probesOf(study, 'voltage')" :key="i" class="chip">{{ probe }}
+              <button @click="removeProbe('voltage', i)" :aria-label="'Remove ' + probe">&times;</button></span>
+            <Combo v-model="newProbe" :options="probeOptions" placeholder="add net&hellip;" label="add voltage probe" commit-on-blur @commit="addProbe($event, 'voltage')" />
+          </div>
+          <h4>Current</h4>
+          <div class="chips">
+            <span v-for="(probe, i) in probesOf(study, 'current')" :key="i" class="chip" :title="probeLabel(probe, 'current')">{{ probe }}
+              <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe">&times;</button></span>
+            <Combo v-model="newCurrent" :options="currentOptions" placeholder="add element&hellip;" label="add current probe" commit-on-blur @commit="addProbe($event, 'current')" />
           </div>
 
           <template v-if="study.type === 'tran'">
@@ -348,8 +356,10 @@ const App = {
         const label = `${s.name || s.id} (${s.id})`;
         if (s.type === "op" && !findTile(layout.value, s.id)) entries.push({ key: `v\u0000${s.id}`, study: s.id, label });
         if (s.type === "tran") {
-          for (const probe of s.probes || []) {
-            if (!findWaveformTile(layout.value, s.id, probe)) entries.push({ key: `w\u0000${s.id}\u0000${probe}`, study: s.id, probe, label: `${label} \u203a ${probe}` });
+          for (const { probe, kind } of probeItems(s)) {
+            if (!findWaveformTile(layout.value, s.id, probe, kind)) {
+              entries.push({ key: `w\u0000${s.id}\u0000${kind}\u0000${probe}`, study: s.id, probe, kind, label: `${label} \u203a ${probeLabel(probe, kind)}` });
+            }
           }
         }
       }
@@ -474,7 +484,7 @@ const App = {
     }
     function addStudy(type = "op") {
       const id = uniqueId();
-      const created = { id, name: "New study", type, probes: [] };
+      const created = { id, name: "New study", type, probes: { voltage: [], current: [] } };
       if (type === "tran") created.analysis = { ...NEW_TRAN_ANALYSIS };
       config.value.studies.push(created);
       selectedId.value = id;
@@ -519,7 +529,7 @@ const App = {
         for (const id of ids) {
           const target = config.value.studies.find((s) => s.id === id);
           if (target && target.type === "tran") {
-            if (!hasWaveformTiles(layout.value, id)) addWaveformTiles(layout.value, id, target.probes || []);
+            if (!hasWaveformTiles(layout.value, id)) addWaveformTiles(layout.value, id, probeItems(target));
           } else if (!findTile(layout.value, id)) addTile(layout.value, id);
           statuses[id] = "running"; delete results[id];
           try {
@@ -565,6 +575,7 @@ const App = {
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
+      PROBE_KINDS, probesOf, probeLabel,
       ...editors, ...simulatorEditor,
     };
   },

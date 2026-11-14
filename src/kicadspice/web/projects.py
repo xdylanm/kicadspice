@@ -17,12 +17,14 @@ from kicadspice.cli import (
     STUDY_ERRORS,
     ConfigError,
     load_config,
+    normalized_probes,
     resolve_netlist,
     resolve_schematic,
     run_study,
     simulate_transient,
     validate_config,
 )
+from kicadspice.currents import probe_entries
 from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist, netlist_status
 from kicadspice.web.runs import RunStore
 
@@ -128,7 +130,7 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
         raise Conflict(f"{config_path.name} already exists.")
     config = {
         "project": schematic.name,
-        "studies": [{"id": "op", "name": "Operating point", "type": "op", "probes": []}],
+        "studies": [{"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}],
     }
     _write_config(config_path, config)
     return {"config": config, "version": version_of(config_path)}
@@ -143,7 +145,16 @@ def load_project_config(root: Path, relative: str) -> dict[str, Any]:
         config = load_config(config_path)
     except ConfigError as error:
         raise InvalidConfig(str(error)) from error
+    _migrate_probes(config)
     return {"config": config, "version": version_of(config_path)}
+
+
+def _migrate_probes(config: dict[str, Any]) -> None:
+    """Show list-form ``probes`` in the object form; the file changes only when the UI next saves."""
+    studies = config.get("studies")
+    for study in studies if isinstance(studies, list) else []:
+        if isinstance(study, dict) and isinstance(study.get("probes"), list):
+            study["probes"] = normalized_probes(study["probes"])
 
 
 def save_project_config(
@@ -190,9 +201,10 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
         # would list the same net several times.
         nets = [net.spellings[0] if net.spellings else net.name for net in netlist.nets()]
         components = [element.designator for element in netlist.elements()]
+        currents = probe_entries(netlist)
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components}
+    return {"available": True, "nets": nets, "components": components, "currents": currents}
 
 
 def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:
@@ -283,11 +295,11 @@ def _run_tran(
     work_dir = runs.work_dir(run_id)
     head = {"id": study["id"], "name": study["name"]}
     try:
-        times, voltages = simulate_transient(
+        times, found = simulate_transient(
             netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir,
             simulator,
         )
-        run = runs.add(key, run_id, times, voltages)
+        run = runs.add(key, run_id, times, found)
     except STUDY_ERRORS as error:
         return {**head, "status": "error", "error": str(error)}
     finally:

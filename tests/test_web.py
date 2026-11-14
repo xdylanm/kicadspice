@@ -131,6 +131,8 @@ def test_round_trip_preserves_unedited_content(root):
     written = json.loads(config_file(root).read_text())
     expected = json.loads(json.dumps(RICH))
     expected["studies"][0]["name"] = "Renamed"
+    for study in expected["studies"]:  # list-form probes are written back in the object form
+        study["probes"] = {"voltage": study["probes"], "current": []}
     assert written == expected
 
 
@@ -221,7 +223,7 @@ def test_netlist_info_missing_netlist(root):
 def test_run_op_study_returns_voltage(root):
     result = projects.run_project_study(root, DIVIDER, "op")
     assert result["status"] == "ok"
-    assert result["probes"]["/Vout"] == pytest.approx(2.5)
+    assert result["probes"]["voltage"]["/Vout"] == pytest.approx(2.5)
 
 
 def test_run_rejects_unsupported_study_type(root):
@@ -406,8 +408,8 @@ def test_tran_run_returns_summary_and_writes_nothing_under_root(root):
     assert result["run_id"]
     assert result["t1"] == pytest.approx(2e-6)
     assert result["points"] > 0
-    assert set(result["probes"]) == {"/Vin", "/Vout"}
-    vout = result["probes"]["/Vout"]
+    assert set(result["probes"]["voltage"]) == {"/Vin", "/Vout"} and result["probes"]["current"] == {}
+    vout = result["probes"]["voltage"]["/Vout"]
     assert vout["min"] <= vout["max"]
     assert snapshot(root) == before
 
@@ -420,10 +422,10 @@ def test_waveform_full_resolution_and_decimated(root):
         assert full["decimated"] is False
         assert full["points"] == summary["points"] == len(full["time"])
         assert full["t0"] == summary["t0"] and full["t1"] == summary["t1"]
-        assert min(full["values"]) == summary["probes"]["/Vout"]["min"]
+        assert min(full["values"]) == summary["probes"]["voltage"]["/Vout"]["min"]
         small = waveform(client, summary["run_id"], width=5).json()
         assert small["decimated"] is True and len(small["time"]) <= 12
-        assert max(small["values"]) == summary["probes"]["/Vout"]["max"]
+        assert max(small["values"]) == summary["probes"]["voltage"]["/Vout"]["max"]
         assert waveform(client, summary["run_id"], probe="/vout").json()["probe"] == "/Vout"
 
 
@@ -500,7 +502,7 @@ def test_measure_values_and_gate(root):
         assert body["markers"] == []
         whole = measure(client, run_id, gate={"t0": -1.0, "t1": 1.0}).json()["gate"]
         assert (whole["t0"], whole["t1"]) == (summary["t0"], summary["t1"])
-        assert (whole["min"], whole["max"]) == (summary["probes"]["/Vout"]["min"], summary["probes"]["/Vout"]["max"])
+        assert (whole["min"], whole["max"]) == (summary["probes"]["voltage"]["/Vout"]["min"], summary["probes"]["voltage"]["/Vout"]["max"])
         outside = measure(client, run_id, gate={"t0": 1.0, "t1": 2.0}).json()["gate"]
         assert outside["mean"] is None and outside["min"] is None
         assert measure(client, run_id).json()["gate"] is None

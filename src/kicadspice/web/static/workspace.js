@@ -3,19 +3,19 @@
 //
 // layout = { version: 1, root: { type: "column", children: [tile, ...], sizes: [weight, ...] } }
 // tile   = { id, kind: "values", study }
-//        | { id, kind: "waveform", study, probe, group }   (group: x-group id; tiles in one group share time)
+//        | { id, kind: "waveform", study, probe, probeKind, group }   (group: x-group id; tiles in one group share time)
+//          probeKind is "voltage" or "current"; layouts saved before current probes have none and read as voltage.
 //
 // `sizes` are flex weights, so tiles keep their proportions when the window is resized. Later
 // changes add node types (rows, nested splits) and tile kinds; `version` lets them migrate. The
 // waveform kind is additive, so layouts saved before it still load as version 1.
 import { createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
+import { PROBE_KINDS, UNIT, probeLabel } from "./probes.js";
 
 export const LAYOUT_VERSION = 1;
 export const STATUS_ICON = { idle: "", running: "…", ok: "✓", error: "✗" };
 const MIN_TILE_PX = 60;
 const FETCH_DEBOUNCE_MS = 60;
-
-export const formatVolts = (value) => (typeof value === "number" ? String(Number(value.toPrecision(6))) : String(value));
 
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(16).slice(2)}`);
 const isText = (v) => typeof v === "string";
@@ -30,7 +30,8 @@ function readTile(tile) {
   if (!tile || !isText(tile.id) || !isText(tile.study)) return null;
   if (tile.kind === "values") return { id: tile.id, kind: "values", study: tile.study };
   if (tile.kind === "waveform" && isText(tile.probe) && isText(tile.group)) {
-    return { id: tile.id, kind: "waveform", study: tile.study, probe: tile.probe, group: tile.group };
+    const probeKind = tile.probeKind === "current" ? "current" : "voltage";
+    return { id: tile.id, kind: "waveform", study: tile.study, probe: tile.probe, probeKind, group: tile.group };
   }
   return null;
 }
@@ -55,8 +56,8 @@ export function parseLayout(value) {
 // The values tile for a study (op results).
 export const findTile = (layout, study) => layout.root.children.find((tile) => tile.kind === "values" && tile.study === study);
 export const hasWaveformTiles = (layout, study) => layout.root.children.some((tile) => tile.kind === "waveform" && tile.study === study);
-export const findWaveformTile = (layout, study, probe) => layout.root.children.find(
-  (tile) => tile.kind === "waveform" && tile.study === study && sameName(tile.probe, probe));
+export const findWaveformTile = (layout, study, probe, probeKind = "voltage") => layout.root.children.find(
+  (tile) => tile.kind === "waveform" && tile.study === study && tile.probeKind === probeKind && sameName(tile.probe, probe));
 
 // Append a tile at the bottom with an average share of the height.
 export function addTile(layout, study, kind = "values", fields = {}) {
@@ -68,10 +69,10 @@ export function addTile(layout, study, kind = "values", fields = {}) {
   return tile;
 }
 
-// One waveform tile per probe, in order, all in one new x-group.
-export function addWaveformTiles(layout, study, probes) {
+// One waveform tile per probe ({ probe, kind }), in order, all in one new x-group.
+export function addWaveformTiles(layout, study, items) {
   const group = newId();
-  return probes.map((probe) => addTile(layout, study, "waveform", { probe, group }));
+  return items.map(({ probe, kind }) => addTile(layout, study, "waveform", { probe, probeKind: kind, group }));
 }
 
 // Move a tile into x-group `group`, or into a new group of its own when `group` is null.
@@ -133,12 +134,14 @@ function download(blob, name) {
 // X cursors start at one third and two thirds of the visible range.
 export const thirds = ([min, max]) => [min + (max - min) / 3, min + (2 * (max - min)) / 3];
 
-// The summary entry for `probe` in a tran run result (probe names are case-insensitive).
-const runProbe = (result, probe) => {
-  if (!result || result.status !== "ok" || !result.probes) return null;
-  const key = Object.keys(result.probes).find((name) => sameName(name, probe));
+// The summary entry for a probe of a kind in a tran run result (probe names are case-insensitive).
+const runProbe = (result, probe, kind) => {
+  const byName = result && result.status === "ok" && result.probes ? result.probes[kind] : null;
+  if (!byName) return null;
+  const key = Object.keys(byName).find((name) => sameName(name, probe));
   return key === undefined ? null : key;
 };
+const tileLabel = (tile) => probeLabel(tile.probe, tile.probeKind);
 
 // The plot of one waveform tile. It owns the uPlot instance, its voltage-axis state and data
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
@@ -148,7 +151,8 @@ const WaveformPlot = {
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, decimated: false, exact: null, measureError: "" }; },
   computed: {
-    runId() { return runProbe(this.result, this.tile.probe) !== null ? this.result.run_id : null; },
+    runId() { return runProbe(this.result, this.tile.probe, this.tile.probeKind) !== null ? this.result.run_id : null; },
+    unit() { return UNIT[this.tile.probeKind] || "V"; },
     xCursors() { const c = this.view.cursors; return c && c.shown ? c : null; },
     yCursors() { const c = this.ycursor; return c && c.shown && c.y1 !== null ? c : null; },
     // Identifies the cursor times a measurement belongs to; null while a cursor is dragged.
@@ -165,12 +169,13 @@ const WaveformPlot = {
       const t = this.view.hover;
       if (!this.runId || t === null || t === undefined) return "";
       const value = this.plotted(t);
-      return `${siFormat(t, "s")}  ${value === null ? "—" : (this.decimated ? "≈" : "") + siFormat(value, "V")}`;
+      return `${siFormat(t, "s")}  ${value === null ? "—" : (this.decimated ? "≈" : "") + siFormat(value, this.unit)}`;
     },
     // The readout strip: X cursors with values and gate statistics, then Y cursors.
     readout() {
       const items = [];
-      const volts = (v) => (v === null || v === undefined ? "—" : siFormat(v, "V"));
+      const unit = this.unit;
+      const volts = (v) => (v === null || v === undefined ? "—" : siFormat(v, unit));
       const c = this.xCursors;
       if (c && this.runId) {
         const dx = c.x2 - c.x1;
@@ -178,7 +183,7 @@ const WaveformPlot = {
         const value = (i, t) => {
           if (exact) return volts(exact.values[i]);
           const v = this.plotted(t);
-          return v === null ? "—" : `≈${siFormat(v, "V")}`;
+          return v === null ? "—" : `≈${siFormat(v, unit)}`;
         };
         items.push({ label: "X1", text: `${siFormat(c.x1, "s")}  ${value(0, c.x1)}`, cls: "xc" });
         items.push({ label: "X2", text: `${siFormat(c.x2, "s")}  ${value(1, c.x2)}`, cls: "xc" });
@@ -193,9 +198,9 @@ const WaveformPlot = {
       }
       const y = this.yCursors;
       if (y) {
-        items.push({ label: "Y1", text: siFormat(y.y1, "V"), cls: "yc" });
-        items.push({ label: "Y2", text: siFormat(y.y2, "V"), cls: "yc" });
-        items.push({ label: "ΔY", text: siFormat(y.y2 - y.y1, "V") });
+        items.push({ label: "Y1", text: siFormat(y.y1, unit), cls: "yc" });
+        items.push({ label: "Y2", text: siFormat(y.y2, unit), cls: "yc" });
+        items.push({ label: "ΔY", text: siFormat(y.y2 - y.y1, unit) });
       }
       return items;
     },
@@ -231,7 +236,7 @@ const WaveformPlot = {
         else this.$emit("y-cursor", { [name]: value });
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
-    });
+    }, this.unit);
     this.plot.setOverlay(this.overlay);
     this.measureController = null;
     this.resize = new ResizeObserver(() => {
@@ -269,7 +274,7 @@ const WaveformPlot = {
       if (this.controller) this.controller.abort();
       const controller = new AbortController();
       this.controller = controller;
-      const params = new URLSearchParams({ probe: this.tile.probe, t0: String(range[0]), t1: String(range[1]), width: String(width) });
+      const params = new URLSearchParams({ probe: this.tile.probe, kind: this.tile.probeKind, t0: String(range[0]), t1: String(range[1]), width: String(width) });
       try {
         const response = await fetch(`/api/runs/${runId}/waveform?${params}`, { signal: controller.signal });
         const data = await response.json().catch(() => ({}));
@@ -304,7 +309,7 @@ const WaveformPlot = {
       this.measureController = controller;
       const lo = Math.min(c.x1, c.x2);
       const hi = Math.max(c.x1, c.x2);
-      const body = { probe: this.tile.probe, times: [c.x1, c.x2], gate: lo < hi ? { t0: lo, t1: hi } : null, options: {} };
+      const body = { probe: this.tile.probe, kind: this.tile.probeKind, times: [c.x1, c.x2], gate: lo < hi ? { t0: lo, t1: hi } : null, options: {} };
       try {
         const response = await fetch(`/api/runs/${this.runId}/measure`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
@@ -375,7 +380,7 @@ export const Workspace = {
       event.target.value = "";
       if (!entry) return;
       if (entry.probe === undefined) { if (!findTile(this.layout, entry.study)) addTile(this.layout, entry.study); }
-      else if (!findWaveformTile(this.layout, entry.study, entry.probe)) addWaveformTiles(this.layout, entry.study, [entry.probe]);
+      else if (!findWaveformTile(this.layout, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
     },
     setX(group, range) { if (this.views[group]) this.views[group].x = range; },
     pressFit(tile) { this.fits[tile.id] = (this.fits[tile.id] || 0) + 1; },
@@ -428,11 +433,11 @@ export const Workspace = {
       try {
         if (kind === "png") {
           const study = this.studyOf(tile);
-          const title = `${study ? study.name || tile.study : tile.study} (${tile.study}) — ${tile.probe}`;
-          download(await plot.png(title), exportName(tile.study, tile.probe, "png"));
+          const title = `${study ? study.name || tile.study : tile.study} (${tile.study}) — ${tileLabel(tile)}`;
+          download(await plot.png(title), exportName(tile.study, tileLabel(tile), "png"));
           return;
         }
-        const params = new URLSearchParams({ probe: tile.probe });
+        const params = new URLSearchParams({ probe: tile.probe, kind: tile.probeKind });
         const view = this.views[tile.group];
         let range = null;
         if (kind === "csv-visible") range = view.x;
@@ -443,7 +448,7 @@ export const Workspace = {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || response.statusText);
         }
-        download(await response.blob(), exportName(tile.study, tile.probe, "csv"));
+        download(await response.blob(), exportName(tile.study, tileLabel(tile), "csv"));
       } catch (error) {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
@@ -458,7 +463,7 @@ export const Workspace = {
       if (status === "running") return "running";
       if (!result) return "idle";
       if (result.status !== "ok") return "error";
-      return runProbe(result, tile.probe) === null ? "absent" : "ok";
+      return runProbe(result, tile.probe, tile.probeKind) === null ? "absent" : "ok";
     },
     // Drag the divider below tile `index`: convert pixels to weight using the current heights.
     startResize(index, event) {
@@ -481,7 +486,13 @@ export const Workspace = {
       window.addEventListener("mousemove", onMove);
       window.addEventListener("mouseup", onUp);
     },
-    formatVolts,
+    tileLabel,
+    // The rows of an op result for one kind: [[label, value], ...].
+    valueRows(result, kind) {
+      const byName = (result.probes && result.probes[kind]) || {};
+      return Object.entries(byName).map(([name, value]) => [probeLabel(name, kind), value]);
+    },
+    hasValues(result) { return PROBE_KINDS.some((kind) => this.valueRows(result, kind).length); },
     siFormat,
   },
   template: `
@@ -501,7 +512,7 @@ export const Workspace = {
           <article class="tile" :style="{ flex: sizes[i] + ' 1 0px' }">
             <header class="tile-head">
               <span class="status" :class="statusOf(tile)" :title="statusOf(tile)">{{ STATUS_ICON[statusOf(tile)] }}</span>
-              <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || tile.study) : 'Removed study' }}<small>{{ tile.study }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tile.probe }}</span></span>
+              <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || tile.study) : 'Removed study' }}<small>{{ tile.study }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tileLabel(tile) }}</span></span>
               <template v-if="tile.kind === 'waveform'">
                 <select class="group" :value="tile.group" @change="regroup(tile, $event)" :title="'X-group: tiles in a group share the time axis'" :aria-label="'X-group of ' + tile.probe">
                   <option v-for="(label, group) in labels" :key="group" :value="group">{{ label }}</option>
@@ -525,11 +536,11 @@ export const Workspace = {
             <div v-else-if="tile.kind === 'values'" class="tile-body">
               <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
               <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
-                <thead><tr><th>Net</th><th>Voltage (V)</th></tr></thead>
-                <tbody>
-                  <tr v-for="(value, net) in resultOf(tile).probes" :key="net"><td>{{ net }}</td><td class="num">{{ formatVolts(value) }}</td></tr>
-                  <tr v-if="!Object.keys(resultOf(tile).probes).length"><td colspan="2" class="muted">No probes.</td></tr>
+                <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
+                  <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
+                  <tr v-for="[name, value] in valueRows(resultOf(tile), kind)" :key="name"><td>{{ name }}</td><td class="num">{{ typeof value === 'number' ? siFormat(value, UNIT[kind], 6) : value }}</td></tr>
                 </tbody>
+                <tbody v-if="!hasValues(resultOf(tile))"><tr><td colspan="2" class="muted">No probes.</td></tr></tbody>
               </table>
               <div v-else-if="resultOf(tile) && resultOf(tile).status !== 'ok'" class="errtext">{{ resultOf(tile).error }}</div>
               <div v-else-if="resultOf(tile)" class="muted">This study's results are waveforms; add a waveform tile for one of its probes.</div>
@@ -544,11 +555,11 @@ export const Workspace = {
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
-              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tile.probe }} is not in the latest run of {{ tile.study }}.</div>
+              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} is not in the latest run of {{ tile.study }}.</div>
             </div>
           </article>
         </template>
       </div>
     </section>`,
-  setup() { return { STATUS_ICON }; },
+  setup() { return { STATUS_ICON, PROBE_KINDS, UNIT }; },
 };

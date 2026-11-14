@@ -2,6 +2,7 @@
 // test-harness sources. The markup lives in the App template; this module holds the behaviour.
 import { computed, ref } from "./vendor/vue.esm-browser.prod.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
+import { editableProbes, probesOf } from "./probes.js";
 
 // Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
 // list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
@@ -53,20 +54,31 @@ export const Combo = {
 export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions }) {
   const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
   const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
+  const currentEntries = computed(() => (netlist.value && netlist.value.available ? netlist.value.currents || [] : []));
+  const newCurrent = ref("");
 
   const sameName = (a, b) => a.toLowerCase() === b.toLowerCase(); // SPICE names are case-insensitive
   // Suggestions exclude what is already used: a probe once, a component ref once.
-  const probeOptions = computed(() => (study.value ? nets.value.filter((n) => !study.value.probes.some((p) => sameName(p, n))) : []));
+  const unused = (kind, options) => options.filter((o) => !probesOf(study.value, kind).some((p) => sameName(p, o)));
+  const probeOptions = computed(() => (study.value ? unused("voltage", nets.value) : []));
+  // Current probes: the netlist's entries and the study's harness sources, as rendered (V<name>).
+  const currentOptions = computed(() => {
+    if (!study.value) return [];
+    const harness = (study.value.sources || []).filter((s) => s.name).map((s) => `V${s.name}`);
+    return unused("current", [...currentEntries.value, ...harness.filter((h) => !currentEntries.value.some((c) => sameName(c, h)))]);
+  });
   function refOptions(index) {
     const used = (study.value.parameters || []).filter((_, i) => i !== index).map((p) => p.ref || "");
     return components.value.filter((c) => !used.some((u) => sameName(u, c)));
   }
 
-  function addProbe(text) {
-    const probe = (typeof text === "string" ? text : newProbe.value).trim();
-    if (probe && !study.value.probes.some((p) => sameName(p, probe))) study.value.probes.push(probe);
-    newProbe.value = "";
+  function addProbe(text, kind = "voltage") {
+    const input = kind === "current" ? newCurrent : newProbe;
+    const probe = (typeof text === "string" ? text : input.value).trim();
+    if (probe && !probesOf(study.value, kind).some((p) => sameName(p, probe))) editableProbes(study.value, kind).push(probe);
+    input.value = "";
   }
+  function removeProbe(kind, index) { editableProbes(study.value, kind).splice(index, 1); }
   function addParameter() {
     if (!study.value.parameters) study.value.parameters = [];
     study.value.parameters.push({ ref: "" });
@@ -247,7 +259,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, refOptions, addProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    probeOptions, currentOptions, newCurrent, refOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
   };

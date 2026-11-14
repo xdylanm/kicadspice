@@ -45,6 +45,7 @@ class Gate(BaseModel):
 
 class MeasureBody(BaseModel):
     probe: str
+    kind: str = "voltage"
     times: list[float] = []
     gate: Gate | None = None
     options: dict[str, Any] = {}
@@ -57,6 +58,15 @@ class PreviewBody(BaseModel):
 
 
 MAX_MEASURE_TIMES = 16
+
+
+def _kind(kind: str) -> None:
+    """Reject a probe kind other than 'voltage' or 'current' as a bad request."""
+    try:
+        runs.check_kind(kind)
+    except runs.InvalidKind as error:
+        raise projects.BadRequest(str(error)) from error
+
 MEASURE_OPTIONS: frozenset[str] = frozenset()  # none yet; edge timing etc. will add keys here
 
 
@@ -145,17 +155,20 @@ def create_app(root: Path) -> FastAPI:
         width: int = Query(ge=1, le=10000),
         t0: float | None = None,
         t1: float | None = None,
+        kind: str = "voltage",
     ) -> dict[str, Any]:
         run = store.get(run_id)
+        _kind(kind)
         start = run.times[0] if t0 is None else t0
         stop = run.times[-1] if t1 is None else t1
         if not start < stop:
             raise projects.BadRequest("The window start t0 must be less than its end t1.")
-        return run.waveform(probe, start, stop, width)
+        return run.waveform(probe, start, stop, width, kind)
 
     @app.post("/api/runs/{run_id}/measure")
     def measure(run_id: str, body: MeasureBody) -> dict[str, Any]:
         run = store.get(run_id)
+        _kind(body.kind)
         unknown = sorted(set(body.options) - MEASURE_OPTIONS)
         if unknown:
             raise projects.BadRequest(f"Unsupported measurement option {unknown[0]!r}.")
@@ -166,18 +179,21 @@ def create_app(root: Path) -> FastAPI:
             if not body.gate.t0 < body.gate.t1:
                 raise projects.BadRequest("The gate start t0 must be less than its end t1.")
             gate = (body.gate.t0, body.gate.t1)
-        return run.measure(body.probe, body.times, gate)
+        return run.measure(body.probe, body.times, gate, body.kind)
 
     @app.get("/api/runs/{run_id}/csv")
-    def csv(run_id: str, probe: str, t0: float | None = None, t1: float | None = None) -> StreamingResponse:
+    def csv(
+        run_id: str, probe: str, t0: float | None = None, t1: float | None = None, kind: str = "voltage"
+    ) -> StreamingResponse:
         run = store.get(run_id)
+        _kind(kind)
         start = run.times[0] if t0 is None else t0
         stop = run.times[-1] if t1 is None else t1
         if not start < stop:
             raise projects.BadRequest("The window start t0 must be less than its end t1.")
-        name = run.csv_name(probe)  # raises RunNotFound before the response starts
+        name = run.csv_name(probe, kind)  # raises RunNotFound before the response starts
         return StreamingResponse(
-            run.csv_rows(probe, t0, t1),
+            run.csv_rows(probe, t0, t1, kind),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )

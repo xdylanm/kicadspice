@@ -92,6 +92,9 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .analysis .uic { flex: 0 0 auto; }
 .actions select { max-width: 100%; }
 h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.results tr.subhead th { text-align: left; padding-top: 6px; font-weight: 600; color: var(--muted); }
+.results tr.subhead th.num { text-align: right; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .chip { background: var(--chip); border-radius: 12px; padding: 1px 4px 1px 10px; display: inline-flex; gap: 4px; align-items: center; }
 .chip button { border: 0; background: transparent; padding: 0 5px; }

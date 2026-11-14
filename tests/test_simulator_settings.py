@@ -148,8 +148,8 @@ def test_option_takes_effect_in_harness_run(tmp_path):
     netlist = tmp_path / "p.cir"
     netlist.write_text(DIODE_NO_SUPPLY + "")
     sources = [{"name": "in", "type": "V", "nets": ["in", "0"], "DC": 5}]
-    cold = run_operating_point(netlist, ["d"], sources=sources)["d"]
-    hot = run_operating_point(netlist, ["d"], sources=sources, simulator={"options": {"temp": 100}})["d"]
+    cold = run_operating_point(netlist, ["d"], sources=sources)["voltage"]["d"]
+    hot = run_operating_point(netlist, ["d"], sources=sources, simulator={"options": {"temp": 100}})["voltage"]["d"]
     assert hot < cold - 0.05
 
 
@@ -157,8 +157,8 @@ def test_option_takes_effect_in_harness_run(tmp_path):
 def test_config_option_overrides_netlist_option(tmp_path):
     netlist = tmp_path / "p.cir"
     netlist.write_text(DIODE.replace(".end", ".options temp=27\n.end"))
-    reference = run_operating_point(netlist, ["d"])["d"]
-    hot = run_operating_point(netlist, ["d"], simulator={"options": {"temp": 100}})["d"]
+    reference = run_operating_point(netlist, ["d"])["voltage"]["d"]
+    hot = run_operating_point(netlist, ["d"], simulator={"options": {"temp": 100}})["voltage"]["d"]
     assert hot < reference - 0.05
 
 

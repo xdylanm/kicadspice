@@ -335,7 +335,8 @@ def test_op_study_rails_from_harness_sources(tmp_path, capsys, clk_project):
     config.write_text(json.dumps({"project": str(clk_project), "studies": [study]}))
     assert main(["run", "--output-dir", str(tmp_path / "out"), "--json", str(config)]) == 0
     probes = json.loads(capsys.readouterr().out)["studies"][0]["probes"]
-    assert probes == pytest.approx({"/VBUS_+12": 12.0, "/VBUS_-12": -12.0, "+5V": 5.0})
+    assert probes["current"] == {}
+    assert probes["voltage"] == pytest.approx({"/VBUS_+12": 12.0, "/VBUS_-12": -12.0, "+5V": 5.0})
 
 @needs_sim
 def test_clk_pulse_harness_source_drives_circuit(tmp_path, clk_project):
