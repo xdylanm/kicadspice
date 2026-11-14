@@ -87,3 +87,25 @@ def test_every_function_previews(tmp_path, name):
 def test_simulator_error_is_a_preview_error(tmp_path):
     with pytest.raises(PreviewError, match="ngspice"):
         preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "{nope}"}})
+
+
+@needs_sim
+def test_preview_ignores_home_init_file(tmp_path, monkeypatch):
+    import kicadspice.preview as preview_module
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".spiceinit").write_text("set ngbehavior=lt\n")
+    monkeypatch.setenv("HOME", str(home))
+    logs = []
+    real = preview_module.run_ngspice
+
+    def recording(netlist, description, timeout=300.0, init=""):
+        try:
+            return real(netlist, description, timeout=timeout, init=init)
+        finally:
+            logs.append(netlist.with_suffix(".log").read_text(errors="ignore"))
+
+    monkeypatch.setattr(preview_module, "run_ngspice", recording)
+    preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1}})
+    assert "No compatibility mode selected" in logs[0]

@@ -252,3 +252,69 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     copySources, startCopy, finishCopy,
   };
 }
+
+// Editing the config's project-wide `simulator` object (compatibility mode and solver options).
+// Empty parts are removed so an unset config saves without a `simulator` key; an untouched value
+// keeps its loaded JSON type, as for source DC. `choices` is GET /api/simulator's compatibility.
+export function useSimulatorEditor({ config, choices }) {
+  const simulator = () => (config.value && config.value.simulator) || {};
+  function tidy() {
+    const sim = config.value.simulator;
+    if (!sim) return;
+    if (sim.options && !Object.keys(sim.options).length) delete sim.options;
+    if (!Object.keys(sim).length) delete config.value.simulator;
+  }
+  function ensure() {
+    if (!config.value.simulator) config.value.simulator = {};
+    return config.value.simulator;
+  }
+  // The stored mode as picker state; a value outside the accepted list shows as "custom".
+  function compat() {
+    const mode = simulator().compatibility;
+    if (mode === undefined) return { dialect: "", whole: false };
+    const whole = choices.value.whole || "a";
+    const flags = (choices.value.dialects || []).map((d) => d.flag);
+    if (mode === whole) return { dialect: "", whole: true };
+    if (flags.includes(mode)) return { dialect: mode, whole: false };
+    if (typeof mode === "string" && mode.endsWith(whole) && flags.includes(mode.slice(0, -whole.length))) {
+      return { dialect: mode.slice(0, -whole.length), whole: true };
+    }
+    return { dialect: "custom", whole: false };
+  }
+  function setCompatibility(dialect, whole) {
+    if (dialect === "custom") return; // keep a hand-edited value until another choice is made
+    const mode = dialect + (whole ? choices.value.whole || "a" : "");
+    if (mode) ensure().compatibility = mode;
+    else if (config.value.simulator) { delete config.value.simulator.compatibility; tidy(); }
+  }
+  const options = () => simulator().options || {};
+  // true (an option without a value) shows as a blank field.
+  const optionText = (value) => (value === true ? "" : String(value));
+  function setOption(name, text) { ensure().options[name] = text === "" ? true : text; }
+  function addOption() {
+    const sim = ensure();
+    if (!sim.options) sim.options = {};
+    sim.options[""] = true;
+  }
+  function renameOption(from, to) {
+    to = to.trim();
+    const current = options();
+    if (to === from || to in current) return;
+    const rebuilt = {};
+    for (const [k, v] of Object.entries(current)) rebuilt[k === from ? to : k] = v;
+    ensure().options = rebuilt;
+  }
+  function removeOption(name) {
+    delete config.value.simulator.options[name];
+    tidy();
+  }
+  function simulatorSummary() {
+    const sim = simulator();
+    const count = Object.keys(sim.options || {}).filter((name) => name !== "").length; // not a row still being named
+    const parts = [];
+    if (sim.compatibility !== undefined) parts.push(String(sim.compatibility));
+    if (count) parts.push(`${count} option${count === 1 ? "" : "s"}`);
+    return parts.length ? parts.join(" · ") : "defaults";
+  }
+  return { compat, setCompatibility, options, optionText, setOption, addOption, renameOption, removeOption, simulatorSummary };
+}

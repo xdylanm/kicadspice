@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from kicadspice.harness import netlistmod_ready, stimulus_functions_json
 from kicadspice.preview import PreviewError, preview_stimulus
+from kicadspice.simulator import compatibility_json
 from kicadspice.web import projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -156,6 +157,10 @@ def create_app(root: Path) -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )
+
+    @app.get("/api/simulator")
+    def simulator_choices() -> dict[str, Any]:
+        return {"compatibility": compatibility_json()}
 
     @app.get("/api/stimulus/functions")
     def stimulus_functions() -> list[dict[str, Any]]:

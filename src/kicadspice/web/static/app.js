@@ -1,5 +1,5 @@
 import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
-import { Combo, useStudyEditors } from "./editors.js";
+import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles, renameStudyTiles } from "./workspace.js";
@@ -89,7 +89,11 @@ const App = {
         <button :disabled="running || !runnable.length" @click="runStudies(runnable)">Run all</button>
       </div>
       <ul class="studies">
-        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
+        <li class="study settings" :class="{ selected: settingsOpen }" @click="settingsOpen = true">
+          <span class="gear" aria-hidden="true">&#9881;</span>
+          <span class="label">Simulator settings<small>{{ simulatorSummary() }}</small></span>
+        </li>
+        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: !settingsOpen && s.id === selectedId }" @click="selectedId = s.id; settingsOpen = false">
           <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
           <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
@@ -109,7 +113,29 @@ const App = {
       <div class="panel-head">Config<span class="spacer"></span>
         <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config">&#171;</button></div>
       <div class="config-body">
-      <template v-if="study">
+      <template v-if="settingsOpen">
+        <h3 class="first">Simulator settings</h3>
+        <p class="muted note">These apply to every study in this config. Runs use only these settings: .spiceinit files on this machine are not read.</p>
+        <div class="field"><label for="f-compat">Compatibility</label>
+          <select id="f-compat" class="grow" :value="compat().dialect" @change="setCompatibility($event.target.value, compat().whole)">
+            <option value="">None</option>
+            <option v-for="d in simulatorChoices.dialects || []" :key="d.flag" :value="d.flag">{{ d.label }} ({{ d.flag }})</option>
+            <option v-if="compat().dialect === 'custom'" value="custom">custom: {{ config.simulator.compatibility }}</option>
+          </select></div>
+        <label class="check"><input type="checkbox" :checked="compat().whole" :disabled="compat().dialect === 'custom'"
+          @change="setCompatibility(compat().dialect, $event.target.checked)"> Whole netlist ({{ simulatorChoices.whole || 'a' }})</label>
+        <h3>Solver options</h3>
+        <p class="muted note">Added to the simulated netlist as one .options line, e.g. reltol = 1e-4. Leave the value blank for an option without one (klu).</p>
+        <!-- keyed by position: a rename keeps the row (and focus) instead of rebuilding it -->
+        <div class="row kv" v-for="(value, name, i) in options()" :key="i">
+          <input :value="name" @change="renameOption(name, $event.target.value)" placeholder="name" aria-label="option name">
+          <span>=</span>
+          <input :value="optionText(value)" @input="setOption(name, $event.target.value)" placeholder="no value" aria-label="option value">
+          <button @click="removeOption(name)" :aria-label="'Remove option ' + name" title="Remove option">&times;</button>
+        </div>
+        <button @click="addOption" :disabled="'' in options()">+ Add option</button>
+      </template>
+      <template v-else-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
         <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
         <template v-if="editable">
@@ -281,6 +307,8 @@ const App = {
     const layoutKey = ref("");
     const stimulusFunctions = ref([]);
     const expandedSource = ref(null);
+    const settingsOpen = ref(false);
+    const simulatorChoices = ref({});
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
@@ -306,6 +334,7 @@ const App = {
     const statusOf = (id) => statuses[id] || "idle";
 
     const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions: stimulusFunctions });
+    const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
     const clearRun = () => { checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
@@ -322,6 +351,7 @@ const App = {
       snapshot.value = JSON.stringify(loaded.config);
       conflict.value = false;
       selectedId.value = config.value.studies.length ? config.value.studies[0].id : null;
+      settingsOpen.value = false;
       clearRun();
       // The layout is saved on every change, so reloading the config restores the same tiles.
       layoutKey.value = workspaceKey(rootPath.value, selectedPath.value);
@@ -452,20 +482,21 @@ const App = {
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
-    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; });
+    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; settingsOpen.value = false; });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
       try { stimulusFunctions.value = await api("GET", "/api/stimulus/functions"); } catch (error) { fail(error); }
+      try { simulatorChoices.value = (await api("GET", "/api/simulator")).compatibility; } catch (error) { fail(error); }
     });
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource,
+      panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
-      ...editors,
+      ...editors, ...simulatorEditor,
     };
   },
 };

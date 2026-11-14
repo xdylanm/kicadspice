@@ -206,13 +206,15 @@ def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore |
     if study["type"] not in RUNNABLE_TYPES:
         raise BadRequest(f"Study {study_id!r} has type {study['type']!r}; only 'op' and 'tran' studies can run from the UI.")
     if study["type"] == "op":
-        return run_study(netlist_path, study, config_path.parent)
+        return run_study(netlist_path, study, config_path.parent, config.get("simulator"))
     if runs is None:
         raise BadRequest("Tran studies can only run through the server.")
-    return _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study)
+    return _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
 
 
-def _run_tran(runs: RunStore, project: str, netlist_path: Path, study: dict[str, Any]) -> dict[str, Any]:
+def _run_tran(
+    runs: RunStore, project: str, netlist_path: Path, study: dict[str, Any], simulator: dict[str, Any] | None = None
+) -> dict[str, Any]:
     key = (project, study["id"])
     runs.discard(key)  # a failed re-run leaves no stale result behind
     run_id = runs.new_run_id()
@@ -220,7 +222,8 @@ def _run_tran(runs: RunStore, project: str, netlist_path: Path, study: dict[str,
     head = {"id": study["id"], "name": study["name"]}
     try:
         times, voltages = simulate_transient(
-            netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir
+            netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir,
+            simulator,
         )
         run = runs.add(key, run_id, times, voltages)
     except STUDY_ERRORS as error:

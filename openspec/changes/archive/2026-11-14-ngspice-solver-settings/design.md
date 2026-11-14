@@ -83,3 +83,11 @@ A new `validate_simulator(data)` in `cli.py` (or a small `simulator.py`) is call
 ## Migration Plan
 
 There is no data migration, because configs without `simulator` stay valid. For a project with a `.spiceinit` such as `tmp/binaryclockdiv`, add `"simulator": {"compatibility": "psa"}`. The project's `.spiceinit` can then be deleted, or kept for KiCad's own simulator. To roll back, revert the change: configs with a `simulator` key would then fail validation under the old code, so the key would need removing too.
+
+## Implementation Notes
+
+- **Option precedence (task 2.2):** netlistmod's `directives.add` appends the config's `.options` line after any `.options` already in the KiCad netlist, and ngspice uses the last setting it reads, so the config wins. A netlist with `.options temp=27` and a config with `temp=100` runs at 100 °C (`test_config_option_overrides_netlist_option`).
+- **Option check:** each option is validated by parsing `.options name=value` with netlistmod and requiring exactly one `OptionItem` with that name. This replaces the planned `is_bare_value` check, which rejects identifiers such as `gear`.
+- Validation and rendering live in a new `simulator.py`. `SimulatorError` is re-raised as `ConfigError` in `validate_config`.
+- **Option rows keyed by position:** the settings editor keys its option rows by index, not by name. Keyed by name, renaming an option rebuilt the row, which dropped focus and lost the value typed after Tab.
+- **binaryclockdiv check (task 4.2):** run on a scratch copy, leaving `tmp/` unchanged. From the UI, a Run after a settings edit saved first, and ngspice reported `ps a`. The run then stopped on `Unknown model type adc_bridge`. This ngspice 47 install was built for prefix `/home/dmcguire/ngspice` and lives in `~/.local/opt/ngspice`, so it cannot find its `spinit` and loads no XSPICE code models. That is not a compatibility-mode problem: with a corrected `spinit` given through `SPICE_LIB_DIR`, the study runs with or without `psa`.

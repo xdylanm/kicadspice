@@ -32,12 +32,21 @@ def _failure(message: str, log_path: Path, fallback: str = "") -> RuntimeError:
     return RuntimeError(message)
 
 
-def run_ngspice(netlist: Path, description: str, timeout: float = 300.0) -> Path:
+INIT_HEADER = "* written by kicadspice: ngspice reads only this init file for the run\n"
+
+
+def run_ngspice(netlist: Path, description: str, timeout: float = 300.0, init: str = "") -> Path:
     """Run ngspice in batch mode on netlist and return the path of the ASCII raw file.
+
+    The netlist's directory is treated as private to this run: a ``.spiceinit`` holding ``init``
+    is written there first. ngspice searches the netlist's directory before SPICE_USERINIT_DIR,
+    the working directory and HOME, and reads only the first file it finds, so the run never
+    picks up a personal or project ``.spiceinit``.
 
     Raises RuntimeError (including the simulator's output where available) on failure.
     """
     executable = find_ngspice()
+    (netlist.parent / ".spiceinit").write_text(INIT_HEADER + init)
     raw_path = netlist.with_suffix(".raw")
     log_path = netlist.with_suffix(".log")
     env = {**os.environ, "SPICE_ASCIIRAWFILE": "1"}

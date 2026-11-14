@@ -247,7 +247,7 @@ def test_sources_route_through_harness_and_leave_netlist_unchanged(tmp_path, mon
     before = CLK_NETLIST.read_bytes()
     seen = {}
 
-    def fake_run(netlist, description, timeout=300.0):
+    def fake_run(netlist, description, timeout=300.0, init=""):
         seen["netlist"] = netlist
         seen["text"] = netlist.read_text()
         seen["dut"] = [p.name for p in netlist.parent.iterdir()]
@@ -265,7 +265,7 @@ def test_sources_route_through_harness_and_leave_netlist_unchanged(tmp_path, mon
 def test_op_study_sources_route_through_harness(tmp_path, monkeypatch):
     seen = {}
 
-    def fake_run(netlist, description, timeout=300.0):
+    def fake_run(netlist, description, timeout=300.0, init=""):
         seen["name"] = netlist.name
         seen["text"] = netlist.read_text()
         raise RuntimeError("stop")
@@ -292,7 +292,7 @@ def test_op_study_sources_route_through_harness(tmp_path, monkeypatch):
 def test_no_sources_runs_directly_on_edited_dut(tmp_path, monkeypatch):
     seen = {}
 
-    def fake_run(netlist, description, timeout=300.0):
+    def fake_run(netlist, description, timeout=300.0, init=""):
         seen["name"] = netlist.name
         raise RuntimeError("stop")
 
