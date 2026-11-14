@@ -12,6 +12,7 @@ from typing import Any
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
 from kicadspice import __version__
+from kicadspice import currents as current_probes
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
 from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist
 from kicadspice.ngspice import run_ngspice
@@ -72,6 +73,44 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
     return netlist
 
 
+PROBE_KINDS = ("voltage", "current")
+
+
+def probe_lists(study: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """A validated study's (voltage, current) probes; the older list form is all voltages."""
+    probes = study.get("probes") or {}
+    if isinstance(probes, list):
+        return list(probes), []
+    return list(probes.get("voltage", [])), list(probes.get("current", []))
+
+
+def normalized_probes(probes: Any) -> dict[str, list[str]]:
+    """``probes`` in the object form with both kinds present."""
+    voltages, currents = probe_lists({"probes": probes})
+    return {"voltage": voltages, "current": currents}
+
+
+def _validate_probes(study_id: str, probes: Any) -> None:
+    def is_names(value: Any) -> bool:
+        return isinstance(value, list) and all(_is_text(item) for item in value)
+
+    if isinstance(probes, list):
+        if not is_names(probes):
+            raise ConfigError(f"Study {study_id!r} has a 'probes' list that must contain only non-empty strings.")
+        return
+    if not isinstance(probes, dict):
+        raise ConfigError(
+            f"Study {study_id!r} has a 'probes' field that must be an object with 'voltage' and 'current' lists."
+        )
+    for key, value in probes.items():
+        if key not in PROBE_KINDS:
+            raise ConfigError(
+                f"Study {study_id!r} has an unknown probe kind {key!r} in 'probes'; the accepted kinds are 'voltage' and 'current'."
+            )
+        if not is_names(value):
+            raise ConfigError(f"Study {study_id!r} has a 'probes.{key}' that must be a list of non-empty strings.")
+
+
 def _prepare_netlist(
     netlist_path: Path,
     directive: str,
@@ -80,23 +119,41 @@ def _prepare_netlist(
     sources: list[dict[str, Any]] | None = None,
     simulator: dict[str, Any] | None = None,
 ) -> Path:
-    """Write a private edited copy of the netlist and return the netlist to simulate.
+    """Write a private edited copy of the netlist and return the netlist to simulate (see _prepare)."""
+    return _prepare(netlist_path, directive, parameters, output_directory, sources, simulator)[0]
+
+
+def _prepare(
+    netlist_path: Path,
+    directive: str,
+    parameters: list[dict[str, Any]] | None,
+    output_directory: str,
+    sources: list[dict[str, Any]] | None = None,
+    simulator: dict[str, Any] | None = None,
+    currents: list[str] | None = None,
+) -> tuple[Path, list[current_probes.CurrentVector]]:
+    """Write a private edited copy of the netlist; return the netlist to simulate and the current vectors.
 
     Without sources the analysis directive is added to the copy and the copy is returned.
     With sources the copy is left as the bare circuit, and a generated harness netlist
     (including the copy, declaring the sources, running the analysis) is returned instead.
-    The settings' ``.options`` line, if any, goes into the copy either way.
+    The settings' ``.options`` line and, for device currents, a ``.save`` line go into the copy
+    either way; neither changes the circuit's topology.
     """
     netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
     for parameter in parameters or []:
         netlist = _apply_parameter(netlist, parameter)
+    vectors = current_probes.resolve(netlist, currents or [], [s["name"] for s in sources or []])
     options = options_line(simulator)
     if options:
         netlist = netlist.directives.add(options)
+    save = current_probes.save_line(vectors)
+    if save:
+        netlist = netlist.directives.add(save)
     temporary_netlist = Path(output_directory) / netlist_path.name
     if not sources:
         netlist.directives.add(directive).save(temporary_netlist)
-        return temporary_netlist
+        return temporary_netlist, vectors
     known: set[str] = set()
     for net in netlist.nets():
         known.add(net.name)
@@ -107,27 +164,48 @@ def _prepare_netlist(
     netlist.save(temporary_netlist)
     harness_path = Path(output_directory) / f"{netlist_path.stem}.harness.cir"
     harness_path.write_text(render_harness(temporary_netlist, sources, directive))
-    return harness_path
+    return harness_path, vectors
+
+
+def _read_probes(
+    raw: Any, voltages: list[str], vectors: list[current_probes.CurrentVector], results: str, read: Any
+) -> dict[str, dict[str, Any]]:
+    """Each probe's data from the raw file as ``{"voltage": {net: …}, "current": {entry: …}}``."""
+    found: dict[str, dict[str, Any]] = {"voltage": {}, "current": {}}
+    for node_name in voltages:
+        try:
+            found["voltage"][node_name] = read(raw.get_wave(f"V({node_name})"))
+        except (IndexError, KeyError):
+            raise LookupError(f"Node {node_name!r} is not present in the {results} results.") from None
+    for vector in vectors:
+        try:
+            found["current"][vector.entry] = read(raw.get_wave(vector.raw_name))
+        except (IndexError, KeyError):
+            raise LookupError(
+                f"Current {current_probes.label(vector.entry)} is not present in the {results} results; "
+                "the simulator did not produce it (the device's model may not provide that current)."
+            ) from None
+    return found
 
 
 def run_operating_point(
     netlist_path: Path,
-    node_names: list[str],
+    probes: list[str] | dict[str, list[str]],
     parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
     simulator: dict[str, Any] | None = None,
-) -> dict[str, float]:
-    """Run an operating-point analysis and return the voltage at each of node_names."""
+) -> dict[str, dict[str, float]]:
+    """Run an operating-point analysis: ``{"voltage": {net: V}, "current": {entry: A}}``.
+
+    ``probes`` is a study's ``probes`` value, either form.
+    """
+    voltages, currents = probe_lists({"probes": probes})
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory, sources, simulator)
+        temporary_netlist, vectors = _prepare(
+            netlist_path, ".op", parameters, output_directory, sources, simulator, currents
+        )
         raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis", init=simulator_init(simulator)))
-        voltages: dict[str, float] = {}
-        for node_name in node_names:
-            try:
-                voltages[node_name] = float(raw.get_wave(f"V({node_name})")[0])
-            except (IndexError, KeyError):
-                raise LookupError(f"Node {node_name!r} is not present in the operating-point results.") from None
-        return voltages
+        return _read_probes(raw, voltages, vectors, "operating-point", lambda wave: float(wave[0]))
 
 
 def tran_directive(analysis: dict[str, Any]) -> str:
@@ -142,46 +220,44 @@ def tran_directive(analysis: dict[str, Any]) -> str:
 
 def simulate_transient(
     netlist_path: Path,
-    node_names: list[str],
+    probes: list[str] | dict[str, list[str]],
     analysis: dict[str, Any],
     parameters: list[dict[str, Any]] | None,
     sources: list[dict[str, Any]] | None,
     work_dir: Path,
     simulator: dict[str, Any] | None = None,
-) -> tuple[list[float], dict[str, list[float]]]:
+) -> tuple[list[float], dict[str, dict[str, list[float]]]]:
     """Run a transient analysis with its working files in ``work_dir``.
 
-    Returns the time axis and each node's voltages, read once from the raw file.
+    Returns the time axis and ``{"voltage": {net: values}, "current": {entry: values}}``, read
+    once from the raw file.
     """
-    temporary_netlist = _prepare_netlist(netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator)
+    voltages, currents = probe_lists({"probes": probes})
+    temporary_netlist, vectors = _prepare(
+        netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator, currents
+    )
     raw = read_raw(run_ngspice(temporary_netlist, "transient analysis", init=simulator_init(simulator)))
     try:
         times = [float(t) for t in raw.get_wave("time")]
     except KeyError:
         raise LookupError("The transient results contain no time axis.") from None
-    voltages: dict[str, list[float]] = {}
-    for node_name in node_names:
-        try:
-            voltages[node_name] = [float(v) for v in raw.get_wave(f"V({node_name})")]
-        except KeyError:
-            raise LookupError(f"Node {node_name!r} is not present in the transient results.") from None
-    return times, voltages
+    return times, _read_probes(raw, voltages, vectors, "transient", lambda wave: [float(v) for v in wave])
 
 
 def run_transient(
     netlist_path: Path,
-    node_names: list[str],
+    probes: list[str] | dict[str, list[str]],
     analysis: dict[str, Any],
     parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
     simulator: dict[str, Any] | None = None,
-) -> dict[str, list[tuple[float, float]]]:
-    """Run a transient analysis and return each node's full time/voltage waveform."""
+) -> dict[str, dict[str, list[tuple[float, float]]]]:
+    """Run a transient analysis: each probe's full (time, value) waveform, nested by kind."""
     with TemporaryDirectory() as output_directory:
-        times, voltages = simulate_transient(
-            netlist_path, node_names, analysis, parameters, sources, Path(output_directory), simulator
+        times, found = simulate_transient(
+            netlist_path, probes, analysis, parameters, sources, Path(output_directory), simulator
         )
-    return {node: list(zip(times, values)) for node, values in voltages.items()}
+    return {kind: {name: list(zip(times, values)) for name, values in by_name.items()} for kind, by_name in found.items()}
 
 
 _UNSAFE_PROBE_CHARS = re.compile(r"[^A-Za-z0-9._-]")
@@ -258,6 +334,7 @@ def validate_config(data: dict[str, Any]) -> None:
         if study_id in seen_ids:
             raise ConfigError(f"Duplicate study id {study_id!r}.")
         seen_ids.add(study_id)
+        _validate_probes(study_id, study["probes"])
         if study["type"] not in SUPPORTED_STUDY_TYPES:
             raise ConfigError(
                 f"Study {study_id!r} has unsupported type {study['type']!r}; only 'op' and 'tran' are supported."
@@ -367,8 +444,14 @@ def run_study(
         if study["type"] == "tran":
             waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources, simulator)
             probes: dict[str, Any] = {
-                probe: _write_tran_csv(output_dir, study["id"], probe, points)
-                for probe, points in waveforms.items()
+                "voltage": {
+                    net: _write_tran_csv(output_dir, study["id"], net, points)
+                    for net, points in waveforms["voltage"].items()
+                },
+                "current": {
+                    entry: _write_tran_csv(output_dir, study["id"], current_probes.label(entry), points)
+                    for entry, points in waveforms["current"].items()
+                },
             }
         else:
             probes = run_operating_point(netlist_path, study["probes"], parameters, sources, simulator)
@@ -382,8 +465,10 @@ def render_text(results: list[dict[str, Any]]) -> str:
     for result in results:
         lines.append(f"== {result['name']} ({result['id']}) ==")
         if result["status"] == "ok":
-            for node, value in result["probes"].items():
-                lines.append(f"{node}: {value:g} V" if isinstance(value, float) else f"{node}: {value}")
+            for kind, unit in (("voltage", "V"), ("current", "A")):
+                for name, value in result["probes"][kind].items():
+                    shown = current_probes.label(name) if kind == "current" else name
+                    lines.append(f"{shown}: {value:g} {unit}" if isinstance(value, float) else f"{shown}: {value}")
         else:
             lines.append(f"ERROR: {result['error']}")
     return "\n".join(lines)

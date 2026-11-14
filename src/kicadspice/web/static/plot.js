@@ -132,7 +132,7 @@ function drawOverlay(u, overlay, theme) {
   ctx.restore();
 }
 
-function plotOptions(theme, size, ranges, overlayOf) {
+function plotOptions(theme, size, ranges, overlayOf, unit = "V") {
   const axis = (unit, extra) => ({
     stroke: theme.text, font: "11px system-ui, sans-serif",
     grid: { ...GRID, stroke: theme.grid }, ticks: { ...TICKS, stroke: theme.axis }, border: { show: true, stroke: theme.axis, width: 1 },
@@ -145,14 +145,15 @@ function plotOptions(theme, size, ranges, overlayOf) {
     select: { show: false },
     scales: { x: { time: false, auto: false, range: () => ranges.x }, y: { auto: false, range: () => ranges.y } },
     series: [{}, { stroke: theme.trace, width: 1.25, points: { show: false } }],
-    axes: [axis("s", { size: 36 }), axis("V", { size: 64 })],
+    axes: [axis("s", { size: 36 }), axis(unit, { size: 64 })],
     hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme)] },
   };
 }
 
 // el: the container to fill. handlers: { onXRange(min, max), onYRange(min, max), onFit(), yPannable(),
 // onHover(t | null), onCursorDrag(name, value), onCursorRelease(name) }; name is x1, x2, y1 or y2.
-export function createWaveformPlot(el, handlers) {
+// unit: the value axis unit, "V" or "A".
+export function createWaveformPlot(el, handlers, unit = "V") {
   let data = [[], []];
   const ranges = { x: [0, 1], y: [0, 1] };
   let overlay = NO_OVERLAY;
@@ -164,7 +165,7 @@ export function createWaveformPlot(el, handlers) {
     const theme = themeTokens();
     el.style.background = theme.bg;
     const size = { width: Math.max(el.clientWidth, 50), height: Math.max(el.clientHeight, 50) };
-    u = new uPlot(plotOptions(theme, size, ranges, () => overlay), data, el);
+    u = new uPlot(plotOptions(theme, size, ranges, () => overlay, unit), data, el);
     bind(u.over);
   }
 
@@ -319,7 +320,7 @@ async function renderPng(size, data, ranges, overlay, title) {
   try {
     let drawn;
     const ready = new Promise((resolve) => { drawn = resolve; });
-    const opts = plotOptions(LIGHT_TOKENS, size, { x: [...ranges.x], y: [...ranges.y] }, () => overlay);
+    const opts = plotOptions(LIGHT_TOKENS, size, { x: [...ranges.x], y: [...ranges.y] }, () => overlay, unit);
     opts.hooks.draw.push(() => drawn());
     const u = new uPlot(opts, data, holder);
     await ready;

@@ -31,11 +31,16 @@ A configuration declares a `project` (a `.kicad_sch` path) and one or more
             "id": "dc",
             "name": "DC analysis",
             "type": "op",
-            "probes": ["/Vout"]
+            "probes": {"voltage": ["/Vout"], "current": ["R1", "V1"]}
         }
     ]
 }
 ```
+
+`probes` has two optional lists: `voltage` (net names) and `current` (see
+[Current Probes](#current-probes)). The older form, a plain list of nets such as
+`"probes": ["/Vout"]`, still works and means voltage probes only; the web UI
+rewrites it in the object form the next time it saves the config.
 
 `project` is resolved to its netlist by convention: the same directory, with
 the schematic's extension swapped for `.cir` (e.g. `basic_R_divider.kicad_sch`
@@ -45,6 +50,51 @@ isolated temporary copy of that netlist, leaving the supplied file unchanged.
 Every requested study runs and reports independently: a failure in one study
 does not prevent others from running. The command exits with a nonzero status
 if any requested study failed.
+
+```text
+$ kicadspice run study.json
+== DC analysis (dc) ==
+/Vout: 2.5 V
+I(R1): 0.00025 A
+I(V1): -0.00025 A
+```
+
+With `--json`, a study's `probes` nest by kind, like the config:
+`"probes": {"voltage": {"/Vout": 2.5}, "current": {"R1": 0.00025, "V1": -0.00025}}`.
+(Before current probes, `probes` mapped nets directly; scripts reading
+`probes["/Vout"]` now read `probes["voltage"]["/Vout"]`.)
+
+## Current Probes
+
+A `current` entry names an element of the circuit by its designator. A
+transistor needs a terminal after a colon. Each current is shown and named
+`I(<entry>)`, in amperes.
+
+| Element | Entry | ngspice vector |
+|---|---|---|
+| voltage source, inductor, E and H sources | `V1`, `L1`, `E1`, `H1` | `i(v1)` (saved by default) |
+| resistor, capacitor, B, F and G sources | `R1`, `C1`, `B1`, `F1`, `G1` | `@r1[i]` |
+| current source | `I1` | `@i1[current]` |
+| diode | `D1` | `@d1[id]` |
+| bipolar transistor | `Q1:c`, `Q1:b`, `Q1:e` | `@q1[ic]`, … |
+| MOSFET | `M1:d`, `M1:g`, `M1:s`, `M1:b` | `@m1[id]`, … |
+| JFET | `J1:d`, `J1:g`, `J1:s` | `@j1[id]`, … |
+
+A study's harness source `p12` is probed as `Vp12`. Subcircuit instances
+(`X…`) and elements inside a subcircuit cannot be probed.
+
+Nothing is inserted into the circuit. Currents are ngspice's own vectors: when
+a probe needs one that is not saved by default, the simulated copy gets one
+`.save all <vectors>` line (which keeps every default vector). A netlist that
+has its own `.save` line therefore saves everything while current probes are
+in use. If a device's model does not provide a terminal current (some MOSFET
+models lack `ig` or `ib`), the study fails naming the probe.
+
+Signs are ngspice's: a current is positive flowing into an element's first node
+and out of its second, as written on its netlist line, and into a transistor at
+the named terminal. A source that powers the circuit therefore reads negative:
+in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10 kΩ resistors), `I(R1)` is
+250 µA and `I(V1)` is −250 µA.
 
 ## Exporting the Netlist
 
@@ -171,8 +221,10 @@ kicadspice run --output-dir ./results study.json
 ```
 
 In text output, a successful `"tran"` study lists the CSV file path written
-for each probe; with `--json`, its `probes` object maps each probe name to
-the written file path (instead of a voltage, as for `"op"` studies).
+for each probe; with `--json`, its `probes` object maps each probe to the
+written file path, nested by kind as for `"op"` studies. A current probe's file
+is named after its label: current `Q1:c` of study `tran` is written to
+`tran.I_Q1_c_.csv` with the header `time,I(Q1:c)`.
 
 ## Parameter Overrides
 
@@ -350,8 +402,10 @@ In the UI:
    Drag a panel's right edge to resize it, or use &#171; to collapse it to a
    rail (click the rail to expand it). Widths and collapsed states are
    remembered by the browser.
-3. Probes are chosen from the netlist's nets (type to autocomplete, or enter
-   any text). Parameter rows take a `ref` (autocompleted from the netlist's
+3. Probes are listed under **Voltage** and **Current**. Voltage probes are
+   chosen from the netlist's nets, current probes from its current probe
+   entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`); type to
+   autocomplete, or enter any text. Parameter rows take a `ref` (autocompleted from the netlist's
    components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC and
    AC fields; if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. If the
@@ -403,9 +457,10 @@ In the UI:
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
 8. Results appear in the **workspace** as tiles. Running an `op` study that
-   has no tile adds a values tile at the bottom: a table of each probed net and
-   its voltage. Running a `tran` study that has no tiles adds one **waveform
-   tile** per probe, stacked. A failed study shows its error instead.
+   has no tile adds a values tile at the bottom: a table of each probed net's
+   voltage and each probed current, under Voltage and Current headings. Running
+   a `tran` study that has no tiles adds one **waveform tile** per probe,
+   voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
    Re-running updates the tiles in place. Tiles stay put while you select other studies, so results from
    several studies can be compared. Use &#9650;/&#9660; to reorder, &times; to
    close, drag the gap between tiles to resize, and **+ Add tile…** to bring a

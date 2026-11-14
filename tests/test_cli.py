@@ -504,7 +504,7 @@ def test_run_json_output_single_success(tmp_path, capsys):
     payload = json.loads(captured.out)
     assert payload == {
         "studies": [
-            {"id": "dc", "name": "DC analysis", "status": "ok", "probes": {"/Vout": 2.5}}
+            {"id": "dc", "name": "DC analysis", "status": "ok", "probes": {"voltage": {"/Vout": 2.5}, "current": {}}}
         ]
     }
 
@@ -525,7 +525,7 @@ def test_run_json_output_mixed_success_and_failure(tmp_path, capsys):
         "id": "dc",
         "name": "DC analysis",
         "status": "ok",
-        "probes": {"/Vout": 2.5},
+        "probes": {"voltage": {"/Vout": 2.5}, "current": {}},
     }
     assert payload["studies"][1]["id"] == "bad"
     assert payload["studies"][1]["status"] == "error"
@@ -536,7 +536,7 @@ def test_run_json_output_mixed_success_and_failure(tmp_path, capsys):
 
 
 def test_run_operating_point_returns_multiple_voltages():
-    voltages = cli.run_operating_point(BJT_NETLIST, ["/Vb", "/Vout"])
+    voltages = cli.run_operating_point(BJT_NETLIST, ["/Vb", "/Vout"])["voltage"]
 
     assert voltages["/Vb"] == pytest.approx(0, abs=1e-6)
     assert voltages["/Vout"] == pytest.approx(5, rel=0.01)
@@ -550,7 +550,7 @@ def test_run_operating_point_applies_parameter_override():
 
     voltages = cli.run_operating_point(
         DIVIDER_NETLIST, ["/Vout"], parameters=[{"ref": "R1", "value": "40k"}]
-    )
+    )["voltage"]
 
     assert voltages["/Vout"] == pytest.approx(1.0, rel=0.01)
     assert DIVIDER_NETLIST.read_bytes() == original_contents
@@ -586,7 +586,7 @@ def test_run_parameters_are_isolated_per_study(tmp_path, capsys):
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    results = {study["id"]: study["probes"]["/Vout"] for study in payload["studies"]}
+    results = {study["id"]: study["probes"]["voltage"]["/Vout"] for study in payload["studies"]}
     assert results["low"] == pytest.approx(1.0, rel=0.01)
     assert results["high"] == pytest.approx(0.5, rel=0.01)
 
@@ -619,7 +619,7 @@ def test_run_json_output_for_successful_tran_study(tmp_path, capsys):
                 "id": "tran",
                 "name": "Transient analysis",
                 "status": "ok",
-                "probes": {"/Vout": expected_csv},
+                "probes": {"voltage": {"/Vout": expected_csv}, "current": {}},
             }
         ]
     }
@@ -700,7 +700,7 @@ def test_run_help_shows_output_dir_flag(capsys):
 def test_run_transient_returns_waveform_with_multiple_points():
     waveforms = cli.run_transient(
         BJT_NETLIST, ["/Vout"], {"tstep": 1e-8, "tstop": 5e-7}
-    )
+    )["voltage"]
 
     assert len(waveforms["/Vout"]) > 1
     for time, _value in waveforms["/Vout"]:
@@ -853,7 +853,7 @@ def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys, clk_
 
     assert main(["run", "--json", str(config_path)]) == 0
 
-    results = {s["id"]: s["probes"]["/SHIFTED"] for s in json.loads(capsys.readouterr().out)["studies"]}
+    results = {s["id"]: s["probes"]["voltage"]["/SHIFTED"] for s in json.loads(capsys.readouterr().out)["studies"]}
     assert results["low"] != pytest.approx(results["high"])
 
 
@@ -937,7 +937,7 @@ def test_dc_only_entry_is_accepted_and_changes_result(tmp_path, capsys):
 
     assert main(["run", "--json", str(config_path)]) == 0
 
-    assert json.loads(capsys.readouterr().out)["studies"][0]["probes"]["/Vout"] == pytest.approx(5.0)
+    assert json.loads(capsys.readouterr().out)["studies"][0]["probes"]["voltage"]["/Vout"] == pytest.approx(5.0)
 
 
 @pytest.mark.parametrize("entry", [{"ref": "V1", "dc": ""}, {"ref": "V1", "AC": 1}, {"ref": "V1", "ac": None}])
