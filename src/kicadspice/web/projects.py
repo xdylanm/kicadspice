@@ -13,7 +13,17 @@ from typing import Any
 
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
-from kicadspice.cli import STUDY_ERRORS, ConfigError, load_config, resolve_netlist, run_study, simulate_transient, validate_config
+from kicadspice.cli import (
+    STUDY_ERRORS,
+    ConfigError,
+    load_config,
+    resolve_netlist,
+    resolve_schematic,
+    run_study,
+    simulate_transient,
+    validate_config,
+)
+from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist, netlist_status
 from kicadspice.web.runs import RunStore
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
@@ -44,6 +54,10 @@ class InvalidConfig(ProjectError):
 
 class BadRequest(ProjectError):
     status = 400
+
+
+class Unavailable(ProjectError):
+    status = 503
 
 
 def resolve_inside(root: Path, relative: str) -> Path:
@@ -179,6 +193,54 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
     return {"available": True, "nets": nets, "components": components}
+
+
+def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:
+    """The schematic a project's netlist comes from and the netlist, both confined to the root.
+
+    That is the config's ``project`` when a readable config names one (as ``kicadspice run``
+    resolves it), else the selected schematic.
+    """
+    schematic = _schematic(root, relative)
+    source = schematic
+    config_path = _config_path(schematic)
+    if config_path.is_file():
+        try:
+            project = load_config(config_path).get("project")
+        except ConfigError:
+            project = None
+        if isinstance(project, str) and project:
+            source = resolve_schematic(config_path, project)
+    resolved_root = root.resolve()
+    source = source.resolve()
+    netlist = source.with_suffix(".cir")
+    if not source.is_relative_to(resolved_root):
+        raise BadRequest(f"The project's schematic {source.name} is outside the project root.")
+    return source, netlist
+
+
+def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any]) -> dict[str, Any]:
+    """``{"status", "netlist", "kicad_cli"}``: missing, stale or current, and the exporter's availability."""
+    source, netlist = _export_paths(root, relative)
+    return {
+        "status": netlist_status(source, netlist),
+        "netlist": netlist.relative_to(root.resolve()).as_posix(),
+        "kicad_cli": kicad_cli,
+    }
+
+
+def export_project_netlist(root: Path, relative: str, kicad_cli: dict[str, Any]) -> dict[str, Any]:
+    """Export the project's netlist with kicad-cli; a failure leaves the previous netlist in place."""
+    source, netlist = _export_paths(root, relative)
+    if not source.is_file():
+        raise NotFound(f"Schematic {source.name} does not exist.")
+    try:
+        export_netlist(source, netlist)
+    except KicadCliError as error:
+        raise Unavailable(str(error)) from error
+    except (NetlistExportError, OSError) as error:
+        raise InvalidConfig(str(error)) from error
+    return netlist_status_info(root, relative, kicad_cli)
 
 
 RUNNABLE_TYPES = ("op", "tran")

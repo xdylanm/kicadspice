@@ -13,6 +13,7 @@ from netlistmod import Dialect, Netlist, SpiceNetlistError
 
 from kicadspice import __version__
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
+from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
@@ -318,13 +319,16 @@ def validate_config(data: dict[str, Any]) -> None:
                         )
 
 
-def resolve_netlist(config_path: Path, project: str) -> Path:
-    """Resolve a config's 'project' schematic path to its sibling .cir netlist."""
+def resolve_schematic(config_path: Path, project: str) -> Path:
+    """A config's 'project' schematic path, relative to the config's directory unless absolute."""
     project_path = Path(project)
-    if not project_path.is_absolute():
-        project_path = config_path.parent / project_path
-    netlist_path = project_path.with_suffix(".cir")
-    if not netlist_path.is_file():
+    return project_path if project_path.is_absolute() else config_path.parent / project_path
+
+
+def resolve_netlist(config_path: Path, project: str, must_exist: bool = True) -> Path:
+    """Resolve a config's 'project' schematic path to its sibling .cir netlist."""
+    netlist_path = resolve_schematic(config_path, project).with_suffix(".cir")
+    if must_exist and not netlist_path.is_file():
         raise ConfigError(f"Cannot resolve netlist for project {project!r}: {netlist_path} does not exist.")
     return netlist_path
 
@@ -389,14 +393,38 @@ def render_json(results: list[dict[str, Any]]) -> str:
     return json.dumps({"studies": results}, indent=2)
 
 
-def report_run(config: str, study_id: str | None, as_json: bool, output_dir: str | None = None) -> int:
+EXPORT_ERRORS = (KicadCliError, NetlistExportError, OSError)
+
+
+def report_export(schematic: str) -> int:
+    """`kicadspice export-netlist`: export the schematic's SPICE netlist beside it."""
+    try:
+        written = export_netlist(Path(schematic))
+    except EXPORT_ERRORS as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(f"Exported {written}")
+    return 0
+
+
+def report_run(
+    config: str, study_id: str | None, as_json: bool, output_dir: str | None = None, export: bool = False
+) -> int:
     config_path = Path(config)
 
     try:
         data = load_config(config_path)
         validate_config(data)
-        netlist_path = resolve_netlist(config_path, data["project"])
         studies = select_studies(data["studies"], study_id)
+        if export:
+            schematic = resolve_schematic(config_path, data["project"])
+            target = resolve_netlist(config_path, data["project"], must_exist=False)
+            try:
+                export_netlist(schematic, target)
+            except EXPORT_ERRORS as error:
+                raise ConfigError(f"Netlist export failed, so no study was run: {error}") from error
+            print(f"Exported {target}", file=sys.stderr)
+        netlist_path = resolve_netlist(config_path, data["project"])
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
@@ -466,6 +494,17 @@ def main(argv: list[str] | None = None) -> int:
         dest="output_dir",
         help="directory to write study output artifacts to; defaults to the config file's directory",
     )
+    run_parser.add_argument(
+        "--export-netlist",
+        dest="export_netlist",
+        action="store_true",
+        help="export the project's SPICE netlist with kicad-cli before running",
+    )
+    export_parser = subparsers.add_parser(
+        "export-netlist",
+        help="export a schematic's SPICE netlist (<name>.cir beside it) with kicad-cli",
+    )
+    export_parser.add_argument("schematic", help="path to a .kicad_sch file")
     serve_parser = subparsers.add_parser(
         "serve",
         help="serve the browser UI for creating, editing and running studies (127.0.0.1 only)",
@@ -474,7 +513,9 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
     args = parser.parse_args(argv)
     if args.command == "run":
-        return report_run(args.config, args.study, args.as_json, args.output_dir)
+        return report_run(args.config, args.study, args.as_json, args.output_dir, args.export_netlist)
+    if args.command == "export-netlist":
+        return report_export(args.schematic)
     if args.command == "serve":
         return serve(args.root, args.port)
     parser.print_help()

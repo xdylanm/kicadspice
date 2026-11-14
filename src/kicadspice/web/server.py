@@ -2,6 +2,7 @@
 
 import atexit
 import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,11 +14,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from kicadspice.harness import netlistmod_ready, stimulus_functions_json
+from kicadspice.kicad import kicad_cli_info
 from kicadspice.preview import PreviewError, preview_stimulus
 from kicadspice.simulator import compatibility_json
 from kicadspice.web import projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
+KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
 
 
 class CreateBody(BaseModel):
@@ -109,6 +112,27 @@ def create_app(root: Path) -> FastAPI:
     @app.get("/api/projects/netlist", dependencies=[Depends(netlistmod_ready)])
     def get_netlist(path: str) -> dict[str, Any]:
         return projects.netlist_info(root, path)
+
+    # kicad-cli availability, re-checked at most once a minute so status polling stays cheap.
+    cli_cache: dict[str, Any] = {"at": -1e9, "info": None}
+
+    def kicad_cli(fresh: bool = False) -> dict[str, Any]:
+        now = time.monotonic()
+        if fresh or cli_cache["info"] is None or now - cli_cache["at"] > KICAD_CLI_TTL:
+            cli_cache.update(at=now, info=kicad_cli_info())
+        return cli_cache["info"]
+
+    @app.get("/api/projects/netlist/status")
+    def get_netlist_status(path: str) -> dict[str, Any]:
+        return projects.netlist_status_info(root, path, kicad_cli())
+
+    @app.post("/api/projects/netlist/export")
+    def post_netlist_export(body: CreateBody) -> dict[str, Any]:
+        try:
+            return projects.export_project_netlist(root, body.path, kicad_cli())
+        except projects.Unavailable:
+            kicad_cli(fresh=True)
+            raise
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
     def run(body: RunBody) -> dict[str, Any]:

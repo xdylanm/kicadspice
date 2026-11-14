@@ -88,3 +88,12 @@ The export depends on `netlistmod_ready` only through the follow-up `GET /api/pr
 ## Migration Plan
 
 Nothing to migrate. kicad-cli is optional: without it, everything except the export works as before.
+
+## Implementation Notes
+
+- **The UI's schematic choice:** the server's `_export_paths` resolves the config's `project` the way `kicadspice run` does, through a new `cli.resolve_schematic`. `resolve_netlist` gained `must_exist=False` so `run --export-netlist` can do a first export.
+- **`KICAD_CLI` pointing at a missing file** is reported as unavailable ("KICAD_CLI is set to …, which is not an executable file") instead of falling back to `PATH`, so a typo isn't silently ignored.
+- **The server re-checks kicad-cli at once** after an export fails with kicad-cli not found (503), so installing KiCad doesn't wait for the 60 s cache.
+- **Hidden-page polling** was checked by overriding `document.visibilityState`, because the browser pane keeps background tabs visible: no status requests went out in 11 s while hidden, and one went out immediately on becoming visible.
+- **Timeout test:** the fake kicad-cli uses `exec sleep` so the timeout kill reaches the process holding the output pipe. A child `sleep` kept the pipe open, and `subprocess.run` waited for it.
+- **A failed status check is shown in the button's tooltip** when no status has loaded yet, since the button stays disabled until one arrives. A 404 points at restarting `kicadspice serve`, the usual cause being a server started before these routes existed.
