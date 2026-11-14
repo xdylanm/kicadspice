@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from kicadspice.ngspice import find_ngspice, run_ngspice
+from tests.support import needs_sim
 
 
 def fake_exe(tmp_path: Path, body: str) -> Path:
@@ -66,3 +67,26 @@ def test_unstartable_executable(monkeypatch, tmp_path, netlist):
     monkeypatch.setenv("NGSPICE_EXE", str(tmp_path / "does-not-exist"))
     with pytest.raises(RuntimeError, match="could not be started"):
         run_ngspice(netlist, "op")
+
+
+def test_run_writes_private_init_file(monkeypatch, tmp_path, netlist):
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, 'cp .spiceinit "$RAW"\n')))
+    assert run_ngspice(netlist, "op").read_text().startswith("* written by kicadspice")
+    assert run_ngspice(netlist, "op", init="set ngbehavior=hs\n").read_text().endswith("set ngbehavior=hs\n")
+
+
+@needs_sim
+def test_home_init_file_is_ignored(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".spiceinit").write_text("set ngbehavior=lt\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SPICE_USERINIT_DIR", str(home))
+    work = tmp_path / "w"
+    work.mkdir()
+    netlist = work / "n.cir"
+    netlist.write_text(".title n\nV1 a 0 DC 1\nR1 a 0 1\n.op\n.end\n")
+    run_ngspice(netlist, "op")
+    assert "No compatibility mode selected" in netlist.with_suffix(".log").read_text()
+    run_ngspice(netlist, "op", init="set ngbehavior=hs\n")
+    assert "Compatibility modes selected: hs" in netlist.with_suffix(".log").read_text()

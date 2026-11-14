@@ -21,6 +21,7 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `POST /api/runs/{run_id}/measure` `{"probe", "times"?, "gate"?, "options"?}` | values at times and gate statistics (below) |
 | `GET /api/runs/{run_id}/csv?probe=&t0=&t1=` | one probe's full-resolution samples as a CSV download (below) |
 | `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
+| `GET /api/simulator` | `{"compatibility": {"dialects": [{"flag", "label"}], "whole": "a"}}`: the compatibility choices for the settings editor |
 | `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
 
 `version` is an opaque token (the config file's mtime in nanoseconds); send
@@ -104,6 +105,7 @@ curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/
   -H 'Content-Type: application/json' \
   -d '{"probe": "/Vout", "times": [5e-7, 3e-6], "gate": {"t0": 2e-7, "t1": 1.2e-6}}'
 curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vout'   # saves tran._Vout.csv
+curl -s http://127.0.0.1:8000/api/simulator
 curl -s http://127.0.0.1:8000/api/stimulus/functions
 curl -s -X POST http://127.0.0.1:8000/api/stimulus/preview \
   -H 'Content-Type: application/json' \

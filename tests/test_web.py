@@ -592,3 +592,50 @@ def test_stimulus_preview(root):
         assert failed.status_code == 422
         assert "ngspice" in failed.json()["error"] and "nope" in failed.json()["error"].lower()
     assert snapshot(root) == before
+
+
+# --- simulator settings ----------------------------------------------------------------------
+
+
+def test_simulator_choices(client):
+    choices = client.get("/api/simulator").json()
+    dialects = choices["compatibility"]["dialects"]
+    assert dialects[0] == {"flag": "ps", "label": "PSpice"}
+    assert [d["flag"] for d in dialects] == ["ps", "hs", "lt", "ltps", "spe", "s3", "ki", "eg"]
+    assert choices["compatibility"]["whole"] == "a"
+
+
+def test_save_rejects_invalid_simulator_options(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    before = config_file(root).read_text()
+    bad = {**loaded["config"], "simulator": {"options": {"reltol": "1e-4 abstol=1"}}}
+    with pytest.raises(projects.InvalidConfig, match=r"simulator\.options\.reltol"):
+        projects.save_project_config(root, DIVIDER, bad, loaded["version"])
+    assert config_file(root).read_text() == before
+
+
+def test_save_round_trips_simulator_settings(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    config = {**loaded["config"], "simulator": {"compatibility": "psa", "options": {"itl1": 500, "klu": True}}}
+    projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    assert json.loads(config_file(root).read_text())["simulator"] == config["simulator"]
+
+
+@needs_sim
+def test_run_uses_saved_simulator_settings(root, monkeypatch):
+    import kicadspice.cli as cli_module
+
+    seen = []
+    real = cli_module.run_ngspice
+
+    def recording(netlist, description, timeout=300.0, init=""):
+        seen.append(init)
+        return real(netlist, description, timeout, init)
+
+    monkeypatch.setattr(cli_module, "run_ngspice", recording)
+    loaded = projects.load_project_config(root, DIVIDER)
+    config = {**loaded["config"], "simulator": {"compatibility": "psa"}}
+    projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    study_id = config["studies"][0]["id"]
+    assert projects.run_project_study(root, DIVIDER, study_id)["status"] == "ok"
+    assert seen == ["set ngbehavior=psa\n"]

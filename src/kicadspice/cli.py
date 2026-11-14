@@ -15,6 +15,7 @@ from kicadspice import __version__
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
+from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
 
 
 def _is_text(item: Any) -> bool:
@@ -76,16 +77,21 @@ def _prepare_netlist(
     parameters: list[dict[str, Any]] | None,
     output_directory: str,
     sources: list[dict[str, Any]] | None = None,
+    simulator: dict[str, Any] | None = None,
 ) -> Path:
     """Write a private edited copy of the netlist and return the netlist to simulate.
 
     Without sources the analysis directive is added to the copy and the copy is returned.
     With sources the copy is left as the bare circuit, and a generated harness netlist
     (including the copy, declaring the sources, running the analysis) is returned instead.
+    The settings' ``.options`` line, if any, goes into the copy either way.
     """
     netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
     for parameter in parameters or []:
         netlist = _apply_parameter(netlist, parameter)
+    options = options_line(simulator)
+    if options:
+        netlist = netlist.directives.add(options)
     temporary_netlist = Path(output_directory) / netlist_path.name
     if not sources:
         netlist.directives.add(directive).save(temporary_netlist)
@@ -108,11 +114,12 @@ def run_operating_point(
     node_names: list[str],
     parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
+    simulator: dict[str, Any] | None = None,
 ) -> dict[str, float]:
     """Run an operating-point analysis and return the voltage at each of node_names."""
     with TemporaryDirectory() as output_directory:
-        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory, sources)
-        raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis"))
+        temporary_netlist = _prepare_netlist(netlist_path, ".op", parameters, output_directory, sources, simulator)
+        raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis", init=simulator_init(simulator)))
         voltages: dict[str, float] = {}
         for node_name in node_names:
             try:
@@ -139,13 +146,14 @@ def simulate_transient(
     parameters: list[dict[str, Any]] | None,
     sources: list[dict[str, Any]] | None,
     work_dir: Path,
+    simulator: dict[str, Any] | None = None,
 ) -> tuple[list[float], dict[str, list[float]]]:
     """Run a transient analysis with its working files in ``work_dir``.
 
     Returns the time axis and each node's voltages, read once from the raw file.
     """
-    temporary_netlist = _prepare_netlist(netlist_path, tran_directive(analysis), parameters, str(work_dir), sources)
-    raw = read_raw(run_ngspice(temporary_netlist, "transient analysis"))
+    temporary_netlist = _prepare_netlist(netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator)
+    raw = read_raw(run_ngspice(temporary_netlist, "transient analysis", init=simulator_init(simulator)))
     try:
         times = [float(t) for t in raw.get_wave("time")]
     except KeyError:
@@ -165,10 +173,13 @@ def run_transient(
     analysis: dict[str, Any],
     parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
+    simulator: dict[str, Any] | None = None,
 ) -> dict[str, list[tuple[float, float]]]:
     """Run a transient analysis and return each node's full time/voltage waveform."""
     with TemporaryDirectory() as output_directory:
-        times, voltages = simulate_transient(netlist_path, node_names, analysis, parameters, sources, Path(output_directory))
+        times, voltages = simulate_transient(
+            netlist_path, node_names, analysis, parameters, sources, Path(output_directory), simulator
+        )
     return {node: list(zip(times, values)) for node, values in voltages.items()}
 
 
@@ -227,6 +238,10 @@ def validate_config(data: dict[str, Any]) -> None:
     """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
     if "project" not in data:
         raise ConfigError("Config is missing the required 'project' field.")
+    try:
+        validate_simulator(data.get("simulator"))
+    except SimulatorError as error:
+        raise ConfigError(str(error)) from error
     studies = data.get("studies")
     if not isinstance(studies, list) or not studies:
         raise ConfigError("Config is missing a non-empty 'studies' list.")
@@ -338,19 +353,21 @@ def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tu
 STUDY_ERRORS = (SpiceNetlistError, RawReadError, RuntimeError, LookupError)
 
 
-def run_study(netlist_path: Path, study: dict[str, Any], output_dir: Path) -> dict[str, Any]:
-    """Run one study and return its result, isolating simulation/lookup failures to this study."""
+def run_study(
+    netlist_path: Path, study: dict[str, Any], output_dir: Path, simulator: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Run one study with the config's simulator settings, isolating simulation/lookup failures to this study."""
     parameters = study.get("parameters", [])
     sources = study.get("sources") or None
     try:
         if study["type"] == "tran":
-            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources)
+            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources, simulator)
             probes: dict[str, Any] = {
                 probe: _write_tran_csv(output_dir, study["id"], probe, points)
                 for probe, points in waveforms.items()
             }
         else:
-            probes = run_operating_point(netlist_path, study["probes"], parameters, sources)
+            probes = run_operating_point(netlist_path, study["probes"], parameters, sources, simulator)
     except STUDY_ERRORS as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
@@ -387,7 +404,8 @@ def report_run(config: str, study_id: str | None, as_json: bool, output_dir: str
     effective_output_dir = Path(output_dir) if output_dir else config_path.parent
     effective_output_dir.mkdir(parents=True, exist_ok=True)
 
-    results = [run_study(netlist_path, study, effective_output_dir) for study in studies]
+    simulator = data.get("simulator")
+    results = [run_study(netlist_path, study, effective_output_dir, simulator) for study in studies]
 
     print(render_json(results) if as_json else render_text(results))
 

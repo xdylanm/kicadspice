@@ -44,6 +44,60 @@ Every requested study runs and reports independently: a failure in one study
 does not prevent others from running. The command exits with a nonzero status
 if any requested study failed.
 
+## Simulator Settings
+
+An optional top-level `simulator` object holds ngspice settings that apply to
+every study in the config:
+
+```json
+{
+    "project": "binaryclockdiv.kicad_sch",
+    "simulator": {
+        "compatibility": "psa",
+        "options": {"reltol": "1e-4", "method": "gear", "itl1": 500, "klu": true}
+    },
+    "studies": [...]
+}
+```
+
+`compatibility` sets ngspice's compatibility mode (`set ngbehavior=...`), which
+some vendor models need before they load. It is one dialect flag, optionally
+followed by `a` to apply it to the whole netlist instead of only to included
+model files, or `a` alone:
+
+| Flag | Dialect |
+|---|---|
+| `ps` | PSpice |
+| `hs` | HSpice |
+| `lt` | LTspice |
+| `ltps` | LTspice and PSpice |
+| `spe` | Spectre |
+| `s3` | Spice3 |
+| `ki` | KiCad |
+| `eg` | EAGLE |
+
+For example `psa` is PSpice for the whole netlist and `lt` is LTspice for
+included files only. Any other value is rejected, because ngspice silently
+ignores a mode it does not recognise.
+
+`options` become one `.options` line in the simulated copy of the netlist
+(the project's netlist file is never changed). Each setting is a number, a
+single SPICE value (`1e-4`, `gear`, `{tol}`), or `true` for an option that takes
+no value (`klu`). The example above adds
+`.options reltol=1e-4 method=gear itl1=500 klu`. This line comes after any
+`.options` already in the KiCad netlist, so a setting here wins over the same
+setting there. ngspice reports an option name it does not know in its own
+output; kicadspice does not check names against ngspice's list.
+
+**Init files are not read.** Every run kicadspice starts writes its own
+`.spiceinit` (holding only the compatibility mode, if any) beside the simulated
+netlist, and ngspice reads only that one. A personal `~/.spiceinit`, one in
+`SPICE_USERINIT_DIR`, or one beside the schematic no longer affects results.
+(This is a change from earlier versions, where `~/.spiceinit` was read.) To
+move a project's `.spiceinit` such as `set ngbehavior=psa` into the config, add
+`"simulator": {"compatibility": "psa"}`. You can keep the file for KiCad's own
+simulator.
+
 ## Transient Analysis Studies
 
 A study with `"type": "tran"` runs a `.tran` simulation instead and writes
@@ -300,6 +354,15 @@ In the UI:
    itself uses the study's analysis. Values are saved as typed, untouched
    values keep their JSON type, and switching function and back restores what
    you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
+5. **Simulator settings**, pinned above the studies, shows a summary such as
+   `psa · 2 options` (or `defaults`) and opens the config's `simulator` object
+   in the config panel. Pick a dialect and tick **Whole netlist (a)** for the
+   compatibility mode, and add solver options as name/value rows (leave the
+   value blank for an option without one). Clearing everything removes
+   `simulator` from the file, and untouched values are saved as loaded. A
+   value the UI does not offer is shown as `custom: <value>`, and saving it
+   reports the validation error. Runs use the saved config, so a run started
+   after a settings edit saves first.
 5. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
