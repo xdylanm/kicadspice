@@ -3,6 +3,8 @@
 ## Prerequisites
 
 * `ngspice` must be installed and available on `PATH`.
+* Optional: KiCad 8 or later, for `kicad-cli`, to export netlists without opening the
+  schematic editor (see [Exporting the Netlist](#exporting-the-netlist)).
 
 
 ## Study Configuration
@@ -43,6 +45,31 @@ isolated temporary copy of that netlist, leaving the supplied file unchanged.
 Every requested study runs and reports independently: a failure in one study
 does not prevent others from running. The command exits with a nonzero status
 if any requested study failed.
+
+## Exporting the Netlist
+
+kicadspice simulates `<name>.cir`, the SPICE netlist beside the schematic. You
+can export it from the KiCad schematic editor (File › Export › Netlist ›
+SPICE), or let kicadspice run KiCad's command-line tool to do it:
+
+```bash
+kicadspice export-netlist basic_R_divider.kicad_sch    # writes basic_R_divider.cir
+kicadspice run --export-netlist study.json             # export the project's netlist, then run
+```
+
+* kicad-cli is taken from the `KICAD_CLI` environment variable if set,
+  otherwise from `PATH`. It ships with KiCad 8 and later. Simulation does not
+  need it.
+* The export runs `kicad-cli sch export netlist --format spice`, so the netlist
+  is the same as the editor's export (including absolute `.include` paths). It
+  **replaces** the existing `.cir`, as KiCad does, so hand edits to the netlist
+  are lost. The new file is written under a temporary name and renamed into
+  place, so a failed export leaves the previous netlist untouched and prints
+  kicad-cli's message.
+* `run --export-netlist` stops without running any study if the export fails.
+* A netlist is **out of date** when the schematic, or any sub-sheet file it
+  references, was saved after the netlist was written. The web UI flags this
+  (see below). Changes to model libraries are not tracked.
 
 ## Simulator Settings
 
@@ -363,11 +390,19 @@ In the UI:
    value the UI does not offer is shown as `custom: <value>`, and saving it
    reports the validation error. Runs use the saved config, so a run started
    after a settings edit saves first.
-5. **Save** validates the config as `kicadspice run` does. If the file changed
+6. **Export netlist** in the header re-exports the project's `.cir` with
+   kicad-cli. The UI re-checks the netlist every 5 seconds while the page is
+   visible, and when the window regains focus. When the netlist is missing, or
+   the schematic was saved after it, a banner says so and the button is
+   highlighted. Nothing is exported until you click. After an export the
+   net and component pickers reload, and unsaved edits are kept. Without
+   kicad-cli the button is disabled and its tooltip says why (set
+   `KICAD_CLI` to point at it).
+7. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-6. Results appear in the **workspace** as tiles. Running an `op` study that
+8. Results appear in the **workspace** as tiles. Running an `op` study that
    has no tile adds a values tile at the bottom: a table of each probed net and
    its voltage. Running a `tran` study that has no tiles adds one **waveform
    tile** per probe, stacked. A failed study shows its error instead.
@@ -377,7 +412,7 @@ In the UI:
    closed tile back (for a `tran` study, one probe at a time). Renaming a study
    keeps its tile; deleting it leaves the tile marked as removed until you
    close it.
-7. Waveform tiles plot one probe against time. Tiles in the same **x-group**
+9. Waveform tiles plot one probe against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... in the tile header) share the time axis: zooming or panning
    one moves them all. The tiles a run adds share one group; use the header's
    group menu to move a tile into another group or a **New group**. Each tile's

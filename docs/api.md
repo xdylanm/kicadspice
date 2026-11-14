@@ -16,6 +16,8 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
 | `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components"}` or `{"available": false, "reason"}` |
+| `GET /api/projects/netlist/status?path=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}}` (below) |
+| `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
 | `GET /api/runs/{run_id}/waveform?probe=&width=&t0=&t1=` | one probe's samples in a time window (below) |
 | `POST /api/runs/{run_id}/measure` `{"probe", "times"?, "gate"?, "options"?}` | values at times and gate statistics (below) |
@@ -23,6 +25,14 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
 | `GET /api/simulator` | `{"compatibility": {"dialects": [{"flag", "label"}], "whole": "a"}}`: the compatibility choices for the settings editor |
 | `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
+
+`netlist/status` compares modification times only and never runs an export:
+`stale` means the schematic, or a sub-sheet it references, is newer than the
+netlist. The project's schematic is the config's `project` when the config names
+one, otherwise `path`; a schematic outside the root is refused. `netlist` is
+the netlist's path relative to the root. `kicad_cli` is re-checked at most once
+a minute. `netlist/export` replaces the netlist atomically (a failure leaves it
+unchanged) and returns the new status.
 
 `version` is an opaque token (the config file's mtime in nanoseconds); send
 back the one you last received. `run` executes the study as saved on disk.
@@ -97,6 +107,9 @@ message. Nothing is written under the root and nothing is kept.
 
 ```bash
 curl -s 'http://127.0.0.1:8000/api/projects/config?path=basic_R_divider/basic_R_divider.kicad_sch'
+curl -s 'http://127.0.0.1:8000/api/projects/netlist/status?path=basic_R_divider/basic_R_divider.kicad_sch'
+curl -s -X POST http://127.0.0.1:8000/api/projects/netlist/export \
+  -H 'Content-Type: application/json' -d '{"path": "basic_R_divider/basic_R_divider.kicad_sch"}'
 curl -s -X POST http://127.0.0.1:8000/api/projects/run \
   -H 'Content-Type: application/json' \
   -d '{"path": "basic_R_divider/basic_R_divider.kicad_sch", "study_id": "op"}'

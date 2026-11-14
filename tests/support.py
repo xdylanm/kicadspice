@@ -88,3 +88,23 @@ def localized_project(source_dir: Path, destination: Path, name: str, library: P
     netlist = (source_dir / f"{name}.cir").read_text()
     (destination / f"{name}.cir").write_text(localize_library(netlist, library))
     return destination / f"{name}.kicad_sch"
+
+
+needs_kicad = pytest.mark.skipif(shutil.which("kicad-cli") is None and not os.environ.get("KICAD_CLI"), reason="kicad-cli is not installed")
+
+# A fake kicad-cli: `version` prints 9.9.9; `sch export netlist --format spice -o OUT IN` runs `body`
+# with OUT and IN set. The default body copies IN's sibling `<IN stem>.src.cir` (or a stub) to OUT.
+FAKE_EXPORT = 'if [ -f "${IN%.kicad_sch}.src.cir" ]; then cp "${IN%.kicad_sch}.src.cir" "$OUT"; else printf ".title fake\\nR1 a 0 1k\\n.end\\n" > "$OUT"; fi\n'
+
+
+def fake_kicad_cli(directory: Path, body: str = FAKE_EXPORT, calls: Path | None = None) -> Path:
+    """Write a fake kicad-cli script into ``directory``; each call is appended to ``calls`` if given."""
+    exe = directory / "fake-kicad-cli"
+    log = f'echo "$@" >> "{calls}"\n' if calls else ""
+    exe.write_text(
+        "#!/bin/sh\n" + log
+        + 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\n'
+        + 'OUT=$7; IN=$8\n' + body
+    )
+    exe.chmod(0o755)
+    return exe

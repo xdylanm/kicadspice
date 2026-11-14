@@ -963,3 +963,75 @@ def test_dc_on_a_resistor_fails_only_that_study(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "R1" in out and "dc" in out
     assert '"good"' in out
+
+
+# --- netlist export ----------------------------------------------------------------------------
+
+NEW_DIVIDER = ".title KiCad schematic\nR1 VCC /Vout 10k\nR2 /Vout 0 30k\nV1 VCC 0 DC 5\n.end\n"
+
+
+@pytest.fixture
+def divider_copy(tmp_path):
+    """A copy of basic_R_divider whose fake kicad-cli export changes R2 to 30k."""
+    import shutil
+
+    project = tmp_path / "proj"
+    shutil.copytree(ASSETS_DIR, project)
+    (project / "basic_R_divider.src.cir").write_text(NEW_DIVIDER)
+    return project
+
+
+def test_export_netlist_command(tmp_path, monkeypatch, capsys, divider_copy):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    schematic = divider_copy / "basic_R_divider.kicad_sch"
+    assert main(["export-netlist", str(schematic)]) == 0
+    assert capsys.readouterr().out.strip() == f"Exported {schematic.with_suffix('.cir')}"
+    assert "R2 /Vout 0 30k" in schematic.with_suffix(".cir").read_text()
+
+
+def test_export_netlist_command_failure(tmp_path, monkeypatch, capsys, divider_copy):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, 'echo "Failed to load schematic"; exit 3\n')))
+    assert main(["export-netlist", str(divider_copy / "basic_R_divider.kicad_sch")]) != 0
+    captured = capsys.readouterr()
+    assert captured.out == "" and "Failed to load schematic" in captured.err
+
+
+@needs_sim
+@pytest.mark.parametrize("first_export", [False, True])
+def test_run_exports_netlist_first(tmp_path, monkeypatch, capsys, divider_copy, first_export):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    if first_export:
+        (divider_copy / "basic_R_divider.cir").unlink()
+    config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
+    assert main(["run", "--export-netlist", str(config)]) == 0
+    out = capsys.readouterr().out
+    assert _parse_voltage_line(out.splitlines()[1]) == pytest.approx(3.75)  # R2 30k: the new netlist
+
+
+def test_run_stops_when_export_fails(tmp_path, monkeypatch, capsys, divider_copy):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    calls = []
+    monkeypatch.setattr(cli, "run_study", lambda *a, **k: calls.append(a))
+    config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
+    assert main(["run", "--export-netlist", str(config)]) != 0
+    assert "kicad-cli was not found" in capsys.readouterr().err
+    assert calls == []
+
+
+@needs_sim
+def test_run_without_flag_does_not_export(tmp_path, monkeypatch, capsys, divider_copy):
+    from tests.support import fake_kicad_cli
+
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
+    assert main(["run", str(config)]) == 0
+    assert not calls.exists()
+    assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.5)

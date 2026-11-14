@@ -639,3 +639,80 @@ def test_run_uses_saved_simulator_settings(root, monkeypatch):
     study_id = config["studies"][0]["id"]
     assert projects.run_project_study(root, DIVIDER, study_id)["status"] == "ok"
     assert seen == ["set ngbehavior=psa\n"]
+
+
+# --- netlist export ----------------------------------------------------------------------------
+
+
+def _age(path: Path, seconds: int) -> None:
+    stamp = path.stat().st_mtime - seconds
+    os.utime(path, (stamp, stamp))
+
+
+def test_netlist_status_states(root, client):
+    schematic = root / DIVIDER
+    netlist = schematic.with_suffix(".cir")
+    stamp = netlist.stat().st_mtime - 100
+    os.utime(schematic, (stamp, stamp))
+    status = client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()
+    assert status["status"] == "current" and status["netlist"] == "basic_R_divider/basic_R_divider.cir"
+    assert set(status["kicad_cli"]) >= {"available"}
+    _age(netlist, 200)
+    assert client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()["status"] == "stale"
+    netlist.unlink()
+    assert client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()["status"] == "missing"
+
+
+def test_netlist_export_through_fake_cli(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    client = TestClient(create_app(root))
+    schematic = root / DIVIDER
+    schematic.with_name("basic_R_divider.src.cir").write_text(".title new\nR1 VCC /Vout 1k\nR2 /Vout 0 1k\nV1 VCC 0 DC 5\n.end\n")
+    _age(schematic.with_suffix(".cir"), 100)
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 200
+    assert response.json()["status"] == "current"
+    assert response.json()["kicad_cli"] == {"available": True, "version": "9.9.9"}
+    assert "R1 VCC /Vout 1k" in schematic.with_suffix(".cir").read_text()
+
+
+def test_netlist_export_failure_keeps_netlist(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, 'echo "Failed to load schematic"; exit 3\n')))
+    client = TestClient(create_app(root))
+    netlist = (root / DIVIDER).with_suffix(".cir")
+    before = netlist.read_bytes()
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 422 and "Failed to load schematic" in response.json()["error"]
+    assert netlist.read_bytes() == before
+
+
+def test_netlist_export_without_kicad_cli(root, tmp_path, monkeypatch):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    client = TestClient(create_app(root))
+    status = client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()
+    assert status["kicad_cli"]["available"] is False and "KICAD_CLI" in status["kicad_cli"]["reason"]
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 503 and "KICAD_CLI" in response.json()["error"]
+
+
+def test_netlist_export_refuses_project_outside_root(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "x.kicad_sch").write_text("(kicad_sch)")
+    config = config_file(root)
+    data = json.loads(config.read_text())
+    data["project"] = str(outside / "x.kicad_sch")
+    config.write_text(json.dumps(data))
+    client = TestClient(create_app(root))
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 400 and "outside the project root" in response.json()["error"]
+    assert not (outside / "x.cir").exists() and "sch export" not in (calls.read_text() if calls.exists() else "")

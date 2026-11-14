@@ -56,6 +56,8 @@ const App = {
     </select>
     <button v-if="current && !current.has_config" class="primary" @click="createConfig">Create config</button>
     <button @click="refreshProjects" title="Rescan the project root">Refresh</button>
+    <button v-if="current" class="export" :class="{ attention: needsExport }" :disabled="!cliAvailable || exporting" @click="exportNetlist"
+      :title="exportTitle">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
     <span class="spacer"></span>
     <span v-if="dirty" class="dirty">unsaved changes</span>
     <button class="primary" :disabled="!config || !dirty" @click="save()">Save</button>
@@ -70,8 +72,15 @@ const App = {
     <span class="spacer"></span>
     <button @click="message = ''">Dismiss</button>
   </div>
-  <div v-if="netlist && !netlist.available" class="banner info">
-    No netlist yet ({{ netlist.reason }}). Probes and refs are free text until it is exported.
+  <div v-if="needsExport" class="banner error netlist-status">
+    <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.</span>
+    <span v-else>The schematic was saved after the netlist was exported, so studies would run on the old circuit.</span>
+    <span v-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE): {{ netlistStatus.kicad_cli.reason }}</span>
+    <span class="spacer"></span>
+    <button v-if="cliAvailable" class="primary" :disabled="exporting" @click="exportNetlist">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
+  </div>
+  <div v-else-if="netlist && !netlist.available" class="banner info">
+    The netlist can't be read ({{ netlist.reason }}). Probes and refs are free text.
   </div>
   <div class="layout" v-if="config">
     <button v-if="panels.list.collapsed" class="rail" @click="panels.list.collapsed = false" title="Show studies" aria-label="Show studies">
@@ -307,10 +316,25 @@ const App = {
     const layoutKey = ref("");
     const stimulusFunctions = ref([]);
     const expandedSource = ref(null);
+    const netlistStatus = ref(null);
+    const statusError = ref("");
+    const exporting = ref(false);
     const settingsOpen = ref(false);
     const simulatorChoices = ref({});
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
+    const cliAvailable = computed(() => !!(netlistStatus.value && netlistStatus.value.kicad_cli.available));
+    const needsExport = computed(() => !!netlistStatus.value && netlistStatus.value.status !== "current");
+    const exportTitle = computed(() => {
+      const status = netlistStatus.value;
+      if (!status) {
+        return statusError.value
+          ? `The netlist status could not be checked: ${statusError.value}`
+          : "Export the SPICE netlist from the schematic with kicad-cli";
+      }
+      if (!status.kicad_cli.available) return status.kicad_cli.reason;
+      return `Export ${status.netlist} from the schematic with kicad-cli ${status.kicad_cli.version}`;
+    });
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
     const study = computed(() => (config.value ? config.value.studies.find((s) => s.id === selectedId.value) : null));
     const editable = computed(() => !!study.value && EDITABLE_TYPES.includes(study.value.type));
@@ -356,15 +380,59 @@ const App = {
       // The layout is saved on every change, so reloading the config restores the same tiles.
       layoutKey.value = workspaceKey(rootPath.value, selectedPath.value);
       layout.value = parseLayout(loadJSON(layoutKey.value, null));
+      await loadNetlist();
+    }
+
+    async function loadNetlist() {
       try { netlist.value = await api("GET", "/api/projects/netlist" + query(selectedPath.value)); }
       catch (error) { netlist.value = { available: false, reason: error.message }; }
     }
+
+    // Netlist status (missing / stale / current): polled while the page is visible, and on focus,
+    // so saving the schematic in KiCad flags the netlist without a reload. Never exports by itself.
+    let checking = false;
+    async function checkNetlist() {
+      const path = selectedPath.value;
+      if (!path || checking || exporting.value) return;
+      checking = true;
+      try {
+        const status = await api("GET", "/api/projects/netlist/status" + query(path));
+        if (path === selectedPath.value) { netlistStatus.value = status; statusError.value = ""; }
+      } catch (error) {
+        // Keep the last known status. Without one the button stays disabled, so say why in its tooltip
+        // (e.g. a server started before these routes existed answers 404).
+        if (path !== selectedPath.value) return;
+        statusError.value = error.status === 404
+          ? "the server has no netlist status route; restart kicadspice serve"
+          : error.message || String(error);
+      }
+      finally { checking = false; }
+    }
+    async function exportNetlist() {
+      const path = selectedPath.value;
+      if (!path || exporting.value) return;
+      exporting.value = true;
+      try {
+        const status = await api("POST", "/api/projects/netlist/export", { path });
+        if (path !== selectedPath.value) return;
+        netlistStatus.value = status;
+        if (config.value) await loadNetlist();
+        await refreshProjects();
+      } catch (error) { fail(error); checkNetlist(); }
+      finally { exporting.value = false; }
+    }
+    const NETLIST_POLL_MS = 5000;
+    const visible = () => document.visibilityState === "visible";
+    setInterval(() => { if (visible()) checkNetlist(); }, NETLIST_POLL_MS);
+    document.addEventListener("visibilitychange", () => { if (visible()) checkNetlist(); });
+    window.addEventListener("focus", () => checkNetlist());
 
     let confirmedPath = "";
     async function openProject() {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
-      config.value = null; netlist.value = null; message.value = ""; conflict.value = false;
+      config.value = null; netlist.value = null; netlistStatus.value = null; statusError.value = ""; message.value = ""; conflict.value = false;
+      checkNetlist();
       layoutKey.value = ""; layout.value = emptyLayout();
       if (current.value && current.value.has_config) {
         try { await loadConfig(); } catch (error) { fail(error); }
@@ -494,6 +562,7 @@ const App = {
     return {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
+      netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
       ...editors, ...simulatorEditor,
