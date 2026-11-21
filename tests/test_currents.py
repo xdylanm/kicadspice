@@ -252,8 +252,8 @@ def test_tran_csv_for_a_current(tmp_path, capsys):
     path.write_text(json.dumps(config([study], str(BJT_NETLIST.with_suffix(".kicad_sch")))))
     assert main(["run", "--json", str(path)]) == 0
     written = json.loads(capsys.readouterr().out)["studies"][0]["probes"]
-    assert written == {"voltage": {}, "current": {"Q1:c": str(tmp_path / "tran.I_Q1_c_.csv")}}
-    assert (tmp_path / "tran.I_Q1_c_.csv").read_text().splitlines()[0] == "time,I(Q1:c)"
+    assert written == {"voltage": {}, "current": {"Q1:c": str(tmp_path / "t_tran_I_Q1_c_.csv")}}
+    assert (tmp_path / "t_tran_I_Q1_c_.csv").read_text().splitlines()[0] == "time,I(Q1:c)"
 
 
 # --- server ------------------------------------------------------------------------------
@@ -318,5 +318,5 @@ def test_current_run_data_routes(root):
         assert measured.status_code == 200 and measured.json()["kind"] == "current"
         csv = client.get(f"/api/runs/{run_id}/csv", params={"probe": "Q1:c", "kind": "current"})
         assert csv.status_code == 200
-        assert 'filename="tran.I_Q1_c_.csv"' in csv.headers["content-disposition"]
+        assert 'filename="t_tran_I_Q1_c_.csv"' in csv.headers["content-disposition"]
         assert csv.text.splitlines()[0] == "time,I(Q1:c)"

@@ -268,6 +268,19 @@ def sanitize_probe_name(name: str) -> str:
     return _UNSAFE_PROBE_CHARS.sub("_", name)
 
 
+def kebab_name(name: str, fallback: str) -> str:
+    """Lower-case ``name`` with each run of non-alphanumerics as one '-', trimmed; ``fallback`` if empty.
+
+    Keep in step with ``kebabName`` in web/static/workspace.js.
+    """
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or sanitize_probe_name(fallback)
+
+
+def study_file_stem(study: dict[str, Any]) -> str:
+    """The study's part of an output file name: ``<kebab-name>_<type>``."""
+    return f"{kebab_name(study['name'], study['id'])}_{study['type']}"
+
+
 def load_config(config_path: Path) -> dict[str, Any]:
     """Read and parse a study configuration file, raising ConfigError on failure."""
     try:
@@ -410,19 +423,26 @@ def resolve_netlist(config_path: Path, project: str, must_exist: bool = True) ->
     return netlist_path
 
 
-def select_studies(studies: list[dict[str, Any]], study_id: str | None) -> list[dict[str, Any]]:
-    """Select the studies to run: all of them, or the one matching study_id."""
-    if study_id is None:
-        return studies
-    for study in studies:
-        if study["id"] == study_id:
-            return [study]
-    raise ConfigError(f"No study with id {study_id!r} in config.")
+def select_studies(
+    studies: list[dict[str, Any]], name: str | None = None, study_id: str | None = None
+) -> list[dict[str, Any]]:
+    """Select the studies to run: all, every study named ``name``, or the one with ``study_id``."""
+    if name is not None:
+        found = [study for study in studies if study["name"] == name]
+        if not found:
+            raise ConfigError(f"No study named {name!r} in config.")
+        return found
+    if study_id is not None:
+        for study in studies:
+            if study["id"] == study_id:
+                return [study]
+        raise ConfigError(f"No study with id {study_id!r} in config.")
+    return studies
 
 
-def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tuple[float, float]]) -> str:
-    """Write one probe's waveform to a CSV file and return the written path as a string."""
-    csv_path = output_dir / f"{study_id}.{sanitize_probe_name(probe)}.csv"
+def _write_tran_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, float]]) -> str:
+    """Write one probe's waveform to ``output_dir/file_name`` and return the written path as a string."""
+    csv_path = output_dir / file_name
     with csv_path.open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["time", probe])
@@ -430,14 +450,49 @@ def _write_tran_csv(output_dir: Path, study_id: str, probe: str, points: list[tu
     return str(csv_path)
 
 
+def _csv_base(study: dict[str, Any], label: str) -> str:
+    return f"{study_file_stem(study)}_{sanitize_probe_name(label)}"
+
+
+def plan_csv_names(studies: list[dict[str, Any]]) -> dict[tuple[str, str, str], str]:
+    """File name for every probe of the ``tran`` studies, keyed (study id, kind, probe as configured).
+
+    A name that two or more probes would share gets ``_<sanitized id>`` added to each of them.
+    """
+    planned: list[tuple[tuple[str, str, str], str, dict[str, Any]]] = []
+    for study in studies:
+        if study["type"] != "tran":
+            continue
+        voltage, current = probe_lists(study)
+        for net in voltage:
+            planned.append(((study["id"], "voltage", net), _csv_base(study, net), study))
+        for entry in current:
+            planned.append(((study["id"], "current", entry), _csv_base(study, current_probes.label(entry)), study))
+    counts: dict[str, int] = {}
+    for _, base, _ in planned:
+        counts[base] = counts.get(base, 0) + 1
+    return {
+        key: f"{base}_{sanitize_probe_name(study['id'])}.csv" if counts[base] > 1 else f"{base}.csv"
+        for key, base, study in planned
+    }
+
+
 # Failures that belong to one study's run (not to the config); reported as that study's error.
 STUDY_ERRORS = (SpiceNetlistError, RawReadError, RuntimeError, LookupError)
 
 
 def run_study(
-    netlist_path: Path, study: dict[str, Any], output_dir: Path, simulator: dict[str, Any] | None = None
+    netlist_path: Path,
+    study: dict[str, Any],
+    output_dir: Path,
+    simulator: dict[str, Any] | None = None,
+    csv_names: dict[tuple[str, str, str], str] | None = None,
 ) -> dict[str, Any]:
-    """Run one study with the config's simulator settings, isolating simulation/lookup failures to this study."""
+    """Run one study with the config's simulator settings, isolating simulation/lookup failures to this study.
+
+    ``csv_names`` is the plan from ``plan_csv_names``; without it each CSV is named from the study alone.
+    """
+    names = csv_names if csv_names is not None else plan_csv_names([study])
     parameters = study.get("parameters", [])
     sources = study.get("sources") or None
     try:
@@ -445,11 +500,13 @@ def run_study(
             waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources, simulator)
             probes: dict[str, Any] = {
                 "voltage": {
-                    net: _write_tran_csv(output_dir, study["id"], net, points)
+                    net: _write_tran_csv(output_dir, names[(study["id"], "voltage", net)], net, points)
                     for net, points in waveforms["voltage"].items()
                 },
                 "current": {
-                    entry: _write_tran_csv(output_dir, study["id"], current_probes.label(entry), points)
+                    entry: _write_tran_csv(
+                        output_dir, names[(study["id"], "current", entry)], current_probes.label(entry), points
+                    )
                     for entry, points in waveforms["current"].items()
                 },
             }
@@ -460,10 +517,11 @@ def run_study(
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 
 
-def render_text(results: list[dict[str, Any]]) -> str:
+def render_text(results: list[dict[str, Any]], types: dict[str, str]) -> str:
+    """Grouped text; ``types`` maps study id to type, which the result entries don't carry."""
     lines = []
     for result in results:
-        lines.append(f"== {result['name']} ({result['id']}) ==")
+        lines.append(f"== {result['name']} ({types[result['id']]}) ==")
         if result["status"] == "ok":
             for kind, unit in (("voltage", "V"), ("current", "A")):
                 for name, value in result["probes"][kind].items():
@@ -493,14 +551,19 @@ def report_export(schematic: str) -> int:
 
 
 def report_run(
-    config: str, study_id: str | None, as_json: bool, output_dir: str | None = None, export: bool = False
+    config: str,
+    name: str | None,
+    study_id: str | None,
+    as_json: bool,
+    output_dir: str | None = None,
+    export: bool = False,
 ) -> int:
     config_path = Path(config)
 
     try:
         data = load_config(config_path)
         validate_config(data)
-        studies = select_studies(data["studies"], study_id)
+        studies = select_studies(data["studies"], name, study_id)
         if export:
             schematic = resolve_schematic(config_path, data["project"])
             target = resolve_netlist(config_path, data["project"], must_exist=False)
@@ -518,9 +581,11 @@ def report_run(
     effective_output_dir.mkdir(parents=True, exist_ok=True)
 
     simulator = data.get("simulator")
-    results = [run_study(netlist_path, study, effective_output_dir, simulator) for study in studies]
+    csv_names = plan_csv_names(studies)
+    results = [run_study(netlist_path, study, effective_output_dir, simulator, csv_names) for study in studies]
+    types = {study["id"]: study["type"] for study in studies}
 
-    print(render_json(results) if as_json else render_text(results))
+    print(render_json(results) if as_json else render_text(results, types))
 
     return 1 if any(result["status"] == "error" for result in results) else 0
 
@@ -567,7 +632,9 @@ def main(argv: list[str] | None = None) -> int:
         help="run simulation studies from a structured study configuration",
     )
     run_parser.add_argument("config", help="path to a JSON study configuration file")
-    run_parser.add_argument("--study", help="run only the study with this id")
+    selection = run_parser.add_mutually_exclusive_group()
+    selection.add_argument("--study", help="run only the studies with this name")
+    selection.add_argument("--study-id", dest="study_id", help="run only the study with this id")
     run_parser.add_argument(
         "--json",
         dest="as_json",
@@ -598,7 +665,7 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
     args = parser.parse_args(argv)
     if args.command == "run":
-        return report_run(args.config, args.study, args.as_json, args.output_dir, args.export_netlist)
+        return report_run(args.config, args.study, args.study_id, args.as_json, args.output_dir, args.export_netlist)
     if args.command == "export-netlist":
         return report_export(args.schematic)
     if args.command == "serve":

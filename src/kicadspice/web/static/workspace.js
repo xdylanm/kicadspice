@@ -112,13 +112,13 @@ export function resizeNeighbours(layout, index, delta, minWeight, start) {
   sizes[index + 1] = total - next;
 }
 
-export function renameStudyTiles(layout, from, to) {
-  for (const tile of layout.root.children) if (tile.study === from) tile.study = to;
-}
-
-// A probe or study name made safe for a file name, as the CLI does for its CSV files.
+// A probe name made safe for a file name, as the CLI does for its CSV files.
 export const sanitizeName = (name) => String(name).replace(/[^A-Za-z0-9._-]/g, "_");
-export const exportName = (study, probe, ext) => `${sanitizeName(study)}.${sanitizeName(probe)}.${ext}`;
+// Lower-case name with each run of other characters as one "-", trimmed; the id if nothing is left.
+// Keep in step with kebab_name in src/kicadspice/cli.py.
+export const kebabName = (name, fallback) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || sanitizeName(fallback);
+// <kebab-name>_<type>_<probe>.<ext>, the CLI's CSV name without its clash suffix.
+export const exportName = (study, probe, ext) => `${kebabName(study.name || "", study.id)}_${study.type}_${sanitizeName(probe)}.${ext}`;
 
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -371,6 +371,7 @@ export const Workspace = {
   created() { this.plots = {}; },
   methods: {
     studyOf(tile) { return this.studies.find((s) => s.id === tile.study); },
+    tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
     resultOf(tile) { return this.results[tile.study]; },
     move(index, delta) { moveTile(this.layout, index, delta); },
@@ -428,13 +429,13 @@ export const Workspace = {
       event.target.value = "";
       const result = this.resultOf(tile);
       const plot = this.plots[tile.id];
-      if (!kind || !result || !result.run_id || !plot) return;
+      if (!kind || !result || !result.run_id || !plot || !this.studyOf(tile)) return;
       delete this.notices[tile.id];
       try {
         if (kind === "png") {
           const study = this.studyOf(tile);
-          const title = `${study ? study.name || tile.study : tile.study} (${tile.study}) — ${tileLabel(tile)}`;
-          download(await plot.png(title), exportName(tile.study, tileLabel(tile), "png"));
+          const title = `${study.name || "Untitled"} (${study.type}) — ${tileLabel(tile)}`;
+          download(await plot.png(title), exportName(study, tileLabel(tile), "png"));
           return;
         }
         const params = new URLSearchParams({ probe: tile.probe, kind: tile.probeKind });
@@ -448,7 +449,7 @@ export const Workspace = {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || response.statusText);
         }
-        download(await response.blob(), exportName(tile.study, tileLabel(tile), "csv"));
+        download(await response.blob(), exportName(this.studyOf(tile), tileLabel(tile), "csv"));
       } catch (error) {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
@@ -512,7 +513,7 @@ export const Workspace = {
           <article class="tile" :style="{ flex: sizes[i] + ' 1 0px' }">
             <header class="tile-head">
               <span class="status" :class="statusOf(tile)" :title="statusOf(tile)">{{ STATUS_ICON[statusOf(tile)] }}</span>
-              <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || tile.study) : 'Removed study' }}<small>{{ tile.study }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tileLabel(tile) }}</span></span>
+              <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || 'Untitled') : 'Removed study' }}<small v-if="studyOf(tile)">{{ studyOf(tile).type }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tileLabel(tile) }}</span></span>
               <template v-if="tile.kind === 'waveform'">
                 <select class="group" :value="tile.group" @change="regroup(tile, $event)" :title="'X-group: tiles in a group share the time axis'" :aria-label="'X-group of ' + tile.probe">
                   <option v-for="(label, group) in labels" :key="group" :value="group">{{ label }}</option>
@@ -530,9 +531,9 @@ export const Workspace = {
               </template>
               <button :disabled="i === 0" @click="move(i, -1)" :title="'Move up'" aria-label="Move tile up">&#9650;</button>
               <button :disabled="i === tiles.length - 1" @click="move(i, 1)" :title="'Move down'" aria-label="Move tile down">&#9660;</button>
-              <button @click="close(i)" :title="'Close'" :aria-label="'Close tile ' + tile.study">&times;</button>
+              <button @click="close(i)" :title="'Close'" :aria-label="'Close tile ' + tileTitle(tile)">&times;</button>
             </header>
-            <div v-if="!studyOf(tile)" class="tile-body muted">Study '{{ tile.study }}' is not in the config.</div>
+            <div v-if="!studyOf(tile)" class="tile-body muted">This study is not in the config.</div>
             <div v-else-if="tile.kind === 'values'" class="tile-body">
               <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
               <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
@@ -555,7 +556,7 @@ export const Workspace = {
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
-              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} is not in the latest run of {{ tile.study }}.</div>
+              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} is not in the latest run of {{ tileTitle(tile) }}.</div>
             </div>
           </article>
         </template>

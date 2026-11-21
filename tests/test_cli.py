@@ -35,10 +35,11 @@ def op_study(
     study_id: str = "dc",
     probes: list[str] | None = None,
     parameters: list[dict] | None = None,
+    name: str = "DC analysis",
 ) -> dict:
     study = {
         "id": study_id,
-        "name": "DC analysis",
+        "name": name,
         "type": "op",
         "probes": probes if probes is not None else ["/Vout"],
     }
@@ -85,7 +86,7 @@ def test_run_reports_kicad_node(tmp_path, capsys):
     assert main(["run", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    assert captured.out == "== DC analysis (dc) ==\n/Vout: 2.5 V\n"
+    assert captured.out == "== DC analysis (op) ==\n/Vout: 2.5 V\n"
     assert captured.err == ""
     assert DIVIDER_NETLIST.read_bytes() == original_contents
 
@@ -116,27 +117,27 @@ def test_run_reports_multiple_probes_in_one_study(tmp_path, capsys):
 def test_run_runs_all_studies_by_default(tmp_path, capsys):
     config_path = write_config(
         tmp_path,
-        divider_config([op_study("dc"), op_study("dc2")]),
+        divider_config([op_study("dc", name="First"), op_study("dc2", name="Second")]),
     )
 
     assert main(["run", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    assert "== DC analysis (dc) ==" in captured.out
-    assert "== DC analysis (dc2) ==" in captured.out
+    assert "== First (op) ==" in captured.out
+    assert "== Second (op) ==" in captured.out
 
 
 def test_run_selects_single_study_with_flag(tmp_path, capsys):
     config_path = write_config(
         tmp_path,
-        divider_config([op_study("dc"), op_study("dc2")]),
+        divider_config([op_study("dc", name="First"), op_study("dc2", name="Second")]),
     )
 
-    assert main(["run", "--study", "dc2", str(config_path)]) == 0
+    assert main(["run", "--study", "Second", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    assert "== DC analysis (dc2) ==" in captured.out
-    assert "(dc) ==" not in captured.out
+    assert "== Second (op) ==" in captured.out
+    assert "First" not in captured.out
 
 
 def test_operating_point_reports_hierarchical_node(tmp_path, capsys):
@@ -160,7 +161,7 @@ def test_operating_point_reports_hierarchical_node(tmp_path, capsys):
     assert main(["run", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    assert captured.out == "== DC analysis (dc) ==\n/sub/Vin: 5 V\n"
+    assert captured.out == "== DC analysis (op) ==\n/sub/Vin: 5 V\n"
     assert captured.err == ""
 
 
@@ -300,7 +301,7 @@ def test_run_accepts_spice_value_strings_in_tran_analysis(tmp_path):
     config_path = write_config(tmp_path, bjt_config([study]))
 
     assert main(["run", str(config_path)]) == 0
-    rows = read_csv_rows(tmp_path / "tran._Vout.csv")
+    rows = read_csv_rows(tmp_path / "transient-analysis_tran__Vout.csv")
     assert float(rows[-1][0]) == pytest.approx(5e-7)
 
 
@@ -345,13 +346,115 @@ def test_run_rejects_missing_netlist_sibling(tmp_path, capsys):
     assert "does not exist" in captured.err
 
 
-def test_run_rejects_unknown_study_id(tmp_path, capsys):
+def test_run_rejects_unknown_study_name(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study("dc")]))
 
     assert main(["run", "--study", "missing", str(config_path)]) == 1
 
     captured = capsys.readouterr()
+    assert "No study named 'missing'" in captured.err
+
+
+def test_run_rejects_unknown_study_id(tmp_path, capsys):
+    config_path = write_config(tmp_path, divider_config([op_study("dc")]))
+
+    assert main(["run", "--study-id", "missing", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
     assert "No study with id 'missing'" in captured.err
+
+
+def test_run_selects_study_by_id(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path, divider_config([op_study("dc", name="Same"), op_study("dc2", name="Same")])
+    )
+
+    assert main(["run", "--study-id", "dc2", str(config_path)]) == 0
+
+    assert capsys.readouterr().out.count("== Same (op) ==") == 1
+
+
+def test_run_study_name_runs_every_study_with_that_name_in_order(tmp_path, capsys):
+    config_path = write_config(
+        tmp_path,
+        divider_config(
+            [op_study("a", name="Same"), op_study("b", name="Other"), op_study("c", name="Same")]
+        ),
+    )
+
+    assert main(["run", "--json", "--study", "Same", str(config_path)]) == 0
+
+    studies = json.loads(capsys.readouterr().out)["studies"]
+    assert [s["id"] for s in studies] == ["a", "c"]
+
+
+def test_run_rejects_study_and_study_id_together(tmp_path, capsys):
+    config_path = write_config(tmp_path, divider_config([op_study("dc")]))
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["run", "--study", "DC analysis", "--study-id", "dc", str(config_path)])
+
+    assert exit_info.value.code == 2
+    assert "not allowed with" in capsys.readouterr().err
+
+
+def test_run_accepts_duplicate_names_and_a_description(tmp_path, capsys):
+    studies = [op_study("a", name="Same"), op_study("b", name="Same")]
+    studies[0]["description"] = "Line one\nline two"
+    config_path = write_config(tmp_path, divider_config(studies))
+
+    assert main(["run", str(config_path)]) == 0
+
+    assert capsys.readouterr().out.count("== Same (op) ==") == 2
+
+
+def test_run_text_hides_the_id_and_json_keeps_its_keys(tmp_path, capsys):
+    config_path = write_config(tmp_path, divider_config([op_study("k7q2m9xd")]))
+
+    assert main(["run", str(config_path)]) == 0
+    assert "k7q2m9xd" not in capsys.readouterr().out
+
+    assert main(["run", "--json", str(config_path)]) == 0
+    entry = json.loads(capsys.readouterr().out)["studies"][0]
+    assert set(entry) == {"id", "name", "status", "probes"}
+
+
+def test_kebab_name_examples():
+    assert cli.kebab_name("Transient analysis", "t1") == "transient-analysis"
+    assert cli.kebab_name("  Clock / 10 MHz!", "t1") == "clock-10-mhz"
+    assert cli.kebab_name("***", "t1") == "t1"
+
+
+def two_check_studies(probe="/out"):
+    return [
+        {**tran_study(study_id=sid, probes=[probe]), "name": "Check"} for sid in ("a1", "b2")
+    ]
+
+
+@needs_sim
+def test_clashing_csv_names_get_the_id_added(tmp_path):
+    config_path = write_config(tmp_path, bjt_config(two_check_studies("/Vout")))
+
+    assert main(["run", str(config_path)]) == 0
+
+    assert sorted(p.name for p in tmp_path.glob("*.csv")) == ["check_tran__Vout_a1.csv", "check_tran__Vout_b2.csv"]
+
+
+@needs_sim
+def test_one_of_two_clashing_studies_has_no_id_suffix(tmp_path):
+    config_path = write_config(tmp_path, bjt_config(two_check_studies("/Vout")))
+
+    assert main(["run", "--study-id", "a1", str(config_path)]) == 0
+
+    assert [p.name for p in tmp_path.glob("*.csv")] == ["check_tran__Vout.csv"]
+
+
+def test_plan_csv_names_adds_the_id_only_to_clashes():
+    plan = cli.plan_csv_names(two_check_studies("/out"))
+
+    assert plan[("a1", "voltage", "/out")] == "check_tran__out_a1.csv"
+    assert plan[("b2", "voltage", "/out")] == "check_tran__out_b2.csv"
+    assert cli.plan_csv_names(two_check_studies("/out")[:1])[("a1", "voltage", "/out")] == "check_tran__out.csv"
 
 
 # --- config-level failures: parameters shape validation ---
@@ -567,7 +670,7 @@ def test_run_reports_parameter_override_result(tmp_path, capsys):
     assert main(["run", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    assert captured.out == "== DC analysis (dc) ==\n/Vout: 1 V\n"
+    assert captured.out == "== DC analysis (op) ==\n/Vout: 1 V\n"
     assert captured.err == ""
 
 
@@ -600,7 +703,7 @@ def test_run_reports_tran_study_csv_path_in_text_output(tmp_path, capsys):
     assert main(["run", str(config_path)]) == 0
 
     captured = capsys.readouterr()
-    expected_csv = tmp_path / "tran._Vout.csv"
+    expected_csv = tmp_path / "transient-analysis_tran__Vout.csv"
     assert captured.out == f"== Transient analysis (tran) ==\n/Vout: {expected_csv}\n"
     assert captured.err == ""
 
@@ -612,7 +715,7 @@ def test_run_json_output_for_successful_tran_study(tmp_path, capsys):
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
-    expected_csv = str(tmp_path / "tran._Vout.csv")
+    expected_csv = str(tmp_path / "transient-analysis_tran__Vout.csv")
     assert payload == {
         "studies": [
             {
@@ -643,7 +746,7 @@ def test_run_tran_study_missing_probe_isolates_failure(tmp_path, capsys):
     assert "== Transient analysis (tran) ==" in captured.out
     assert "ERROR:" in captured.out
     assert "/missing" in captured.out
-    assert not (tmp_path / "tran._missing.csv").exists()
+    assert not (tmp_path / "transient-analysis_tran__missing.csv").exists()
 
 
 # --- transient studies: CSV output and --output-dir ---
@@ -656,7 +759,7 @@ def test_run_writes_one_csv_per_probe_with_header_and_rows(tmp_path):
 
     assert main(["run", str(config_path)]) == 0
 
-    for probe, filename in [("/Vin", "tran._Vin.csv"), ("/Vout", "tran._Vout.csv")]:
+    for probe, filename in [("/Vin", "transient-analysis_tran__Vin.csv"), ("/Vout", "transient-analysis_tran__Vout.csv")]:
         csv_path = tmp_path / filename
         assert csv_path.is_file()
         rows = read_csv_rows(csv_path)
@@ -673,7 +776,7 @@ def test_run_tran_csv_defaults_to_config_directory(tmp_path):
 
     assert main(["run", str(config_path)]) == 0
 
-    assert (tmp_path / "tran._Vout.csv").is_file()
+    assert (tmp_path / "transient-analysis_tran__Vout.csv").is_file()
 
 
 def test_run_tran_csv_written_to_output_dir_when_given(tmp_path):
@@ -682,8 +785,8 @@ def test_run_tran_csv_written_to_output_dir_when_given(tmp_path):
 
     assert main(["run", "--output-dir", str(output_dir), str(config_path)]) == 0
 
-    assert (output_dir / "tran._Vout.csv").is_file()
-    assert not (tmp_path / "tran._Vout.csv").exists()
+    assert (output_dir / "transient-analysis_tran__Vout.csv").is_file()
+    assert not (tmp_path / "transient-analysis_tran__Vout.csv").exists()
 
 
 def test_run_help_shows_output_dir_flag(capsys):

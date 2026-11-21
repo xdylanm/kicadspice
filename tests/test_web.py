@@ -157,6 +157,20 @@ def test_save_tran_study_with_string_analysis_round_trips(root):
     assert json.loads(config_file(root).read_text()) == config
 
 
+def test_save_round_trips_study_description(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    config = loaded["config"]
+    config["studies"][0]["description"] = "Line one\nline two"
+    projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    saved = json.loads(config_file(root).read_text())
+    assert saved == config
+    assert saved["studies"][0]["description"] == "Line one\nline two"
+    reloaded = projects.load_project_config(root, DIVIDER)
+    del config["studies"][0]["description"]
+    projects.save_project_config(root, DIVIDER, config, reloaded["version"])
+    assert "description" not in json.loads(config_file(root).read_text())["studies"][0]
+
+
 def test_save_rejects_tran_study_with_split_tstep(root):
     loaded = projects.load_project_config(root, DIVIDER)
     before = config_file(root).read_text()
@@ -526,6 +540,18 @@ def test_measure_errors(root):
         assert measure(client, newer).status_code == 200
 
 
+@needs_ngspice
+def test_csv_download_name_uses_the_study_name(root):
+    path = root / INVERTER.replace(".kicad_sch", ".json")
+    config = json.loads(path.read_text())
+    next(s for s in config["studies"] if s["id"] == "tran")["name"] = "Step response"
+    path.write_text(json.dumps(config))
+    with TestClient(create_app(root)) as client:
+        run_id = run_tran(client)["run_id"]
+        response = client.get(f"/api/runs/{run_id}/csv", params={"probe": "/vout"})
+        assert response.headers["content-disposition"] == 'attachment; filename="step-response_tran__Vout.csv"'
+
+
 def csv_lines(response) -> list[str]:
     return response.text.splitlines()
 
@@ -540,7 +566,7 @@ def test_csv_export(root):
         whole = client.get(f"/api/runs/{run_id}/csv", params={"probe": "/vout"})
         assert whole.status_code == 200
         assert whole.headers["content-type"].startswith("text/csv")
-        assert whole.headers["content-disposition"] == 'attachment; filename="tran._Vout.csv"'
+        assert whole.headers["content-disposition"] == 'attachment; filename="transient-analysis_tran__Vout.csv"'
         lines = csv_lines(whole)
         assert lines[0] == "time,/Vout"
         assert len(lines) - 1 == summary["points"]
