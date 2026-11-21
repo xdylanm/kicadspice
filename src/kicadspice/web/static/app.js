@@ -1,9 +1,9 @@
-import { createApp, ref, reactive, computed, onMounted, watch } from "./vendor/vue.esm-browser.prod.js";
+import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
-import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles, renameStudyTiles } from "./workspace.js";
+import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -43,6 +43,17 @@ function loadPanels() {
 const EDITABLE_TYPES = ["op", "tran"];
 const RUNNABLE_TYPES = ["op", "tran"];
 const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
+// What the UI calls a study: its name. The id is internal and never shown.
+const studyName = (study) => study.name || "Untitled";
+
+// A new study's id: 8 random characters from 0-9a-z, drawn again if the config already has it.
+const ID_CHARS = "0123456789abcdefghijklmnopqrstuvwxyz";
+function newStudyId(taken) {
+  for (;;) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => ID_CHARS[b % ID_CHARS.length]).join("");
+    if (!taken.has(id)) return id;
+  }
+}
 const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
@@ -100,12 +111,12 @@ const App = {
       </div>
       <ul class="studies">
         <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
-          <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
+          <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + studyName(s)">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
-          <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
-          <span v-if="!isRunnable(s) || s.type === 'tran'" class="badge">{{ s.type }}</span>
-          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + s.id">&#9654;</button>
-          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + s.id" :aria-label="'Delete ' + s.id">&times;</button>
+          <span class="label">{{ studyName(s) }}</span>
+          <span class="badge">{{ s.type }}</span>
+          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)">&#9654;</button>
+          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)">&times;</button>
         </li>
       </ul>
       <div class="settings-foot">
@@ -151,10 +162,15 @@ const App = {
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
         <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
         <template v-if="editable">
-          <div class="field"><label for="f-id">ID</label>
-            <input id="f-id" class="grow" :value="study.id" @change="renameStudy(study, $event.target.value)"></div>
           <div class="field"><label for="f-name">Name</label>
             <input id="f-name" class="grow" v-model="study.name"></div>
+          <div class="field desc-field"><label for="f-desc">Description</label>
+            <textarea v-if="editingDescription" id="f-desc" ref="descBox" class="grow desc-edit" rows="3" v-model="descriptionDraft"
+              @blur="commitDescription" @keydown.esc.prevent="cancelDescription"></textarea>
+            <div v-else id="f-desc" class="grow desc-text" role="button" tabindex="0" @click="openDescription"
+              @keydown.enter.prevent="openDescription" @keydown.space.prevent="openDescription">
+              <template v-if="study.description">{{ study.description }} <span class="hint">(click to edit)</span></template>
+              <span v-else class="hint">Add a description...</span></div></div>
 
           <h3>Probes</h3>
           <h4>Voltage</h4>
@@ -274,7 +290,7 @@ const App = {
             <button @click="addSource">+ Add source</button>
             <select v-if="copySources.length" :value="''" @change="startCopy($event)" aria-label="Copy sources from">
               <option value="" disabled selected>Copy sources from&hellip;</option>
-              <option v-for="c in copySources" :key="c.id" :value="c.id">{{ c.name || c.id }} ({{ c.sources.length }})</option>
+              <option v-for="c in copySources" :key="c.id" :value="c.id">{{ studyName(c) }} ({{ c.sources.length }})</option>
             </select>
           </div>
           <div v-if="copyPrompt" class="banner error copy-prompt">
@@ -355,7 +371,7 @@ const App = {
       if (!config.value) return [];
       const entries = [];
       for (const s of config.value.studies) {
-        const label = `${s.name || s.id} (${s.id})`;
+        const label = `${studyName(s)} (${s.type})`;
         if (s.type === "op" && !findTile(layout.value, s.id)) entries.push({ key: `v\u0000${s.id}`, study: s.id, label });
         if (s.type === "tran") {
           for (const { probe, kind } of probeItems(s)) {
@@ -478,14 +494,8 @@ const App = {
       }
     }
 
-    function uniqueId() {
-      const taken = new Set(config.value.studies.map((s) => s.id));
-      let n = config.value.studies.length + 1;
-      while (taken.has(`study${n}`)) n++;
-      return `study${n}`;
-    }
     function addStudy(type = "op") {
-      const id = uniqueId();
+      const id = newStudyId(new Set(config.value.studies.map((s) => s.id)));
       const created = { id, name: "New study", type, probes: { voltage: [], current: [] } };
       if (type === "tran") created.analysis = { ...NEW_TRAN_ANALYSIS };
       config.value.studies.push(created);
@@ -496,23 +506,33 @@ const App = {
       event.target.value = "";
       if (EDITABLE_TYPES.includes(type)) addStudy(type);
     }
-    function moveKey(map, from, to) {
-      if (from in map) { map[to] = map[from]; delete map[from]; }
+    // The description is shown as text; clicking opens a textarea. Blur saves, Esc discards, Enter is a new line.
+    const editingDescription = ref(false);
+    const descriptionDraft = ref("");
+    const descBox = ref(null);
+    let descriptionCancelled = false;
+    function openDescription() {
+      if (!study.value) return;
+      descriptionDraft.value = study.value.description || "";
+      descriptionCancelled = false;
+      editingDescription.value = true;
+      nextTick(() => { if (descBox.value) descBox.value.focus(); });
     }
-    function renameStudy(target, newId) {
-      newId = newId.trim();
-      const old = target.id;
-      if (!newId || newId === old) return;
-      if (config.value.studies.some((s) => s !== target && s.id === newId)) { fail(new Error(`Duplicate study id '${newId}'.`)); return; }
-      target.id = newId;
-      moveKey(statuses, old, newId); moveKey(results, old, newId);
-      renameStudyTiles(layout.value, old, newId);
-      if (checked.delete(old)) checked.add(newId);
-      if (selectedId.value === old) selectedId.value = newId;
+    function commitDescription() {
+      if (descriptionCancelled || !editingDescription.value) return;
+      editingDescription.value = false;
+      const target = study.value;
+      if (!target) return;
+      if (!descriptionDraft.value.trim()) delete target.description;
+      else if (descriptionDraft.value !== target.description) target.description = descriptionDraft.value;
+    }
+    function cancelDescription() {
+      descriptionCancelled = true;
+      editingDescription.value = false;
     }
     // Tiles of a deleted study stay in place and say the study is not in the config.
     function deleteStudy(target) {
-      if (!confirm(`Delete study '${target.id}'?`)) return;
+      if (!confirm(`Delete study '${studyName(target)}'?`)) return;
       const index = config.value.studies.indexOf(target);
       config.value.studies.splice(index, 1);
       checked.delete(target.id); delete statuses[target.id]; delete results[target.id];
@@ -562,7 +582,7 @@ const App = {
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
-    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; });
+    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
@@ -576,7 +596,8 @@ const App = {
       panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, renameStudy, deleteStudy, toggleChecked, runStudies, startDrag,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
+      editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf, probeLabel,
       ...editors, ...simulatorEditor,
     };

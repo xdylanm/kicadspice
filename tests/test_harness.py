@@ -320,8 +320,8 @@ def test_unknown_source_net_is_per_study_error(tmp_path, capsys, clk_project):
     out = capsys.readouterr().out
     assert code == 1
     assert "'/NOPE'" in out
-    assert "== A (a) ==\nERROR" in out
-    assert "== B (b) ==\n/SHIFTED:" in out
+    assert "== A (tran) ==\nERROR" in out
+    assert "== B (op) ==\n/SHIFTED:" in out
 
 
 # --- integration ---
@@ -342,6 +342,6 @@ def test_op_study_rails_from_harness_sources(tmp_path, capsys, clk_project):
 def test_clk_pulse_harness_source_drives_circuit(tmp_path, clk_project):
     out = tmp_path / "out"
     assert main(["run", "--output-dir", str(out), str(clk_config(tmp_path, [SIN_SOURCE, *CLK_RAILS], clk_project, analysis={"tstep": 1e-4, "tstop": 20e-3}))]) == 0
-    rows = [float(r.split(",")[1]) for r in (out / "tran._SHIFTED.csv").read_text().splitlines()[1:]]
+    rows = [float(r.split(",")[1]) for r in (out / "transient_tran__SHIFTED.csv").read_text().splitlines()[1:]]
     assert max(rows) - min(rows) > 1.0
-    assert sorted(p.name for p in out.iterdir()) == ["tran._SHIFTED.csv"]
+    assert sorted(p.name for p in out.iterdir()) == ["transient_tran__SHIFTED.csv"]

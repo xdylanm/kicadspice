@@ -57,7 +57,7 @@ are lost when the server stops) and returns a summary:
 probe entry such as `Q1:c`). Their responses include `kind`, and values are in
 volts or amperes accordingly. Any other `kind` is a `400`; a probe the run did
 not record as that kind is a `404`. A current's CSV header and file name use its
-label: `time,I(Q1:c)` in `tran.I_Q1_c_.csv`.
+label: `time,I(Q1:c)` in `step-response_tran_I_Q1_c_.csv`.
 
 `waveform` returns `{"run_id", "probe", "t0", "t1", "decimated", "points",
 "time", "values"}` for `t0 <= t <= t1` (seconds; default: the whole run), drawn
@@ -88,8 +88,8 @@ is always `[]`. Nothing is written.
 
 `csv` streams the samples with `t0 <= time <= t1` (default: the whole run) as
 `text/csv` with a `time,<probe>` header, the same format and file name
-(`Content-Disposition: attachment; filename="<study>.<probe>.csv"`, unsafe
-characters replaced by `_`) as `kicadspice run`. A window with no samples gives
+(`Content-Disposition: attachment; filename="<kebab-name>_<type>_<probe>.csv"`, unsafe
+probe characters replaced by `_`; the study name as it was when the study ran) as `kicadspice run`. A window with no samples gives
 only the header. Nothing is written on the server.
 
 `stimulus/functions` lists each function in SPICE order, as the UI's editor
@@ -129,7 +129,7 @@ curl -s 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/wavefor
 curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/measure \
   -H 'Content-Type: application/json' \
   -d '{"probe": "/Vout", "times": [5e-7, 3e-6], "gate": {"t0": 2e-7, "t1": 1.2e-6}}'
-curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vout'   # saves tran._Vout.csv
+curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vout'   # saves transient-analysis_tran__Vout.csv
 curl -s http://127.0.0.1:8000/api/simulator
 curl -s http://127.0.0.1:8000/api/stimulus/functions
 curl -s -X POST http://127.0.0.1:8000/api/stimulus/preview \

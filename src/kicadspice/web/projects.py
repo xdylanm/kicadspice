@@ -22,6 +22,7 @@ from kicadspice.cli import (
     resolve_schematic,
     run_study,
     simulate_transient,
+    study_file_stem,
     validate_config,
 )
 from kicadspice.currents import probe_entries
@@ -299,7 +300,7 @@ def _run_tran(
             netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir,
             simulator,
         )
-        run = runs.add(key, run_id, times, found)
+        run = runs.add(key, run_id, times, found, study_file_stem(study))
     except STUDY_ERRORS as error:
         return {**head, "status": "error", "error": str(error)}
     finally:

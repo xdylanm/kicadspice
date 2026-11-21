@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kicadspice.cli import PROBE_KINDS, sanitize_probe_name
+from kicadspice.cli import PROBE_KINDS, sanitize_probe_name, study_file_stem
 from kicadspice.currents import label
 from kicadspice.measure import gate_stats, value_at
 from kicadspice.waveform import Window, window
@@ -46,7 +46,7 @@ class Run:
     times: array
     # (kind, lowercase name) -> (name, values)
     probes: dict[tuple[str, str], tuple[str, array]] = field(default_factory=dict)
-    study: str = ""
+    stem: str = ""  # <kebab-name>_<type> of the study when it ran
 
     def probe(self, name: str, kind: str = "voltage") -> tuple[str, array]:
         try:
@@ -102,7 +102,7 @@ class Run:
 
     def csv_name(self, name: str, kind: str = "voltage") -> str:
         probe, _ = self.probe(name, kind)
-        return f"{sanitize_probe_name(self.study)}.{sanitize_probe_name(probe_label(probe, kind))}.csv"
+        return f"{self.stem}_{sanitize_probe_name(probe_label(probe, kind))}.csv"
 
     def csv_rows(self, name: str, t0: float | None, t1: float | None, kind: str = "voltage") -> Iterator[str]:
         """The CSV text, header first, of the samples with ``t0 <= time <= t1``."""
@@ -165,8 +165,13 @@ class RunStore:
         path.mkdir(parents=True)
         return path
 
-    def add(self, key: tuple[str, str], run_id: str, times: list[float], found: dict[str, dict[str, list[float]]]) -> Run:
-        """Keep a run; ``found`` is ``{"voltage": {net: values}, "current": {entry: values}}``."""
+    def add(
+        self, key: tuple[str, str], run_id: str, times: list[float], found: dict[str, dict[str, list[float]]], stem: str = ""
+    ) -> Run:
+        """Keep a run; ``found`` is ``{"voltage": {net: values}, "current": {entry: values}}``.
+
+        ``stem`` is ``study_file_stem`` of the study, used in the CSV download name.
+        """
         if not times:
             raise LookupError("The transient results contain no time samples.")
         probes = {
@@ -174,7 +179,7 @@ class RunStore:
             for kind, by_name in found.items()
             for name, values in by_name.items()
         }
-        run = Run(run_id, array("d", times), probes, study=key[1])
+        run = Run(run_id, array("d", times), probes, stem=stem)
         with self._lock:
             old = self._latest.pop(key, None)
             if old is not None:

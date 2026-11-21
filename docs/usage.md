@@ -14,7 +14,8 @@ configuration and reports each study's results:
 
 ```bash
 kicadspice run study.json
-kicadspice run --study dc study.json   # run only the study with id "dc"
+kicadspice run --study "DC analysis" study.json   # run every study with this name
+kicadspice run --study-id dc study.json            # run only the study with this id
 kicadspice run --json study.json       # write results as JSON instead of text
 kicadspice run --output-dir out study.json   # write tran CSV output to out/
 ```
@@ -30,12 +31,18 @@ A configuration declares a `project` (a `.kicad_sch` path) and one or more
         {
             "id": "dc",
             "name": "DC analysis",
+            "description": "Bias point with the divider unloaded",
             "type": "op",
             "probes": {"voltage": ["/Vout"], "current": ["R1", "V1"]}
         }
     ]
 }
 ```
+
+`--study` matches the `name` exactly and runs every study with that name, in
+config order (names need not be unique). `--study-id` runs the one study with
+that `id`. Giving both is an error. A study's optional `description` is free
+text, edited in the web UI; the command ignores it.
 
 `probes` has two optional lists: `voltage` (net names) and `current` (see
 [Current Probes](#current-probes)). The older form, a plain list of nets such as
@@ -53,7 +60,7 @@ if any requested study failed.
 
 ```text
 $ kicadspice run study.json
-== DC analysis (dc) ==
+== DC analysis (op) ==
 /Vout: 2.5 V
 I(R1): 0.00025 A
 I(V1): -0.00025 A
@@ -209,9 +216,16 @@ value is a number or a single SPICE value string (e.g. `"1u"`, `"20m"`), and
 
 For each probe, the command writes a CSV file with a `time,<probe>` header
 row followed by one row per simulation time point. Files are named
-`<study-id>.<sanitized-probe>.csv`, where every `/` or other
-filesystem-unsafe character in the probe name is replaced with `_` (e.g.
-probe `/Vout` in study `tran` writes `tran._Vout.csv`).
+`<kebab-name>_<type>_<sanitized-probe>.csv`. The study name is lower-cased with
+each run of characters other than `a-z` and `0-9` replaced by one `-` (the
+study id is used if nothing is left), and every `/` or other filesystem-unsafe
+character in the probe name is replaced with `_`. For example, probe `/Vout` in
+the study "Transient analysis" writes `transient-analysis_tran__Vout.csv`.
+
+If two probes in one run would get the same file name (two studies named
+`Check` that both probe `/out`), `_<id>` is added to each of those names:
+`check_tran__out_a1.csv` and `check_tran__out_b2.csv` for ids `a1` and `b2`.
+Run with `--study-id a1` alone, the name is `check_tran__out.csv`.
 
 By default, CSV files are written to the configuration file's directory. Use
 `--output-dir <dir>` to write them elsewhere instead:
@@ -223,8 +237,8 @@ kicadspice run --output-dir ./results study.json
 In text output, a successful `"tran"` study lists the CSV file path written
 for each probe; with `--json`, its `probes` object maps each probe to the
 written file path, nested by kind as for `"op"` studies. A current probe's file
-is named after its label: current `Q1:c` of study `tran` is written to
-`tran.I_Q1_c_.csv` with the header `time,I(Q1:c)`.
+is named after its label: current `Q1:c` of the study "Step response" is written
+to `step-response_tran_I_Q1_c_.csv` with the header `time,I(Q1:c)`.
 
 ## Parameter Overrides
 
@@ -396,9 +410,13 @@ In the UI:
 2. The window has three panels, left to right: **Studies**, **Config** and
    **Workspace**. The studies panel lists the studies: **+ Add study…** creates
    an `op` or a `tran` study (a new `tran` study starts with `tstep` `1u` and
-   `tstop` `1m`); tick checkboxes and use **Run selected**, use **Run all**, or
+   `tstop` `1m`). Every new study gets a generated id that is never shown, and
+   each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
    the &#9654; button on a row. Status shows
-   per study as each run finishes. The config panel edits the selected study.
+   per study as each run finishes. The config panel edits the selected study:
+   its name (which need not be unique) and an optional description. Click the
+   description to edit it in a multi-line box: leaving the box saves, Esc
+   cancels, Enter adds a line. An empty description is left out of the file.
    Drag a panel's right edge to resize it, or use &#171; to collapse it to a
    rail (click the rail to expand it). Widths and collapsed states are
    remembered by the browser.
@@ -466,8 +484,8 @@ In the UI:
    several studies can be compared. Use &#9650;/&#9660; to reorder, &times; to
    close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
    closed tile back (for a `tran` study, one probe at a time). Renaming a study
-   keeps its tile; deleting it leaves the tile marked as removed until you
-   close it.
+   keeps its tile (tile headers show the study's name and type); deleting it
+   leaves the tile marked as removed until you close it.
 9. Waveform tiles plot one probe against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... in the tile header) share the time axis: zooming or panning
    one moves them all. The tiles a run adds share one group; use the header's
@@ -505,8 +523,9 @@ In the UI:
    light colours, with its cursors and a title) or a **CSV** of every sample of
    the probe over the visible range, the whole run, or X1–X2 (offered while
    the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
-   `tran._Vout.csv`, and are downloaded by the browser; nothing is written on
-   the server.
+   `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
+   is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
+   is written on the server.
 8. The workspace layout (tiles, probes, x-groups, order, heights) is kept by
    the browser for each project (never in the config file) and restored when
    you reopen the project. Results and zoom are not kept across reloads or
@@ -516,6 +535,6 @@ In the UI:
 Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
 other types are shown read-only
 (with their sources) and, like fields the UI does not know about
-(`description`, extra `analysis` keys, ...), are kept unchanged when the config
+(the project-level `description`, extra `analysis` keys, ...), are kept unchanged when the config
 is saved. Saving rewrites
 the file with 4-space indentation.

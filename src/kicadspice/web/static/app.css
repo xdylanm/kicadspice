@@ -213,3 +213,8 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
   border: 1px solid var(--err); border-radius: 4px; padding: 4px 6px; }
 .config-body > .row.kv { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; margin-bottom: 6px; }
 .config-body > .row.kv input { flex: 1 1 70px; min-width: 0; }
+.hint { color: var(--muted); }
+.desc-field { align-items: flex-start; }
+.desc-text { white-space: pre-wrap; cursor: text; overflow-wrap: anywhere; }
+.desc-edit { resize: vertical; font: inherit; }
+.desc-field > .grow { flex: 1; min-width: 0; max-width: 360px; }
