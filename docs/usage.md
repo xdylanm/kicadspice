@@ -435,15 +435,16 @@ In the UI:
    itself uses the study's analysis. Values are saved as typed, untouched
    values keep their JSON type, and switching function and back restores what
    you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
-5. **Simulator settings**, pinned above the studies, shows a summary such as
-   `psa · 2 options` (or `defaults`) and opens the config's `simulator` object
-   in the config panel. Pick a dialect and tick **Whole netlist (a)** for the
-   compatibility mode, and add solver options as name/value rows (leave the
-   value blank for an option without one). Clearing everything removes
-   `simulator` from the file, and untouched values are saved as loaded. A
-   value the UI does not offer is shown as `custom: <value>`, and saving it
-   reports the validation error. Runs use the saved config, so a run started
-   after a settings edit saves first.
+5. **Simulator settings**, pinned to the bottom of the studies panel, shows a
+   summary such as `psa · 2 options` (or `defaults`). Select it to open the
+   config's `simulator` object inline above it (select it again to close);
+   the selected study stays in the config panel. Pick a dialect and tick
+   **Whole netlist (a)** for the compatibility mode, and add solver options
+   as name/value rows (leave the value blank for an option without one).
+   Clearing everything removes `simulator` from the file, and untouched
+   values are saved as loaded. A value the UI does not offer is shown as
+   `custom: <value>`, and saving it reports the validation error. Runs use
+   the saved config, so a run started after a settings edit saves first.
 6. **Export netlist** in the header re-exports the project's `.cir` with
    kicad-cli. The UI re-checks the netlist every 5 seconds while the page is
    visible, and when the window regains focus. When the netlist is missing, or
