@@ -99,11 +99,7 @@ const App = {
         <button :disabled="running || !runnable.length" @click="runStudies(runnable)">Run all</button>
       </div>
       <ul class="studies">
-        <li class="study settings" :class="{ selected: settingsOpen }" @click="settingsOpen = true">
-          <span class="gear" aria-hidden="true">&#9881;</span>
-          <span class="label">Simulator settings<small>{{ simulatorSummary() }}</small></span>
-        </li>
-        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: !settingsOpen && s.id === selectedId }" @click="selectedId = s.id; settingsOpen = false">
+        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
           <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + s.id">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
           <span class="label">{{ s.name || s.id }}<small>{{ s.id }}</small></span>
@@ -112,6 +108,34 @@ const App = {
           <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + s.id" :aria-label="'Delete ' + s.id">&times;</button>
         </li>
       </ul>
+      <div class="settings-foot">
+        <div v-if="settingsOpen" class="settings-body" id="settings-body">
+          <p class="muted note">These apply to every study in this config. Runs use only these settings: .spiceinit files on this machine are not read.</p>
+          <div class="field"><label for="f-compat">Compatibility</label>
+            <select id="f-compat" class="grow" :value="compat().dialect" @change="setCompatibility($event.target.value, compat().whole)">
+              <option value="">None</option>
+              <option v-for="d in simulatorChoices.dialects || []" :key="d.flag" :value="d.flag">{{ d.label }} ({{ d.flag }})</option>
+              <option v-if="compat().dialect === 'custom'" value="custom">custom: {{ config.simulator.compatibility }}</option>
+            </select></div>
+          <label class="check"><input type="checkbox" :checked="compat().whole" :disabled="compat().dialect === 'custom'"
+            @change="setCompatibility(compat().dialect, $event.target.checked)"> Whole netlist ({{ simulatorChoices.whole || 'a' }})</label>
+          <h3>Solver options</h3>
+          <p class="muted note">Added to the simulated netlist as one .options line, e.g. reltol = 1e-4. Leave the value blank for an option without one (klu).</p>
+          <!-- keyed by position: a rename keeps the row (and focus) instead of rebuilding it -->
+          <div class="row kv" v-for="(value, name, i) in options()" :key="i">
+            <input :value="name" @change="renameOption(name, $event.target.value)" placeholder="name" aria-label="option name">
+            <span>=</span>
+            <input :value="optionText(value)" @input="setOption(name, $event.target.value)" placeholder="no value" aria-label="option value">
+            <button @click="removeOption(name)" :aria-label="'Remove option ' + name" title="Remove option">&times;</button>
+          </div>
+          <button @click="addOption" :disabled="'' in options()">+ Add option</button>
+        </div>
+        <button class="settings-head" :class="{ open: settingsOpen }" :aria-expanded="settingsOpen" aria-controls="settings-body" @click="settingsOpen = !settingsOpen">
+          <span class="gear" aria-hidden="true">&#9881;</span>
+          <span class="label">Simulator settings<small>{{ simulatorSummary() }}</small></span>
+          <span class="chevron" aria-hidden="true">&#171;</span>
+        </button>
+      </div>
     </aside>
     <div class="splitter" :class="{ drag: dragging === 'list' }" @mousedown.prevent="startDrag('list', $event)"></div>
     </template>
@@ -123,29 +147,7 @@ const App = {
       <div class="panel-head">Config<span class="spacer"></span>
         <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config">&#171;</button></div>
       <div class="config-body">
-      <template v-if="settingsOpen">
-        <h3 class="first">Simulator settings</h3>
-        <p class="muted note">These apply to every study in this config. Runs use only these settings: .spiceinit files on this machine are not read.</p>
-        <div class="field"><label for="f-compat">Compatibility</label>
-          <select id="f-compat" class="grow" :value="compat().dialect" @change="setCompatibility($event.target.value, compat().whole)">
-            <option value="">None</option>
-            <option v-for="d in simulatorChoices.dialects || []" :key="d.flag" :value="d.flag">{{ d.label }} ({{ d.flag }})</option>
-            <option v-if="compat().dialect === 'custom'" value="custom">custom: {{ config.simulator.compatibility }}</option>
-          </select></div>
-        <label class="check"><input type="checkbox" :checked="compat().whole" :disabled="compat().dialect === 'custom'"
-          @change="setCompatibility(compat().dialect, $event.target.checked)"> Whole netlist ({{ simulatorChoices.whole || 'a' }})</label>
-        <h3>Solver options</h3>
-        <p class="muted note">Added to the simulated netlist as one .options line, e.g. reltol = 1e-4. Leave the value blank for an option without one (klu).</p>
-        <!-- keyed by position: a rename keeps the row (and focus) instead of rebuilding it -->
-        <div class="row kv" v-for="(value, name, i) in options()" :key="i">
-          <input :value="name" @change="renameOption(name, $event.target.value)" placeholder="name" aria-label="option name">
-          <span>=</span>
-          <input :value="optionText(value)" @input="setOption(name, $event.target.value)" placeholder="no value" aria-label="option value">
-          <button @click="removeOption(name)" :aria-label="'Remove option ' + name" title="Remove option">&times;</button>
-        </div>
-        <button @click="addOption" :disabled="'' in options()">+ Add option</button>
-      </template>
-      <template v-else-if="study">
+      <template v-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
         <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
         <template v-if="editable">
@@ -560,7 +562,7 @@ const App = {
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
-    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; settingsOpen.value = false; });
+    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();

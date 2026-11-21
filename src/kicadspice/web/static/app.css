@@ -66,17 +66,33 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .tile-divider { flex: none; height: 7px; cursor: row-resize; margin: 0 4px; border-radius: 3px; }
 .tile-divider:hover, .tile-divider.drag { background: var(--accent); opacity: .5; }
 .actions { display: flex; gap: 6px; padding: 0 10px 8px; flex-wrap: wrap; }
-.studies { flex: 1; overflow: auto; list-style: none; margin: 0; padding: 0; }
+.studies { flex: 1; min-height: 64px; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .study { display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; }
 .study:hover { background: var(--row-hover); }
 .study.selected { background: var(--row-selected); }
 .study .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .study .label small { color: var(--muted); margin-left: 6px; }
-/* The pinned project-wide settings entry, above the studies. */
-.study.settings { border-bottom: 1px solid var(--border); }
-.study.settings .gear { width: 34px; text-align: center; color: var(--muted); font-size: 14px; flex: none; }
-.config-body h3.first { margin-top: 0; }
-.config-body label.check { display: flex; align-items: center; gap: 6px; margin: 2px 0 8px; }
+/* The project-wide settings footer, pinned to the bottom of the studies panel; the editor opens above its header. */
+.settings-foot { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; max-height: 60%; border-top: 1px solid var(--border); }
+.settings-head { flex: none; display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; border-radius: 0;
+  background: transparent; text-align: left; cursor: pointer; }
+.settings-head:hover { background: var(--row-hover); }
+.settings-head.open { background: var(--row-selected); }
+.settings-head .gear { width: 34px; text-align: center; color: var(--muted); font-size: 14px; flex: none; }
+.settings-head .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-head .label small { color: var(--muted); margin-left: 6px; }
+/* The same « chevron as the stimulus editor; the settings open upward, so it points up when closed and down when open. */
+.settings-head .chevron { flex: none; display: inline-block; color: var(--muted); font-size: 13px; line-height: 1; transform: rotate(90deg); }
+.settings-head.open .chevron { transform: rotate(-90deg); }
+.settings-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 10px; }
+.settings-body h3 { margin-top: 10px; }
+.settings-body .field { flex-direction: column; align-items: stretch; gap: 2px; }
+.settings-body .field > label { width: auto; }
+.settings-body .field > select.grow { max-width: none; width: 100%; }
+.settings-body label.check { display: flex; align-items: center; gap: 6px; margin: 2px 0 8px; }
+.settings-body .row.kv { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-bottom: 6px; }
+.settings-body .row.kv input { flex: 1 1 60px; min-width: 0; }
+.settings-body .row.kv button { margin-left: auto; }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
 .status { width: 16px; text-align: center; font-weight: 700; }
 .status.ok { color: var(--ok); } .status.error { color: var(--err); } .status.running { color: var(--accent); }
