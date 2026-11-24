@@ -192,6 +192,14 @@ def _netlist_path(schematic: Path) -> Path:
     return sibling
 
 
+def _unique_names(names: Any) -> list[str]:
+    """Names in order, de-duplicated case-insensitively, first spelling kept."""
+    seen: dict[str, str] = {}
+    for name in names:
+        seen.setdefault(name.lower(), name)
+    return list(seen.values())
+
+
 def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     """Net names and component designators for the pickers, or ``available: false`` with a reason."""
     schematic = _schematic(root, relative)
@@ -203,9 +211,13 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
         nets = [net.spellings[0] if net.spellings else net.name for net in netlist.nets()]
         components = [element.designator for element in netlist.elements()]
         currents = probe_entries(netlist)
+        models = {
+            statements[0].name: _unique_names(p.name for st in statements for p in st.params)
+            for statements in netlist.models.values()
+        }
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components, "currents": currents}
+    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models}
 
 
 def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:

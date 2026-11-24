@@ -10,19 +10,21 @@ import { editableProbes, probesOf } from "./probes.js";
 export const Combo = {
   props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean },
   emits: ["update:modelValue", "commit"],
-  data() { return { open: false, typed: false, active: -1 }; },
+  data() { return { open: false, typed: false, active: -1, draft: null }; },
   computed: {
+    // What the input shows: the text being typed, which a one-way bound parent need not echo back.
+    text() { return this.draft ?? this.modelValue; },
     // Until the user types, show every option (so a filled field can be re-picked).
     filtered() {
-      const needle = this.typed ? this.modelValue.trim().toLowerCase() : "";
+      const needle = this.typed ? this.text.trim().toLowerCase() : "";
       return this.options.filter((option) => option.toLowerCase().includes(needle));
     },
   },
   methods: {
-    onInput(event) { this.typed = true; this.active = -1; this.open = true; this.$emit("update:modelValue", event.target.value); },
+    onInput(event) { this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
     onFocus() { this.typed = false; this.open = true; },
-    onBlur() { this.open = false; if (this.commitOnBlur && this.modelValue.trim()) this.$emit("commit", this.modelValue.trim()); },
-    pick(option) { this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.$emit("commit", option); },
+    onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && text) this.$emit("commit", text); },
+    pick(option) { this.draft = null; this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.$emit("commit", option); },
     onKey(event) {
       const count = this.filtered.length;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -34,13 +36,13 @@ export const Combo = {
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (this.open && this.active >= 0 && this.filtered[this.active] !== undefined) this.pick(this.filtered[this.active]);
-        else { this.open = false; if (this.modelValue.trim()) this.$emit("commit", this.modelValue.trim()); }
+        else { this.open = false; const text = this.text.trim(); this.draft = null; if (text) this.$emit("commit", text); }
       } else if (event.key === "Escape") { this.open = false; }
     },
   },
   template: `
     <span class="combo">
-      <input :value="modelValue" :placeholder="placeholder" :aria-label="label" autocomplete="off" role="combobox"
+      <input :value="text" :placeholder="placeholder" :aria-label="label" autocomplete="off" role="combobox"
              :aria-expanded="open && filtered.length > 0" @input="onInput" @focus="onFocus" @blur="onBlur" @keydown="onKey">
       <ul v-if="open && filtered.length" class="combo-list" role="listbox">
         <li v-for="(option, i) in filtered" :key="option" role="option" :class="{ active: i === active }"
@@ -54,6 +56,8 @@ export const Combo = {
 export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions }) {
   const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
   const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
+  // Top-level models of the netlist: name as written -> parameter names on its card.
+  const models = computed(() => (netlist.value && netlist.value.available ? netlist.value.models || {} : {}));
   const currentEntries = computed(() => (netlist.value && netlist.value.available ? netlist.value.currents || [] : []));
   const newCurrent = ref("");
 
@@ -68,8 +72,22 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     return unused("current", [...currentEntries.value, ...harness.filter((h) => !currentEntries.value.some((c) => sameName(c, h)))]);
   });
   function refOptions(index) {
-    const used = (study.value.parameters || []).filter((_, i) => i !== index).map((p) => p.ref || "");
+    const used = (study.value.parameters || []).filter((p, i) => i !== index && !isModelEntry(p)).map((p) => p.ref || "");
     return components.value.filter((c) => !used.some((u) => sameName(u, c)));
+  }
+
+  const isModelEntry = (p) => "model" in p;
+  // Model names not chosen by the study's other model entries.
+  function modelOptions(index) {
+    const used = (study.value.parameters || []).filter((p, i) => i !== index && isModelEntry(p)).map((p) => p.model || "");
+    return Object.keys(models.value).filter((m) => !used.some((u) => sameName(u, m)));
+  }
+  // The entry's model's known parameter names, minus those already on the entry (other than `name`).
+  function paramNameOptions(parameter, name) {
+    const key = Object.keys(models.value).find((m) => sameName(m, parameter.model || ""));
+    if (key === undefined) return [];
+    const others = Object.keys(parameter.params || {}).filter((k) => k !== name);
+    return models.value[key].filter((n) => !others.some((o) => sameName(o, n)));
   }
 
   function addProbe(text, kind = "voltage") {
@@ -82,6 +100,10 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   function addParameter() {
     if (!study.value.parameters) study.value.parameters = [];
     study.value.parameters.push({ ref: "" });
+  }
+  function addModelParameter() {
+    if (!study.value.parameters) study.value.parameters = [];
+    study.value.parameters.push({ model: "" });
   }
   function setValue(parameter, text) {
     if (text === "") delete parameter.value; else parameter.value = text;
@@ -259,7 +281,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, newCurrent, refOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
   };

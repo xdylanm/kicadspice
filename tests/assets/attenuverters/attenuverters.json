@@ -1,0 +1,32 @@
+{
+  "project": "attenuverters.kicad_sch",
+  "studies": [
+    {
+      "id": "nominal",
+      "name": "Nominal",
+      "type": "op",
+      "probes": ["/YA"],
+      "sources": [
+        {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+        {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+        {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": 1},
+        {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": 1},
+        {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": 1}
+      ]
+    },
+    {
+      "id": "wiper_low",
+      "name": "RV1 wiper at 0.2",
+      "type": "op",
+      "probes": ["/YA"],
+      "parameters": [{"model": "__RV1", "params": {"position": "0.2"}}],
+      "sources": [
+        {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+        {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+        {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": 1},
+        {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": 1},
+        {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": 1}
+      ]
+    }
+  ]
+}

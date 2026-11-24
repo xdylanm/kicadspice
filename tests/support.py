@@ -64,6 +64,15 @@ CLK_RAILS = [
     {"name": "p5", "type": "V", "nets": ["+5V", "GND"], "DC": 5},
 ]
 
+# attenuverters has no sources either: rails plus a DC input on each stage.
+ATTENUVERTER_SOURCES = [
+    {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+    {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+    {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": 1},
+    {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": 1},
+    {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": 1},
+]
+
 _reason = sim_unavailable_reason()
 needs_sim = pytest.mark.skipif(_reason is not None, reason=_reason or "")
 

@@ -230,6 +230,32 @@ def test_netlist_info_missing_netlist(root):
     assert info["reason"]
 
 
+def test_netlist_info_lists_models_and_their_params(tmp_path):
+    shutil.copytree(ASSETS / "attenuverters", tmp_path / "attenuverters")
+    info = projects.netlist_info(tmp_path, "attenuverters/attenuverters.kicad_sch")
+    assert info["models"] == {name: ["r", "position"] for name in ("__RV1", "__RV2", "__RV3")}
+
+
+def test_netlist_info_without_models(root):
+    assert projects.netlist_info(root, DIVIDER)["models"] == {}
+
+
+def test_netlist_info_unavailable_has_no_models(root):
+    (root / "basic_R_divider" / "basic_R_divider.cir").unlink()
+    assert "models" not in projects.netlist_info(root, DIVIDER)
+
+
+def test_model_entry_round_trips_through_the_api(client):
+    entry = {"model": "__RV1", "params": {"position": "0.2"}}
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    config = loaded["config"]
+    config["studies"][0]["parameters"] = [entry]
+    saved = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": config, "version": loaded["version"]})
+    assert saved.status_code == 200
+    reloaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    assert reloaded["config"]["studies"][0]["parameters"] == [entry]
+
+
 # --- run --------------------------------------------------------------------------------
 
 
