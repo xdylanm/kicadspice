@@ -217,7 +217,12 @@ def run_operating_point(
         temporary_netlist, vectors = _prepare(
             netlist_path, ".op", parameters, output_directory, sources, simulator, currents
         )
-        raw = read_raw(run_ngspice(temporary_netlist, "operating-point analysis", init=simulator_init(simulator)))
+        search_dir = netlist_path.parent.resolve()
+        raw = read_raw(
+            run_ngspice(
+                temporary_netlist, "operating-point analysis", init=simulator_init(simulator), search_dir=search_dir
+            )
+        )
         return _read_probes(raw, voltages, vectors, "operating-point", lambda wave: float(wave[0]))
 
 
@@ -249,7 +254,10 @@ def simulate_transient(
     temporary_netlist, vectors = _prepare(
         netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator, currents
     )
-    raw = read_raw(run_ngspice(temporary_netlist, "transient analysis", init=simulator_init(simulator)))
+    search_dir = netlist_path.parent.resolve()
+    raw = read_raw(
+        run_ngspice(temporary_netlist, "transient analysis", init=simulator_init(simulator), search_dir=search_dir)
+    )
     try:
         times = [float(t) for t in raw.get_wave("time")]
     except KeyError:

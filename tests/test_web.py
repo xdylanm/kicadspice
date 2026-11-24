@@ -682,7 +682,7 @@ def test_run_uses_saved_simulator_settings(root, monkeypatch):
     seen = []
     real = cli_module.run_ngspice
 
-    def recording(netlist, description, timeout=300.0, init=""):
+    def recording(netlist, description, timeout=300.0, init="", **kwargs):
         seen.append(init)
         return real(netlist, description, timeout, init)
 
