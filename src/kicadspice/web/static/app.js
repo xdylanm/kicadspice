@@ -199,6 +199,20 @@ const App = {
 
           <h3>Parameters</h3>
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
+            <template v-if="isModelEntry(p)">
+              <div class="row">
+                <Combo v-model="p.model" :options="modelOptions(i)" placeholder="model (e.g. __RV1)" label="model" />
+                <button @click="study.parameters.splice(i, 1)">Remove</button>
+                <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
+              </div>
+              <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
+                <Combo :model-value="name" :options="paramNameOptions(p, name)" placeholder="name" label="param name" commit-on-blur @commit="renameParam(p, name, $event)" />
+                <span>=</span>
+                <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
+                <button @click="removeParam(p, name)">&times;</button>
+              </div>
+            </template>
+            <template v-else>
             <div class="row">
               <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" />
               <button @click="study.parameters.splice(i, 1)">Remove</button>
@@ -221,8 +235,10 @@ const App = {
               <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
               <button @click="removeParam(p, name)">&times;</button>
             </div>
+            </template>
           </div>
           <button @click="addParameter">+ Add parameter</button>
+          <button @click="addModelParameter">+ Add model parameter</button>
 
           <h3>Test harness sources</h3>
           <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">

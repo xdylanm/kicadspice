@@ -15,7 +15,7 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one empty `op` study |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
-| `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components", "currents"}` or `{"available": false, "reason"}` |
+| `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components", "currents", "models"}` or `{"available": false, "reason"}` |
 | `GET /api/projects/netlist/status?path=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}}` (below) |
 | `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
@@ -36,6 +36,8 @@ unchanged) and returns the new status.
 
 `netlist` lists in `currents` the current probe entries its top-level elements
 support (`R1`, `V1`, and one per transistor terminal, such as `Q1:c`).
+`models` maps each top-level `.model` name to its parameter names in card order
+(`{"__RV1": ["r", "position"]}`); it is `{}` when the netlist has none.
 
 `version` is an opaque token (the config file's mtime in nanoseconds); send
 back the one you last received. `config` returns a study's list-form `probes` as

@@ -46,6 +46,8 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
     Whether the element supports the setting is netlistmod's call; its error is re-raised
     naming the ref and parameter so the study's error explains what failed.
     """
+    if "model" in parameter:
+        return _apply_model_parameter(netlist, parameter)
     ref = parameter["ref"]
     if "value" in parameter:
         try:
@@ -70,6 +72,17 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
                 netlist = netlist.set_param(ref, name, setting)
         except SpiceNetlistError as error:
             raise type(error)(f"Cannot set parameter {name!r}={setting!r} on {ref!r}: {error}") from error
+    return netlist
+
+
+def _apply_model_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
+    """Apply a model entry: each param in order on the model's `.model` card (netlistmod decides)."""
+    model = parameter["model"]
+    for name, setting in parameter["params"].items():
+        try:
+            netlist = netlist.set_model_param(model, name, setting)
+        except SpiceNetlistError as error:
+            raise type(error)(f"Cannot set parameter {name!r}={setting!r} on model {model!r}: {error}") from error
     return netlist
 
 
@@ -377,6 +390,9 @@ def validate_config(data: dict[str, Any]) -> None:
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
                         "must be an object."
                     )
+                if "model" in parameter:
+                    _validate_model_entry(study_id, param_index, parameter)
+                    continue
                 if not parameter.get("ref"):
                     raise ConfigError(
                         f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
@@ -407,6 +423,25 @@ def validate_config(data: dict[str, Any]) -> None:
                             f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
                             "'params' must be a non-empty object of non-empty string names to non-empty string settings."
                         )
+
+
+def _validate_model_entry(study_id: str, index: int, parameter: dict[str, Any]) -> None:
+    """Structural checks for a `{"model", "params"}` entry."""
+    prefix = f"Study {study_id!r} has a malformed 'parameters' entry at index {index}: "
+    if "ref" in parameter:
+        raise ConfigError(prefix + "must name either a 'ref' or a 'model', not both.")
+    if not _is_text(parameter["model"]):
+        raise ConfigError(prefix + "'model' must be a non-empty string.")
+    if "value" in parameter or _source_settings(parameter):
+        raise ConfigError(prefix + "a model entry takes only 'params', not 'value', 'dc' or 'ac'.")
+    settings = parameter.get("params")
+    if not isinstance(settings, dict) or not settings or not all(
+        _is_text(k) and _is_text(v) for k, v in settings.items()
+    ):
+        raise ConfigError(
+            prefix + "a model entry needs 'params': a non-empty object of non-empty string names to "
+            "non-empty string settings."
+        )
 
 
 def resolve_schematic(config_path: Path, project: str) -> Path:

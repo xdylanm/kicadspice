@@ -295,9 +295,26 @@ Whether `ref` can take them is up to netlistmod (e.g. `dc` on a resistor fails
 that study with netlistmod's message). `ac` only affects the netlist; `op`
 studies report the DC solution.
 
+A KiCad potentiometer is exported as a top-level `.model` card used by an `A`
+element (`.model __RV1 potentiometer( r=100k position=0.5 )`), which takes no
+parameters on its own line. Target the model with `model` instead of `ref`
+(see `tests/assets/attenuverters`):
+
+```json
+"parameters": [{"model": "__RV1", "params": {"position": "0.2"}}]
+```
+
+A model entry takes only `params` (no `value`, `dc` or `ac`); a name the card
+doesn't list is added to it. Model names match case-insensitively. Only
+top-level models in the exported netlist can be targeted, not models in
+included libraries or subcircuits. A model shared by several elements changes
+all of them. An unknown model, or a setting netlistmod refuses, fails only
+that study, naming the model and parameter.
+
 `parameters` is optional; a study without it runs unmodified. Each entry
-must be an object with a non-empty `ref` and at least one of `value`, `params`,
-`dc`, `ac` (`value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings).
+must be an object with either a non-empty `ref` (and at least one of `value`, `params`,
+`dc`, `ac`: `value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings)
+or a non-empty `model` with `params` (never both `ref` and `model`).
 A structurally malformed entry is a config-level failure reported before any
 study runs.
 
@@ -426,7 +443,10 @@ In the UI:
    autocomplete, or enter any text. Parameter rows take a `ref` (autocompleted from the netlist's
    components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC and
    AC fields; if they are left on another kind of ref they are
-   highlighted as a warning so you can clear them. If the
+   highlighted as a warning so you can clear them. **+ Add model parameter**
+   adds a model row instead: pick a model from the netlist's `.model` cards
+   (e.g. `__RV1`), then **+ param** rows whose names are suggested from that
+   model's card (any name is accepted) with a setting each. If the
    `<name>.cir` netlist has not been exported yet, these are free text.
    For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
    SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**

@@ -9,7 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
-from tests.support import CLK_RAILS, needs_sim
+from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, needs_sim, library_path, localized_project
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -1138,3 +1138,135 @@ def test_run_without_flag_does_not_export(tmp_path, monkeypatch, capsys, divider
     assert main(["run", str(config)]) == 0
     assert not calls.exists()
     assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.5)
+
+
+# --- model parameters (set parameters on a .model card) ---
+
+ATT_DIR = Path(__file__).parent / "assets" / "attenuverters"
+ATT_NETLIST = ATT_DIR / "attenuverters.cir"
+ATT_SCHEMATIC = ATT_DIR / "attenuverters.kicad_sch"
+
+
+def _att_prepared(parameters: list[dict]) -> str:
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        return cli._prepare_netlist(ATT_NETLIST, ".op", parameters, directory).read_text()
+
+
+def _model_line(text: str, name: str) -> str:
+    return next(l for l in text.splitlines() if l.lower().startswith(f".model {name.lower()} "))
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"ref": "ARV1", "model": "__RV1", "params": {"position": "0.2"}},
+        {"model": "", "params": {"position": "0.2"}},
+        {"model": 5, "params": {"position": "0.2"}},
+        {"model": "__RV1"},
+        {"model": "__RV1", "params": {}},
+        {"model": "__RV1", "params": ["position"]},
+        {"model": "__RV1", "params": {"position": 0.2}},
+        {"model": "__RV1", "params": {"position": "0.2"}, "value": "1k"},
+        {"model": "__RV1", "params": {"position": "0.2"}, "dc": "1"},
+        {"model": "__RV1", "params": {"position": "0.2"}, "DC": "1"},
+        {"model": "__RV1", "params": {"position": "0.2"}, "ac": "1"},
+    ],
+)
+def test_run_rejects_malformed_model_entries(tmp_path, capsys, entry):
+    config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
+
+    assert main(["run", str(config_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "malformed 'parameters' entry" in captured.err
+
+
+def test_model_entry_is_accepted_without_checking_the_model():
+    study = op_study(parameters=[{"model": "__NOPE", "params": {"anything": "1"}}])
+    cli.validate_config({"project": str(DIVIDER_SCHEMATIC), "studies": [study]})
+
+
+def test_prepare_netlist_sets_model_param_on_that_model_only():
+    text = _att_prepared([{"model": "__RV1", "params": {"position": "0.2"}}])
+
+    assert "position=0.2" in _model_line(text, "__RV1")
+    assert "position=0.5" in _model_line(text, "__RV2")
+    assert "position=0.5" in _model_line(text, "__RV3")
+
+
+def test_prepare_netlist_matches_model_name_in_any_case():
+    lower = _att_prepared([{"model": "__rv1", "params": {"position": "0.2"}}])
+    upper = _att_prepared([{"model": "__RV1", "params": {"position": "0.2"}}])
+
+    assert lower == upper
+
+
+def test_prepare_netlist_adds_unlisted_model_param():
+    text = _att_prepared([{"model": "__RV1", "params": {"tc1": "0.001"}}])
+
+    line = _model_line(text, "__RV1")
+    assert "tc1=0.001" in line and "position=0.5" in line
+
+
+def test_prepare_netlist_applies_model_and_component_entries_in_order():
+    text = _att_prepared([{"ref": "R1a1", "value": "47k"}, {"model": "__RV1", "params": {"position": "0.2"}}])
+
+    assert next(l for l in text.splitlines() if l.startswith("R1a1")).endswith("47k")
+    assert "position=0.2" in _model_line(text, "__RV1")
+
+
+def test_model_edit_errors_name_model_and_parameter_and_reason():
+    with pytest.raises(cli.SpiceNetlistError) as unknown:
+        _att_prepared([{"model": "__RV9", "params": {"position": "0.2"}}])
+    assert "'__RV9'" in str(unknown.value) and "no model" in str(unknown.value)
+
+    with pytest.raises(cli.SpiceNetlistError) as bad:
+        _att_prepared([{"model": "__RV1", "params": {"position": "abc def"}}])
+    assert "'__RV1'" in str(bad.value) and "'position'" in str(bad.value)
+
+
+@pytest.fixture
+def att_project(tmp_path):
+    library = library_path()
+    if library is None:
+        pytest.skip("the openjellybean model library is unavailable")
+    return localized_project(ATT_DIR, tmp_path / "att_project", "attenuverters", library)
+
+
+@needs_sim
+def test_attenuverters_config_wiper_study_differs_from_nominal(tmp_path, capsys, att_project):
+    before = ATT_NETLIST.read_bytes()
+    config = json.loads((ATT_DIR / "attenuverters.json").read_text())
+    config["project"] = str(att_project)
+    config_path = write_config(tmp_path, config, "att.json")
+
+    assert main(["run", "--json", str(config_path)]) == 0
+
+    studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
+    assert studies["nominal"]["status"] == studies["wiper_low"]["status"] == "ok"
+    assert studies["nominal"]["probes"]["voltage"]["/YA"] != pytest.approx(
+        studies["wiper_low"]["probes"]["voltage"]["/YA"]
+    )
+    assert ATT_NETLIST.read_bytes() == before
+
+
+@needs_sim
+def test_unknown_model_fails_only_that_study(tmp_path, capsys, att_project):
+    def study(study_id, parameters):
+        return {"id": study_id, "name": study_id, "type": "op", "probes": ["/YA"],
+                "parameters": parameters, "sources": ATTENUVERTER_SOURCES}
+
+    config = {"project": str(att_project), "studies": [
+        study("bad", [{"model": "__RV9", "params": {"position": "0.2"}}]),
+        study("good", [{"model": "__RV1", "params": {"position": "0.2"}}]),
+    ]}
+    config_path = write_config(tmp_path, config, "att.json")
+
+    assert main(["run", "--json", str(config_path)]) == 1
+
+    studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
+    assert studies["bad"]["status"] == "error" and "__RV9" in studies["bad"]["error"]
+    assert studies["good"]["status"] == "ok"

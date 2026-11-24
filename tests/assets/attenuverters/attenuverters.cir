@@ -1,0 +1,22 @@
+.title KiCad schematic
+.include "jellybean.lib"
+.model __RV2 potentiometer( r=100k position=0.5 )
+.model __RV3 potentiometer( r=100k position=0.5 )
+.model __RV1 potentiometer( r=100k position=0.5 )
+Rfb1 Net-_U1B--_ /YB 100k
+Rnb1 /XB Net-_U1B--_ 100k
+Rga1 /XB Net-_U1B-+_ 100k
+R1b1 Net-_R1b1-Pad1_ Net-_U1B--_ 100k
+ARV2 Net-_R1b1-Pad1_ GND Net-_U1B-+_ __RV2
+Rs2 GND Net-_U1C-+_ 100k
+R1c1 /XC Net-_U1C--_ 100k
+Rs1 Net-_U1C-+_ /XC 100k
+Rfc1 Net-_U1C--_ /YC 100k
+XU1 /YA Net-_U1A--_ Net-_U1A-+_ +12V Net-_U1B-+_ Net-_U1B--_ /YB /YC Net-_U1C--_ Net-_U1C-+_ -12V +12V GND unconnected-_U1-Pad14_ TL074_OJ
+ARV3 /XC Net-_U1C-+_ GND __RV3
+ARV1 /XA Net-_U1A-+_ GND __RV1
+R1a1 /XA Net-_U1A--_ 100k
+Rfa1 Net-_U1A--_ /YA 100k
+C1 +12V GND 100n
+C2 GND -12V 100n
+.end
