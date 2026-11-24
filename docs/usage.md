@@ -128,6 +128,31 @@ kicadspice run --export-netlist study.json             # export the project's ne
   references, was saved after the netlist was written. The web UI flags this
   (see below). Changes to model libraries are not tracked.
 
+### Library paths
+
+A relative `.include` or `.lib` path in the netlist is resolved against the
+netlist's folder, so a netlist containing `.include "jellybean.lib"` finds
+`jellybean.lib` beside it; `.include "models/local.lib"` finds the file in the
+`models` subfolder. Absolute paths and KiCad project variables such as
+`${KIPRJMOD}` (expanded when KiCad exports the netlist) work unchanged. Runs
+still write their working files to a private temporary folder, not to the
+project.
+
+If ngspice can't find a library, the study reports an error such as:
+
+```
+ngspice could not find the library file(s): jellybean.lib. Relative .include/.lib
+paths are resolved against /path/to/project. Put the file(s) there, or reference
+them by an absolute path or a KiCad project variable (e.g. ${KIPRJMOD}) in the
+symbol's Sim.Library field and re-export the netlist.
+Simulator output:
+...
+```
+
+Copy the file into that folder, or point the symbol's `Sim.Library` field at
+it and re-export the netlist. Relative file names written by a `.control` block
+(such as `write out.raw`) are written to the netlist's folder.
+
 ## Simulator Settings
 
 An optional top-level `simulator` object holds ngspice settings that apply to

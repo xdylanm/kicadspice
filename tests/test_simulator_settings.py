@@ -126,7 +126,7 @@ def logs(monkeypatch):
     seen: list[str] = []
     real = cli.run_ngspice
 
-    def recording(netlist, description, timeout=300.0, init=""):
+    def recording(netlist, description, timeout=300.0, init="", **kwargs):
         try:
             return real(netlist, description, timeout, init)
         finally:

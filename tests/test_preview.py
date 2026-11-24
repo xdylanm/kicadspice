@@ -100,7 +100,7 @@ def test_preview_ignores_home_init_file(tmp_path, monkeypatch):
     logs = []
     real = preview_module.run_ngspice
 
-    def recording(netlist, description, timeout=300.0, init=""):
+    def recording(netlist, description, timeout=300.0, init="", **kwargs):
         try:
             return real(netlist, description, timeout=timeout, init=init)
         finally:

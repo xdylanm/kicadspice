@@ -1,0 +1,7 @@
+.title relative include
+.include "local.lib"
+V1 in 0 DC 5
+XR1 in out loadres
+R2 out 0 1k
+R3 aux 0 1k
+.end

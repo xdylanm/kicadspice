@@ -90,3 +90,28 @@ def test_home_init_file_is_ignored(monkeypatch, tmp_path):
     assert "No compatibility mode selected" in netlist.with_suffix(".log").read_text()
     run_ngspice(netlist, "op", init="set ngbehavior=hs\n")
     assert "Compatibility modes selected: hs" in netlist.with_suffix(".log").read_text()
+
+
+def test_search_dir_is_the_working_directory(monkeypatch, tmp_path, netlist):
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, 'pwd > "$RAW"\n')))
+    search = tmp_path / "project"
+    search.mkdir()
+    assert run_ngspice(netlist, "op", search_dir=search).read_text().strip() == str(search.resolve())
+    assert run_ngspice(netlist, "op").read_text().strip() == str(netlist.parent.resolve())
+    assert (netlist.parent / ".spiceinit").is_file() and not (search / ".spiceinit").exists()
+
+
+def test_missing_include_message(monkeypatch, tmp_path, netlist):
+    body = (
+        'echo "Error: Could not find include file a.lib" > "$LOG"\n'
+        'echo "error: could not find include file b.lib" >> "$LOG"\n'
+        'echo "Error: Could not find include file a.lib" >> "$LOG"\nexit 1\n'
+    )
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, body)))
+    with pytest.raises(RuntimeError) as info:
+        run_ngspice(netlist, "op", search_dir=tmp_path)
+    message = str(info.value)
+    assert "library file(s): a.lib, b.lib." in message
+    assert str(tmp_path) in message and "absolute path" in message
+    assert message.index("a.lib") < message.index("Simulator output:")
+    assert "Could not find include file" in message.split("Simulator output:")[1]
