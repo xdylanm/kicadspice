@@ -107,7 +107,7 @@ from the stimulus's own timing: one period for `PULSE` (`td + per`) and `SIN`
 (`td + 1/f`), one modulation period for `SFFM`/`AM`, `td2 + 5·tau2` for `EXP`,
 the point sequence (plus one repeat with `r`) for `PWL`, `200·nt` for
 `TRNOISE` and `td + 50·ts` for `TRRANDOM`. Defaults that depend on the analysis
-are written out as if TSTOP = 1 ms and TSTEP = 1 µs (for the preview only).
+are written out as if TSTOP = 1ms and TSTEP = 1µs (for the preview only).
 `random` is true for `TRNOISE`/`TRRANDOM`, whose preview is one random sample.
 An invalid stimulus or an ngspice error is a `422` `{"error"}` with the
 message. Nothing is written under the root and nothing is kept.

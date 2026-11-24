@@ -6,13 +6,17 @@ The hover time is held per x-group (`views[group].hover`) and passed to each til
 
 **Goals:** draw the horizontal half of the crosshair and change the label format, with minimal change to the overlay plumbing.
 
-**Non-Goals:** snapping the crosshair to sample points; moving the label next to the crosshair point (it stays in its current `.hover-tag` position); changing cursor (X1/X2, Y1/Y2) drawing.
+Also make every displayed unit compact (see the "Unit display" requirement) and put X1/X2 in the hover label's comma form.
+
+**Non-Goals:** CLI text output (handled separately later); values typed in configs or SPICE syntax (e.g. `"5 AC 1"`); snapping the crosshair to sample points; moving the label next to the crosshair point (it stays in its current `.hover-tag` position); changing cursor (X1/X2, Y1/Y2) drawing.
 
 ## Decisions
 
 - **Pass the value in the overlay, computed by the tile.** Extend the overlay shape to `{ hover: t | null, hoverValue: v | null, x, y }`. `workspace.js` sets `hoverValue` from the same `plotted(t)` used for the label, so line and label always agree. *Alternative:* interpolate inside `plot.js` from `data` — duplicates the interpolation and could drift from the label.
 - **Same style as the vertical line.** Reuse `theme.crosshair` and the `[3, 3]·dpr` dash; draw at `Math.round(yPos(v)) + 0.5` and skip when `v` is null/non-finite or `!inY(p)`, mirroring the Y cursor check. `NO_OVERLAY` gains `hoverValue: null` so the PNG path still draws no crosshair.
 - **Label format.** `hoverText` returns `` `${siFormat(t, "s")}, ${valueText}` `` where `valueText` is `—` or `siFormat(value, unit)`. The `≈` prefix the tag shows today on decimated data is dropped; the X-cursor readout keeps its own `≈`.
+- **Compact units in one place.** `siFormat` itself drops the space (`${n}${prefix}${unit}`, zero → `0${unit}`), and the `sep` parameter added during review is removed, so every caller — readouts, gate stats, values tile, stimulus preview — becomes compact together, matching `siTicks`. *Alternative:* pass a compact flag at each call site — easy to miss one and leaves two styles alive.
+- **X1/X2 comma form.** The readout's X1/X2 text changes from `` `${time}  ${value}` `` to `` `${time}, ${value}` ``; `value()` keeps its `≈` and `—`.
 
 ## Risks / Trade-offs
 

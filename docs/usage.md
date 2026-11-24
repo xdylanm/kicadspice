@@ -100,8 +100,8 @@ models lack `ig` or `ib`), the study fails naming the probe.
 Signs are ngspice's: a current is positive flowing into an element's first node
 and out of its second, as written on its netlist line, and into a transistor at
 the named terminal. A source that powers the circuit therefore reads negative:
-in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10 kΩ resistors), `I(R1)` is
-250 µA and `I(V1)` is −250 µA.
+in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10kΩ resistors), `I(R1)` is
+250µA and `I(V1)` is −250µA.
 
 ## Exporting the Netlist
 
@@ -448,8 +448,8 @@ In the UI:
    keeping no reference to the file. The larger preview shows the time span and
    min/max, or the validation/ngspice error (which does not block saving).
    Previews are framed by the stimulus's own timing (for example one period),
-   and any default that depends on the analysis is assumed for TSTOP = 1 ms
-   and TSTEP = 1 µs, so `SIN(0 1)` previews as one 1 kHz period; the run
+   and any default that depends on the analysis is assumed for TSTOP = 1ms
+   and TSTEP = 1µs, so `SIN(0 1)` previews as one 1kHz period; the run
    itself uses the study's analysis. Values are saved as typed, untouched
    values keep their JSON type, and switching function and back restores what
    you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
@@ -506,8 +506,10 @@ In the UI:
    and full resolution once you zoom in far enough. Plots follow the system's
    light or dark theme.
 
-   **Cursors and measurements.** Hovering over a plot shows a dashed line at
-   that time in every tile of its group, with each tile's value. **X1|2** in a
+   **Cursors and measurements.** Hovering over a plot shows a dashed crosshair:
+   a vertical line at that time in every tile of its group, and in each tile a
+   horizontal line at the trace's value there, labelled `time, value` (for
+   example `400µs, 1.25V`). **X1|2** in a
    tile header shows the group's time cursors X1 and X2 (in every tile of the
    group, starting at a third and two thirds of the visible range); drag the
    labelled tabs at the top of the plot to move them. **Y1|2** shows that

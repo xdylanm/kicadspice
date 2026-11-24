@@ -28,11 +28,11 @@ function prefixFor(magnitude) {
   return PREFIXES.find(([scale]) => magnitude >= scale * 0.9995) || PREFIXES[PREFIXES.length - 1];
 }
 
-// One SI value, e.g. siFormat(0.0015, "s") -> "1.5 ms".
+// One SI value in compact form (no space), e.g. siFormat(0.0015, "s") -> "1.5ms".
 export function siFormat(value, unit = "", digits = 4) {
-  if (value === 0) return `0 ${unit}`.trim();
+  if (value === 0) return `0${unit}`;
   const [scale, prefix] = prefixFor(Math.abs(value));
-  return `${Number((value / scale).toPrecision(digits))} ${prefix}${unit}`;
+  return `${Number((value / scale).toPrecision(digits))}${prefix}${unit}`;
 }
 
 // Tick labels sharing one prefix across the axis, with as many decimals as the step needs.
@@ -73,8 +73,8 @@ function themeTokens() {
 const GRID = { width: 1 };
 const TICKS = { width: 1, size: 4 };
 
-// overlay = { hover: t | null, x: { x1, x2 } | null, y: { y1, y2 } | null }
-const NO_OVERLAY = { hover: null, x: null, y: null };
+// overlay = { hover: t | null, hoverValue: v | null, x: { x1, x2 } | null, y: { y1, y2 } | null }
+const NO_OVERLAY = { hover: null, hoverValue: null, x: null, y: null };
 
 // Draw the crosshair and cursors on the plot's canvas (device px), clipped to the plotting area.
 function drawOverlay(u, overlay, theme) {
@@ -103,6 +103,16 @@ function drawOverlay(u, overlay, theme) {
       ctx.setLineDash([3 * dpr, 3 * dpr]);
       ctx.beginPath(); ctx.moveTo(p, top); ctx.lineTo(p, bottom); ctx.stroke();
       ctx.setLineDash([]);
+    }
+    const v = overlay.hoverValue;
+    if (v !== null && v !== undefined && Number.isFinite(v)) {
+      const q = Math.round(yPos(v)) + 0.5;
+      if (inY(q)) {
+        ctx.strokeStyle = theme.crosshair;
+        ctx.setLineDash([3 * dpr, 3 * dpr]);
+        ctx.beginPath(); ctx.moveTo(left, q); ctx.lineTo(right, q); ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
   const tab = (x, y, w, h, label, colour) => {

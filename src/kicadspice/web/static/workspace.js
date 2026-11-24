@@ -149,7 +149,7 @@ const WaveformPlot = {
   props: { tile: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object },
   emits: ["x-range", "fit", "hover", "x-cursor", "x-release", "y-cursor"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
-  data() { return { failure: "", dataVersion: 0, decimated: false, exact: null, measureError: "" }; },
+  data() { return { failure: "", dataVersion: 0, exact: null, measureError: "" }; },
   computed: {
     runId() { return runProbe(this.result, this.tile.probe, this.tile.probeKind) !== null ? this.result.run_id : null; },
     unit() { return UNIT[this.tile.probeKind] || "V"; },
@@ -161,6 +161,7 @@ const WaveformPlot = {
     overlay() {
       return {
         hover: this.runId ? this.view.hover : null,
+        hoverValue: this.runId && this.view.hover !== null && this.view.hover !== undefined ? this.plotted(this.view.hover) : null,
         x: this.xCursors ? { x1: this.xCursors.x1, x2: this.xCursors.x2 } : null,
         y: this.yCursors ? { y1: this.yCursors.y1, y2: this.yCursors.y2 } : null,
       };
@@ -169,7 +170,7 @@ const WaveformPlot = {
       const t = this.view.hover;
       if (!this.runId || t === null || t === undefined) return "";
       const value = this.plotted(t);
-      return `${siFormat(t, "s")}  ${value === null ? "—" : (this.decimated ? "≈" : "") + siFormat(value, this.unit)}`;
+      return `${siFormat(t, "s")}, ${value === null ? "—" : siFormat(value, this.unit)}`;
     },
     // The readout strip: X cursors with values and gate statistics, then Y cursors.
     readout() {
@@ -185,8 +186,8 @@ const WaveformPlot = {
           const v = this.plotted(t);
           return v === null ? "—" : `≈${siFormat(v, unit)}`;
         };
-        items.push({ label: "X1", text: `${siFormat(c.x1, "s")}  ${value(0, c.x1)}`, cls: "xc" });
-        items.push({ label: "X2", text: `${siFormat(c.x2, "s")}  ${value(1, c.x2)}`, cls: "xc" });
+        items.push({ label: "X1", text: `${siFormat(c.x1, "s")}, ${value(0, c.x1)}`, cls: "xc" });
+        items.push({ label: "X2", text: `${siFormat(c.x2, "s")}, ${value(1, c.x2)}`, cls: "xc" });
         items.push({ label: "ΔX", text: siFormat(dx, "s") });
         items.push({ label: "1/ΔX", text: dx === 0 ? "—" : siFormat(1 / dx, "Hz") });
         const gate = exact ? exact.gate : null;
@@ -281,7 +282,6 @@ const WaveformPlot = {
         if (!response.ok) { this.failure = response.status === 404 ? "gone" : (data.error || response.statusText); return; }
         this.failure = "";
         this.plot.setData(data.time, data.values);
-        this.decimated = data.decimated;
         this.dataVersion += 1;
         if (!this.y.manual) {
           const inside = data.values.filter((_, i) => data.time[i] >= range[0] && data.time[i] <= range[1]);
