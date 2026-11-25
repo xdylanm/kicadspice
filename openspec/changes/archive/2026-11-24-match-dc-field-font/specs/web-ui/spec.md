@@ -1,12 +1,13 @@
 ## ADDED Requirements
 
 ### Requirement: Editable field typography
-Every text input in the UI that the user can edit SHALL render its value in the same font family, font size
-and text color as the other editable inputs (for example net name pickers and parameter value fields), in
-both light and dark themes. Inputs placed inside a captioned field label (such as a source's `DC`, a part's
-`DC`/`AC`, or the transient `tstep`/`tstop`/`tstart` fields) SHALL NOT take on the caption's muted color or
-smaller size; the caption text itself MAY remain muted and smaller. An input inside a field shown in a
-warning state SHALL keep the warning colors.
+A text input placed inside a captioned field label (a source's `DC`, a part's `DC`/`AC`, and the transient
+`tstep`/`tstop`/`tstart` fields) SHALL render its value in the same font family, font size and text color as
+the standard editable inputs (for example net name pickers and parameter value fields), in both light and dark
+themes. Such an input SHALL NOT take on the caption's muted color or smaller size; the caption text itself MAY
+remain muted and smaller. An input inside a field shown in a warning state SHALL keep the warning colors. The
+expanded stimulus editor (its parameter grid and PWL point rows) is not a captioned field label in this sense
+and MAY keep its compact sizing.
 
 #### Scenario: Source DC value matches other editable fields
 - **WHEN** a harness source row shows its DC field with a value such as `12`
