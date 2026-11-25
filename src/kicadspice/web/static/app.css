@@ -221,3 +221,5 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 .desc-text { white-space: pre-wrap; cursor: text; overflow-wrap: anywhere; }
 .desc-edit { resize: vertical; font: inherit; }
 .desc-field > .grow { flex: 1; min-width: 0; max-width: 360px; }
+.param .reset-params { padding: 3px 6px; }
+.param .reset-params svg { display: block; width: 1lh; height: 1lh; }

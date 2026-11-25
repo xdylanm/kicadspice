@@ -39,7 +39,10 @@ outside netlistmod.
    designator/model in the netlist params is case-insensitive (`sameName`).
 4. **Trigger on the `Combo` `commit` event only** (`@commit` on the ref and model pickers, with
    `commit-on-blur`), never on `update:modelValue` or on load. This gives typed + blur/Enter and
-   pick, and keeps loading side-effect free. Duplicate commits are harmless because the merge is
+   pick, and keeps loading side-effect free. The handler compares the committed text with the
+   value the input held when it gained focus (case-insensitive, trimmed) and does nothing when they
+   match, so tabbing through an entry never changes it; the focus-time value is captured by the
+   template (e.g. a `@focusin` on the picker, or a `Combo` event carrying the original value). Duplicate commits are harmless because the merge is
    idempotent. If the merge adds nothing, nothing is marked dirty.
 5. **Reset is a second pure helper** (`resetParams(parameter, values)`): returns a fresh `params` that is
    exactly the netlist name → setting map for the part (netlist spelling and order); everything else

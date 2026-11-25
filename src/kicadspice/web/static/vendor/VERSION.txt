@@ -5,3 +5,6 @@ Replace deliberately; do not float versions.
 uPlot 1.6.32 (MIT) - uPlot.esm.js, uPlot.min.css
 Source: https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/
 Replace deliberately; do not float versions.
+
+Material Symbols "restore_page" (Apache-2.0) - inline SVG path in app.js (reset-params button)
+Source: https://github.com/google/material-design-icons/blob/master/symbols/web/restore_page/materialsymbolsoutlined/restore_page_24px.svg

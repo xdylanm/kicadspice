@@ -18,7 +18,7 @@ them in.
   - Params the entry already has (name matched case-insensitively) are never overwritten; only
     missing ones are added. Choosing a different ref/model later adds its missing params and removes
     nothing, so values are not lost when switching back.
-- Each component/model entry gets a small **Reset to defaults** button (with a tooltip) that replaces
+- Each component/model entry gets a reset button (Material Symbols `restore_page` icon, tooltip "Restore params to netlist values") that replaces
   the entry's params with exactly that part's netlist params and values, clearing leftovers from a
   previous part or added by hand. Ctrl+Z (Cmd+Z) undoes resets, most recent first, while focus is not in
   a text input.

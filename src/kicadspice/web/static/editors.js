@@ -1,16 +1,17 @@
 // Study editors: the suggestion combo box and the editing logic for probes, parameters and
 // test-harness sources. The markup lives in the App template; this module holds the behaviour.
-import { computed, ref } from "./vendor/vue.esm-browser.prod.js";
+import { computed, ref, toRaw } from "./vendor/vue.esm-browser.prod.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
 import { editableProbes, probesOf } from "./probes.js";
 
 // Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
 // list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
-// text (Enter, picking an item, and blur when `commitOnBlur`).
+// text (Enter, picking an item, and blur when `commitOnBlur`) and, as a second argument, the
+// value the input held when it gained focus (or since the last commit), "" if it never had focus.
 export const Combo = {
   props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean },
   emits: ["update:modelValue", "commit"],
-  data() { return { open: false, typed: false, active: -1, draft: null }; },
+  data() { return { open: false, typed: false, active: -1, draft: null, focusValue: "" }; },
   computed: {
     // What the input shows: the text being typed, which a one-way bound parent need not echo back.
     text() { return this.draft ?? this.modelValue; },
@@ -22,9 +23,10 @@ export const Combo = {
   },
   methods: {
     onInput(event) { this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
-    onFocus() { this.typed = false; this.open = true; },
-    onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && text) this.$emit("commit", text); },
-    pick(option) { this.draft = null; this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.$emit("commit", option); },
+    onFocus() { this.typed = false; this.open = true; this.focusValue = this.modelValue; },
+    commit(text) { const was = this.focusValue; this.focusValue = text; this.$emit("commit", text, was); },
+    onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && text) this.commit(text); },
+    pick(option) { this.draft = null; this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.commit(option); },
     onKey(event) {
       const count = this.filtered.length;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -36,7 +38,7 @@ export const Combo = {
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (this.open && this.active >= 0 && this.filtered[this.active] !== undefined) this.pick(this.filtered[this.active]);
-        else { this.open = false; const text = this.text.trim(); this.draft = null; if (text) this.$emit("commit", text); }
+        else { this.open = false; const text = this.text.trim(); this.draft = null; if (text) this.commit(text); }
       } else if (event.key === "Escape") { this.open = false; }
     },
   },
@@ -50,6 +52,28 @@ export const Combo = {
       </ul>
     </span>`,
 };
+
+// Autopopulation helpers (pure). `values` is a part's netlist settings, name -> text as written.
+// Adds the settings the params lack (names matched case-insensitively; the blank "" row blocks
+// nothing); never overwrites or deletes. Returns the names added.
+export function autopopulate(parameter, values) {
+  const have = Object.keys(parameter.params || {}).filter((k) => k !== "").map((k) => k.toLowerCase());
+  const added = Object.entries(values).filter(([name]) => !have.includes(name.toLowerCase()));
+  if (!added.length) return [];
+  if (!parameter.params) parameter.params = {};
+  for (const [name, text] of added) parameter.params[name] = text;
+  return added.map(([name]) => name);
+}
+
+// The params an entry would have after a reset: exactly the netlist's names, order and settings.
+export function resetParams(values) { return { ...values }; }
+
+// True when `params` already equals `values` in keys, order and settings.
+export function sameParams(params, values) {
+  const a = Object.entries(params || {});
+  const b = Object.entries(values);
+  return a.length === b.length && a.every(([k, v], i) => k === b[i][0] && v === b[i][1]);
+}
 
 // Editing behaviour for the selected study. `config`, `study`, `netlist`, `newProbe` and
 // `copyPrompt` are refs owned by the App.
@@ -89,6 +113,53 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     const others = Object.keys(parameter.params || {}).filter((k) => k !== name);
     return models.value[key].filter((n) => !others.some((o) => sameName(o, n)));
   }
+
+  // --- autopopulating params from the netlist ---
+  // The netlist's settings for the entry's ref or model (case-insensitive), or null if there are none.
+  function partValues(parameter, text) {
+    if (!netlist.value || !netlist.value.available || !netlist.value.params) return null;
+    const table = isModelEntry(parameter) ? netlist.value.params.models : netlist.value.params.components;
+    const name = text ?? (isModelEntry(parameter) ? parameter.model : parameter.ref) ?? "";
+    const key = Object.keys(table || {}).find((k) => sameName(k, name.trim()));
+    return key !== undefined && Object.keys(table[key]).length ? table[key] : null;
+  }
+  // On commit of a ref/model: add the part's missing params. Dirty follows from the config changing.
+  // Does nothing when the text is the value the input held on focus (case-insensitive, trimmed).
+  function autopopulateEntry(parameter, text, was) {
+    if (was !== undefined && sameName(was.trim(), text.trim())) return;
+    const values = partValues(parameter, text);
+    if (values) autopopulate(parameter, values);
+  }
+  const canReset = (parameter) => partValues(parameter) !== null;
+  const resetIsNoop = (parameter) => { const v = partValues(parameter); return !v || sameParams(parameter.params, v); };
+
+  // Reset-only undo history: {parameter (the entry), before (copy of its params or undefined)}.
+  const resetHistory = [];
+  function resetEntry(parameter) {
+    const values = partValues(parameter);
+    if (!values || sameParams(parameter.params, values)) return;
+    resetHistory.push({ parameter: toRaw(parameter), before: parameter.params ? { ...parameter.params } : undefined });
+    parameter.params = resetParams(values);
+  }
+  const clearResetHistory = () => { resetHistory.length = 0; };
+  function undoReset() {
+    while (resetHistory.length) {
+      const step = resetHistory.pop();
+      // Entries are compared unwrapped (toRaw) because the config holds reactive proxies.
+      const entries = ((config.value && config.value.studies) || []).flatMap((st) => st.parameters || []);
+      const entry = entries.find((p) => toRaw(p) === step.parameter);
+      if (!entry) continue; // its entry was removed
+      if (step.before === undefined) delete entry.params; else entry.params = step.before;
+      return true;
+    }
+    return false;
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() !== "z" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+    const t = event.target;
+    if (t && t.closest && (t.closest("input, textarea") || t.isContentEditable)) return;
+    if (undoReset()) event.preventDefault();
+  });
 
   function addProbe(text, kind = "voltage") {
     const input = kind === "current" ? newCurrent : newProbe;
@@ -282,6 +353,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
     probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
   };

@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from netlistmod import Dialect, Netlist, SpiceNetlistError
+from netlistmod import Dialect, Formula, Netlist, SpiceNetlistError
 
 from kicadspice.cli import (
     STUDY_ERRORS,
@@ -200,6 +200,23 @@ def _unique_names(names: Any) -> list[str]:
     return list(seen.values())
 
 
+def _setting_text(param: Any) -> str:
+    """A parameter's setting as written; netlistmod's ``Formula.text`` lacks its braces."""
+    value = param.value
+    return "{" + value.text + "}" if isinstance(value, Formula) else value.text
+
+
+def _param_settings(params: Any) -> dict[str, str]:
+    """Name -> setting text in order; a repeated name (any case) keeps its first spelling and setting."""
+    seen: dict[str, str] = {}
+    settings: dict[str, str] = {}
+    for param in params:
+        if param.name.lower() not in seen:
+            seen[param.name.lower()] = param.name
+            settings[param.name] = _setting_text(param)
+    return settings
+
+
 def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     """Net names and component designators for the pickers, or ``available: false`` with a reason."""
     schematic = _schematic(root, relative)
@@ -215,9 +232,20 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
             statements[0].name: _unique_names(p.name for st in statements for p in st.params)
             for statements in netlist.models.values()
         }
+        param_values = {
+            "components": {
+                element.designator: settings
+                for element in netlist.elements()
+                if (settings := _param_settings(element.params))
+            },
+            "models": {
+                statements[0].name: _param_settings(p for st in statements for p in st.params)
+                for statements in netlist.models.values()
+            },
+        }
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models}
+    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values}
 
 
 def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:

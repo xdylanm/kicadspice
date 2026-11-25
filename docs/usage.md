@@ -336,6 +336,16 @@ included libraries or subcircuits. A model shared by several elements changes
 all of them. An unknown model, or a setting netlistmod refuses, fails only
 that study, naming the model and parameter.
 
+In the web UI, picking (or typing and leaving) a `ref` or model name fills the
+entry's `params` from the netlist, with the settings as written (`XRV1` gives
+`R` = `100k`, `POS` = `0.2`). Parameters the entry already has are kept and
+never overwritten, and changing the `ref` or model only adds, never removes.
+The restore icon button (tooltip "Restore params to netlist values") next to
+**Remove** replaces the entry's params with exactly the netlist's (dropping
+any others); **Ctrl+Z** (Cmd+Z), outside a text field, undoes resets,
+latest first. Nothing is filled when a config is loaded or the netlist is
+unavailable, and filled values are unsaved edits like any other.
+
 `parameters` is optional; a study without it runs unmodified. Each entry
 must be an object with either a non-empty `ref` (and at least one of `value`, `params`,
 `dc`, `ac`: `value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings)
