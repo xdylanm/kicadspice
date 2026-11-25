@@ -10,7 +10,8 @@ colors on the label, and its input currently inherits them.
 
 **Goals:** restore normal input typography inside `.src` labels; keep caption and warning styling.
 
-**Non-Goals:** changing widths, layout, the caption style, markup in `app.js`, or the UIC checkbox.
+**Non-Goals:** changing widths, layout, the caption style, markup in `app.js`, the UIC checkbox, or the compact
+stimulus editor inputs (`.stim-grid`, `.pwl-row`), which already use `var(--text)` at 12px.
 
 ## Decisions
 

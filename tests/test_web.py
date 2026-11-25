@@ -770,3 +770,17 @@ def test_netlist_export_refuses_project_outside_root(root, tmp_path, monkeypatch
     response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
     assert response.status_code == 400 and "outside the project root" in response.json()["error"]
     assert not (outside / "x.cir").exists() and "sch export" not in (calls.read_text() if calls.exists() else "")
+
+
+def test_css_src_inputs_reset_to_field_typography():
+    import re
+    from importlib import resources
+
+    css = (resources.files("kicadspice.web") / "static" / "app.css").read_text()
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    reset = [body for sel, body in rules
+             if ".param .src input:not([type=\"checkbox\"])" in sel and ".analysis .src input:not([type=\"checkbox\"])" in sel]
+    assert reset, "missing .src text-input reset rule"
+    assert "font-size: 14px" in reset[0] and "color: var(--text)" in reset[0]
+    warn = [body for sel, body in rules if ".param .src.warn input" in sel]
+    assert warn and "color: var(--warn-text)" in warn[0]

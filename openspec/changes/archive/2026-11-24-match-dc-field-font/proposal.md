@@ -19,7 +19,8 @@ Source: https://github.com/xdylanm/kicadspice/issues/22
 - CSS-only; no change to data, API or editing behavior.
 
 **Assumptions:** the issue names only the source DC field. The part DC/AC and Analysis inputs are included
-because they have the same root cause and the same look. No other restyling is in scope.
+because they have the same root cause and the same look. No other restyling is in scope; in particular the
+expanded stimulus editor (parameter grid and PWL point inputs) keeps its compact 12px sizing.
 
 ## Capabilities
 
