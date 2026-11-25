@@ -38,7 +38,7 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 ## ADDED Requirements
 
 ### Requirement: Parameter autopopulation
-When the user commits a `ref` on a component entry (by picking it or by typing it and leaving or confirming the input) and the netlist is available, the UI SHALL add to the entry's `params` every parameter value the netlist information gives for that component (designator matched case-insensitively), in the order given. When the user commits a model name on a model entry, the UI SHALL do the same with that model's parameter values (model name matched case-insensitively). Added names SHALL be spelled as in the netlist and added settings SHALL be the text as given, unchanged.
+When the user commits a `ref` on a component entry (by picking it or by typing it and leaving or confirming the input) and the netlist is available, the UI SHALL add to the entry's `params` every parameter value the netlist information gives for that component (designator matched case-insensitively), in the order given. When the user commits a model name on a model entry, the UI SHALL do the same with that model's parameter values (model name matched case-insensitively). Added names SHALL be spelled as in the netlist and added settings SHALL be the text as given, unchanged. A commit that leaves the part unchanged, because the committed `ref` or model matches (case-insensitively, ignoring surrounding spaces) the one the input held when it gained focus, SHALL NOT change the entry's parameters at all; for example, tabbing through a loaded entry's `ref` SHALL add nothing.
 
 A parameter the entry already has, with its name matched case-insensitively, SHALL NOT be overwritten or duplicated; only missing parameters SHALL be added. Committing a different `ref` or model SHALL add that one's missing parameters and SHALL NOT remove any parameter. The added parameters SHALL be an unsaved edit and SHALL be saved like parameters the user entered. Nothing SHALL be added while the netlist is unavailable, when the committed `ref` or model is not in the netlist information or has no parameter values, or when a config is loaded. Autopopulation SHALL NOT set `value`, `dc` or `ac`.
 
@@ -53,6 +53,10 @@ A parameter the entry already has, with its name matched case-insensitively, SHA
 #### Scenario: Typed ref matched case-insensitively
 - **WHEN** on a study of `clk_pulse` the user types `xrv1` as a parameter's ref and leaves the input
 - **THEN** the entry shows params `R` = `100k` and `POS` = `0.2`
+
+#### Scenario: Unchanged part adds nothing
+- **WHEN** a loaded entry `{"ref": "XRV1", "value": "1"}` has its ref input focused and left without changing the part (left as is, or retyped as `xrv1`)
+- **THEN** the entry still has no params and the config is not marked as having unsaved edits
 
 #### Scenario: Existing params kept
 - **WHEN** an entry has params `{"pos": "0.9"}` and the user commits ref `XRV1`
@@ -71,17 +75,21 @@ A parameter the entry already has, with its name matched case-insensitively, SHA
 - **THEN** the entry shows no params and the config is not marked as having unsaved edits
 
 ### Requirement: Reset parameters to netlist values
-Each component entry and each model entry SHALL show a small **Reset to defaults** button while the netlist is available and the netlist information gives parameter values for the entry's current `ref` or model (matched case-insensitively). Its tooltip SHALL say that it replaces the entry's parameters with that part's netlist values, name the parameters it sets, and mention that Ctrl+Z undoes it. Activating it SHALL replace the entry's parameters with exactly the parameters the netlist information gives for that part: their names spelled, ordered and set as given. Any other parameter on the entry (for example one left over from a previous `ref` or model, or one the user added) SHALL be removed. The button SHALL be disabled when the reset would change nothing. A reset SHALL be an unsaved edit.
+Each component entry and each model entry SHALL show a **reset** button while the netlist is available and the netlist information gives parameter values for the entry's current `ref` or model (matched case-insensitively). The button SHALL show the Material Symbols `restore_page` icon and no text, SHALL be the same height as the entry's **Remove** button, and SHALL have the tooltip and accessible name "Restore params to netlist values". Activating it SHALL replace the entry's parameters with exactly the parameters the netlist information gives for that part: their names spelled, ordered and set as given. Any other parameter on the entry (for example one left over from a previous `ref` or model, or one the user added) SHALL be removed. The button SHALL be disabled when the reset would change nothing. A reset SHALL be an unsaved edit.
 
 Pressing Ctrl+Z (Cmd+Z on macOS) SHALL undo the most recent reset not yet undone, restoring that entry's parameters exactly as they were before it (names, settings and order) as an unsaved edit; repeated presses SHALL undo earlier resets in reverse order. Ctrl+Z SHALL NOT act while focus is in a text input or text area, so text editing keeps its own undo. Only resets SHALL be undoable. The undo history SHALL be cleared when a config is loaded or another project is opened, and a reset whose entry has since been removed SHALL be dropped from it.
 
 #### Scenario: Reset restores netlist values
-- **WHEN** on a study of `clk_pulse` an entry for `XRV1` has params `{"pos": "0.9", "tc1": "1m"}` and the user clicks **Reset to defaults**
+- **WHEN** on a study of `clk_pulse` an entry for `XRV1` has params `{"pos": "0.9", "tc1": "1m"}` and the user clicks the reset button
 - **THEN** the entry's params are exactly `{"R": "100k", "POS": "0.2"}` (`tc1` removed) and the config is marked as having unsaved edits
 
 #### Scenario: Reset on a model entry
-- **WHEN** a model entry for `__RV1` has `position` set to `0.2` and the user clicks **Reset to defaults**
+- **WHEN** a model entry for `__RV1` has `position` set to `0.2` and the user clicks the reset button
 - **THEN** the entry's params are exactly `{"r": "100k", "position": "0.5"}`
+
+#### Scenario: Reset button appearance
+- **WHEN** an entry for `XRV1` is shown with the netlist available
+- **THEN** its reset button shows the `restore_page` icon without text, is as tall as its **Remove** button, and its tooltip reads "Restore params to netlist values"
 
 #### Scenario: Reset button availability
 - **WHEN** an entry's ref is `R1` (no named parameters), the netlist is unavailable, or the entry for `XRV1` already has exactly `{"R": "100k", "POS": "0.2"}`

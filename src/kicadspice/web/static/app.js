@@ -201,8 +201,9 @@ const App = {
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
             <template v-if="isModelEntry(p)">
               <div class="row">
-                <Combo v-model="p.model" :options="modelOptions(i)" placeholder="model (e.g. __RV1)" label="model" />
+                <Combo v-model="p.model" :options="modelOptions(i)" placeholder="model (e.g. __RV1)" label="model" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
                 <button @click="study.parameters.splice(i, 1)">Remove</button>
+                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><svg viewBox="0 -960 960 960" aria-hidden="true" fill="currentColor"><path d="M480-250q78 0 134-56t56-134q0-78-56-134t-134-56q-38 0-71 14t-59 38v-62h-60v170h170v-60h-72q17-18 41-29t51-11q54 0 92 38t38 92q0 54-38 92t-92 38q-44 0-77-25.5T356-400h-62q14 65 65.5 107.5T480-250ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm0-80h480v-446L526-800H240v640Zm0 0v-640 640Z"/></svg></button>
                 <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
               </div>
               <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
@@ -214,8 +215,9 @@ const App = {
             </template>
             <template v-else>
             <div class="row">
-              <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" />
+              <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
               <button @click="study.parameters.splice(i, 1)">Remove</button>
+              <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><svg viewBox="0 -960 960 960" aria-hidden="true" fill="currentColor"><path d="M480-250q78 0 134-56t56-134q0-78-56-134t-134-56q-38 0-71 14t-59 38v-62h-60v170h170v-60h-72q17-18 41-29t51-11q54 0 92 38t38 92q0 54-38 92t-92 38q-44 0-77-25.5T356-400h-62q14 65 65.5 107.5T480-250ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm0-80h480v-446L526-800H240v640Zm0 0v-640 640Z"/></svg></button>
             </div>
             <div class="row">
               <input v-if="showValue(p)" class="value" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
@@ -413,6 +415,7 @@ const App = {
 
     async function loadConfig() {
       const loaded = await api("GET", "/api/projects/config" + query(selectedPath.value));
+      editors.clearResetHistory();
       config.value = loaded.config;
       if (!Array.isArray(config.value.studies)) config.value.studies = [];
       version.value = loaded.version;
@@ -475,6 +478,7 @@ const App = {
     async function openProject() {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
+      editors.clearResetHistory();
       config.value = null; netlist.value = null; netlistStatus.value = null; statusError.value = ""; message.value = ""; conflict.value = false;
       checkNetlist();
       layoutKey.value = ""; layout.value = emptyLayout();

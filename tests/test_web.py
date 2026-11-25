@@ -245,6 +245,59 @@ def test_netlist_info_unavailable_has_no_models(root):
     assert "models" not in projects.netlist_info(root, DIVIDER)
 
 
+CLK_PULSE = "clk_pulse/clk_pulse.kicad_sch"
+
+
+def _brace_project(tmp_path: Path) -> str:
+    folder = tmp_path / "brace"
+    folder.mkdir()
+    (folder / "brace.kicad_sch").write_text("")
+    (folder / "brace.cir").write_text("t\nV1 a 0 1\n.param rr=1\nXRV1 a b c POT R={2*rr} POS=0.5u\nR1 a b 1k\n.subckt POT a b c R=1 POS=0.5\nR1 a b {R}\n.ends\n.end\n")
+    return "brace/brace.kicad_sch"
+
+
+def test_netlist_info_component_param_values_as_written(tmp_path):
+    shutil.copytree(ASSETS / "clk_pulse", tmp_path / "clk_pulse")
+    params = projects.netlist_info(tmp_path, CLK_PULSE)["params"]["components"]
+    assert list(params["XRV1"].items()) == [("R", "100k"), ("POS", "0.2")]
+    assert "R1" not in params
+
+
+def test_netlist_info_model_param_values_as_written(tmp_path):
+    shutil.copytree(ASSETS / "attenuverters", tmp_path / "attenuverters")
+    params = projects.netlist_info(tmp_path, "attenuverters/attenuverters.kicad_sch")["params"]["models"]
+    assert list(params["__RV1"].items()) == [("r", "100k"), ("position", "0.5")]
+
+
+def test_netlist_info_brace_settings_keep_braces(tmp_path):
+    info = projects.netlist_info(tmp_path, _brace_project(tmp_path))
+    assert list(info["params"]["components"]["XRV1"].items()) == [("R", "{2*rr}"), ("POS", "0.5u")]
+
+
+def test_netlist_info_duplicate_params_first_wins(tmp_path):
+    relative = _brace_project(tmp_path)
+    (tmp_path / "brace" / "brace.cir").write_text("t\nXRV1 a b c POT R=1k r=2k POS=3\n.model M d( Is=1 is=2 )\n.end\n")
+    params = projects.netlist_info(tmp_path, relative)["params"]
+    assert params["components"]["XRV1"] == {"R": "1k", "POS": "3"}
+    assert params["models"]["M"] == {"Is": "1"}
+
+
+def test_netlist_info_unavailable_has_no_params(root):
+    (root / "basic_R_divider" / "basic_R_divider.cir").unlink()
+    assert "params" not in projects.netlist_info(root, DIVIDER)
+
+
+def test_autopopulated_brace_setting_round_trips_through_parameter_path(tmp_path):
+    from netlistmod import Dialect, Netlist
+
+    relative = _brace_project(tmp_path)
+    settings = projects.netlist_info(tmp_path, relative)["params"]["components"]["XRV1"]
+    other = tmp_path / "other.cir"
+    other.write_text("t\n.param rr=1\nXRV1 a b c POT R=5 POS=7\n.subckt POT a b c R=1 POS=0.5\nR1 a b {R}\n.ends\n.end\n")
+    edited = cli._apply_parameter(Netlist.load(other, dialect=Dialect.NGSPICE), {"ref": "XRV1", "params": settings})
+    assert "R={2*rr}" in edited.text and "POS=0.5u" in edited.text
+
+
 def test_model_entry_round_trips_through_the_api(client):
     entry = {"model": "__RV1", "params": {"position": "0.2"}}
     loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
