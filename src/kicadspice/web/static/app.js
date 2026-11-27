@@ -1,4 +1,5 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
+import { Icon } from "./icons.js";
 import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
@@ -58,7 +59,7 @@ const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Combo, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -96,11 +97,11 @@ const App = {
   </div>
   <div class="layout" v-if="config">
     <button v-if="panels.list.collapsed" class="rail" @click="panels.list.collapsed = false" title="Show studies" aria-label="Show studies">
-      <span>&#187;</span><span class="rail-label">Studies</span></button>
+      <span><Icon name="left_panel_open"/></span><span class="rail-label">Studies</span></button>
     <template v-else>
     <aside class="left" :style="{ width: panels.list.width + 'px' }">
       <div class="panel-head">Studies<span class="spacer"></span>
-        <button class="collapse" @click="panels.list.collapsed = true" title="Hide studies" aria-label="Hide studies">&#171;</button></div>
+        <button class="collapse" @click="panels.list.collapsed = true" title="Hide studies" aria-label="Hide studies"><Icon name="left_panel_close"/></button></div>
       <div class="actions">
         <select :value="''" @change="addStudyFrom($event)" aria-label="Add study">
           <option value="" disabled selected>+ Add study&hellip;</option>
@@ -112,11 +113,11 @@ const App = {
       <ul class="studies">
         <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
           <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + studyName(s)">
-          <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)">{{ STATUS_ICON[statusOf(s.id)] }}</span>
+          <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)"><Icon v-if="STATUS_ICON[statusOf(s.id)]" :name="STATUS_ICON[statusOf(s.id)]"/></span>
           <span class="label">{{ studyName(s) }}</span>
           <span class="badge">{{ s.type }}</span>
-          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)">&#9654;</button>
-          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)">&times;</button>
+          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
+          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
         </li>
       </ul>
       <div class="settings-foot">
@@ -137,14 +138,14 @@ const App = {
             <input :value="name" @change="renameOption(name, $event.target.value)" placeholder="name" aria-label="option name">
             <span>=</span>
             <input :value="optionText(value)" @input="setOption(name, $event.target.value)" placeholder="no value" aria-label="option value">
-            <button @click="removeOption(name)" :aria-label="'Remove option ' + name" title="Remove option">&times;</button>
+            <button @click="removeOption(name)" :aria-label="'Remove option ' + name" title="Remove option"><Icon name="delete"/></button>
           </div>
           <button @click="addOption" :disabled="'' in options()">+ Add option</button>
         </div>
         <button class="settings-head" :class="{ open: settingsOpen }" :aria-expanded="settingsOpen" aria-controls="settings-body" @click="settingsOpen = !settingsOpen">
-          <span class="gear" aria-hidden="true">&#9881;</span>
+          <span class="gear" aria-hidden="true"><Icon name="settings"/></span>
           <span class="label">Simulator settings<small>{{ simulatorSummary() }}</small></span>
-          <span class="chevron" aria-hidden="true">&#171;</span>
+          <span class="chevron" aria-hidden="true"><Icon :name="settingsOpen ? 'bottom_panel_close' : 'bottom_panel_open'"/></span>
         </button>
       </div>
     </aside>
@@ -152,11 +153,11 @@ const App = {
     </template>
 
     <button v-if="panels.config.collapsed" class="rail" @click="panels.config.collapsed = false" title="Show config" aria-label="Show config">
-      <span>&#187;</span><span class="rail-label">Config</span></button>
+      <span><Icon name="left_panel_open"/></span><span class="rail-label">Config</span></button>
     <template v-else>
     <aside class="config" :style="{ width: panels.config.width + 'px' }">
       <div class="panel-head">Config<span class="spacer"></span>
-        <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config">&#171;</button></div>
+        <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config"><Icon name="left_panel_close"/></button></div>
       <div class="config-body">
       <template v-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
@@ -176,13 +177,13 @@ const App = {
           <h4>Voltage</h4>
           <div class="chips">
             <span v-for="(probe, i) in probesOf(study, 'voltage')" :key="i" class="chip">{{ probe }}
-              <button @click="removeProbe('voltage', i)" :aria-label="'Remove ' + probe">&times;</button></span>
+              <button @click="removeProbe('voltage', i)" :aria-label="'Remove ' + probe"><Icon name="close"/></button></span>
             <Combo v-model="newProbe" :options="probeOptions" placeholder="add net&hellip;" label="add voltage probe" commit-on-blur @commit="addProbe($event, 'voltage')" />
           </div>
           <h4>Current</h4>
           <div class="chips">
             <span v-for="(probe, i) in probesOf(study, 'current')" :key="i" class="chip" :title="probeLabel(probe, 'current')">{{ probe }}
-              <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe">&times;</button></span>
+              <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe"><Icon name="close"/></button></span>
             <Combo v-model="newCurrent" :options="currentOptions" placeholder="add element&hellip;" label="add current probe" commit-on-blur @commit="addProbe($event, 'current')" />
           </div>
 
@@ -202,22 +203,22 @@ const App = {
             <template v-if="isModelEntry(p)">
               <div class="row">
                 <Combo v-model="p.model" :options="modelOptions(i)" placeholder="model (e.g. __RV1)" label="model" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
-                <button @click="study.parameters.splice(i, 1)">Remove</button>
-                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><svg viewBox="0 -960 960 960" aria-hidden="true" fill="currentColor"><path d="M480-250q78 0 134-56t56-134q0-78-56-134t-134-56q-38 0-71 14t-59 38v-62h-60v170h170v-60h-72q17-18 41-29t51-11q54 0 92 38t38 92q0 54-38 92t-92 38q-44 0-77-25.5T356-400h-62q14 65 65.5 107.5T480-250ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm0-80h480v-446L526-800H240v640Zm0 0v-640 640Z"/></svg></button>
+                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><Icon name="restore_page"/></button>
+                <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
                 <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
               </div>
               <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
                 <Combo :model-value="name" :options="paramNameOptions(p, name)" placeholder="name" label="param name" commit-on-blur @commit="renameParam(p, name, $event)" />
                 <span>=</span>
                 <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
-                <button @click="removeParam(p, name)">&times;</button>
+                <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
               </div>
             </template>
             <template v-else>
             <div class="row">
               <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
-              <button @click="study.parameters.splice(i, 1)">Remove</button>
-              <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><svg viewBox="0 -960 960 960" aria-hidden="true" fill="currentColor"><path d="M480-250q78 0 134-56t56-134q0-78-56-134t-134-56q-38 0-71 14t-59 38v-62h-60v170h170v-60h-72q17-18 41-29t51-11q54 0 92 38t38 92q0 54-38 92t-92 38q-44 0-77-25.5T356-400h-62q14 65 65.5 107.5T480-250ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm0-80h480v-446L526-800H240v640Zm0 0v-640 640Z"/></svg></button>
+              <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><Icon name="restore_page"/></button>
+              <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
             </div>
             <div class="row">
               <input v-if="showValue(p)" class="value" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
@@ -235,7 +236,7 @@ const App = {
               <input :value="name" @change="renameParam(p, name, $event.target.value)" placeholder="name" aria-label="param name">
               <span>=</span>
               <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
-              <button @click="removeParam(p, name)">&times;</button>
+              <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
             </div>
             </template>
           </div>
@@ -257,8 +258,8 @@ const App = {
               <span v-else class="spacer"></span>
               <button v-if="s.stimulus && stimulusKnown(s)" class="expand" @click="expandedSource = expandedSource === s ? null : s"
                 :aria-expanded="expandedSource === s" :aria-label="(expandedSource === s ? 'Collapse ' : 'Edit stimulus of ') + s.name"
-                :title="expandedSource === s ? 'Hide stimulus editor' : 'Edit stimulus'"><span class="chevron">&#171;</span></button>
-              <button class="remove" @click="removeSource(i)" :aria-label="'Remove source ' + s.name" title="Remove source">&times;</button>
+                :title="expandedSource === s ? 'Hide stimulus editor' : 'Edit stimulus'"><Icon :name="expandedSource === s ? 'collapse_content' : 'expand_content'"/></button>
+              <button class="remove" @click="removeSource(i)" :aria-label="'Remove source ' + s.name" title="Remove source"><Icon name="delete"/></button>
             </div>
             <div class="row">
               <span class="net" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
@@ -284,7 +285,7 @@ const App = {
                   <div v-for="(pt, j) in s.stimulus.points" :key="j" class="pwl-row">
                     <input :value="pointText(pt, 0)" @input="setPoint(s, j, 0, $event.target.value)" :aria-label="'point ' + (j + 1) + ' time'">
                     <input :value="pointText(pt, 1)" @input="setPoint(s, j, 1, $event.target.value)" :aria-label="'point ' + (j + 1) + ' value'">
-                    <button @click="removePoint(s, j)" :disabled="s.stimulus.points.length < 2" :aria-label="'Remove point ' + (j + 1)">&times;</button>
+                    <button @click="removePoint(s, j)" :disabled="s.stimulus.points.length < 2" :aria-label="'Remove point ' + (j + 1)"><Icon name="delete"/></button>
                   </div>
                 </div>
                 <div class="row">

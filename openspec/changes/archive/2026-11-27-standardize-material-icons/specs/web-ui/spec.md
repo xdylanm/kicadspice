@@ -9,14 +9,20 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Studies or Config panel: collapsed rail (expand) | `left_panel_open` |
 | Simulator settings entry | `settings`, plus `bottom_panel_open` while the editor is closed and `bottom_panel_close` while it is open |
 | Source row: stimulus editor toggle | `expand_content` while the editor is collapsed, `collapse_content` while it is expanded |
-| Every control that deletes or removes an item: study delete, simulator option, voltage probe, current probe, parameter row, component or model parameter entry, PWL point, source | `delete` |
+| Every control that deletes or removes an item: study delete, simulator option, component or model parameter entry, PWL point, source | `delete` |
+| Voltage or current probe chip: remove | `close` |
+| Parameter row (one named param inside a component or model entry): remove | `remove` |
 | Study list entry: run | `play_circle` |
 | Workspace tile: close; notice: dismiss | `close` |
 | Workspace tile: move up / move down | `arrow_upward` / `arrow_downward` |
-| Study run status: running / ok / error (idle shows nothing) | `progress_activity` / `check_circle` / `error` |
+| Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
 
 Text-labelled buttons (for example **Save**, **Run selected**, **Fit**, **+ Add parameter**) SHALL keep their text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
+
+While a study is running, its `progress_activity` status icon, in the study list and in any tile header, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
+
+The panel collapse control in the Studies and Config panel headers SHALL show only its icon, without a button border or background. Its icon SHALL be muted and SHALL change color on hover. The collapsed rail SHALL likewise show its icon and label with no button border or background around the icon. Both SHALL stay clickable and reachable by keyboard, and SHALL show the visible focus outline when focused.
 
 #### Scenario: Panel collapse and expand icons
 - **WHEN** the user collapses the studies panel
@@ -31,8 +37,16 @@ Text-labelled buttons (for example **Save**, **Run selected**, **Fit**, **+ Add 
 - **THEN** the toggle changes from `expand_content` to `collapse_content`, and its accessible name changes from "Edit stimulus of <name>" to "Collapse <name>"
 
 #### Scenario: Removal uses the trash can
-- **WHEN** a study with an option, a voltage probe, a current probe, a component entry with a param, a source and a PWL stimulus is shown
-- **THEN** the study's delete button in the list and each remove control for those items shows the `delete` icon with no `×` or "Remove" text, and each has an accessible name
+- **WHEN** a study with an option, a component entry, a source and a PWL stimulus is shown
+- **THEN** the study's delete button in the list and the remove controls of the option, the entry, the source and each PWL point show the `delete` icon with no `×` or "Remove" text, and each has an accessible name
+
+#### Scenario: Probe chips use close
+- **WHEN** a study has voltage probe `out` and current probe `R1`
+- **THEN** each chip's remove button shows `close`, not `delete`, and keeps its accessible name ("Remove out", "Remove current probe R1")
+
+#### Scenario: Parameter rows use minus
+- **WHEN** a component entry for `XRV1` has param `POS`
+- **THEN** the `POS` row's remove button shows `remove` with the accessible name "Remove param POS", and the entry's own remove button shows `delete`
 
 #### Scenario: Close is not delete
 - **WHEN** a workspace tile is shown
@@ -40,7 +54,15 @@ Text-labelled buttons (for example **Save**, **Run selected**, **Fit**, **+ Add 
 
 #### Scenario: Run status icons
 - **WHEN** a study is running, then finishes successfully
-- **THEN** its list entry status shows `progress_activity` while running and `check_circle` afterwards, and a failed run shows `error`
+- **THEN** its list entry status shows a rotating `progress_activity` while running and a still `check_circle` afterwards, and a failed run shows `error`
+
+#### Scenario: Reduced motion
+- **WHEN** the system asks for reduced motion and a study is running
+- **THEN** its status shows `progress_activity` without rotating
+
+#### Scenario: Borderless panel toggles
+- **WHEN** the studies panel is expanded
+- **THEN** its header shows the `left_panel_close` icon with no button border or background, clicking it or pressing Enter or Space on it collapses the panel, and keyboard focus on it shows the focus outline
 
 #### Scenario: Works offline
 - **WHEN** the UI is loaded with no internet access
