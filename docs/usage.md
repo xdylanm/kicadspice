@@ -340,8 +340,8 @@ In the web UI, picking (or typing and leaving) a `ref` or model name fills the
 entry's `params` from the netlist, with the settings as written (`XRV1` gives
 `R` = `100k`, `POS` = `0.2`). Parameters the entry already has are kept and
 never overwritten, and changing the `ref` or model only adds, never removes.
-The restore icon button (tooltip "Restore params to netlist values") next to
-**Remove** replaces the entry's params with exactly the netlist's (dropping
+The restore icon button (tooltip "Restore params to netlist values"), just left of
+the trash-can (delete) button, replaces the entry's params with exactly the netlist's (dropping
 any others); **Ctrl+Z** (Cmd+Z), outside a text field, undoes resets,
 latest first. Nothing is filled when a config is loaded or the netlist is
 unavailable, and filled values are unsaved edits like any other.
@@ -464,12 +464,12 @@ In the UI:
    an `op` or a `tran` study (a new `tran` study starts with `tstep` `1u` and
    `tstop` `1m`). Every new study gets a generated id that is never shown, and
    each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
-   the &#9654; button on a row. Status shows
+   the play-circle button on a row. Status shows
    per study as each run finishes. The config panel edits the selected study:
    its name (which need not be unique) and an optional description. Click the
    description to edit it in a multi-line box: leaving the box saves, Esc
    cancels, Enter adds a line. An empty description is left out of the file.
-   Drag a panel's right edge to resize it, or use &#171; to collapse it to a
+   Drag a panel's right edge to resize it, or use the panel-close button in its header to collapse it to a
    rail (click the rail to expand it). Widths and collapsed states are
    remembered by the browser.
 3. Probes are listed under **Voltage** and **Current**. Voltage probes are

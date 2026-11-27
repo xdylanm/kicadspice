@@ -837,3 +837,110 @@ def test_css_src_inputs_reset_to_field_typography():
     assert "font-size: 14px" in reset[0] and "color: var(--text)" in reset[0]
     warn = [body for sel, body in rules if ".param .src.warn input" in sel]
     assert warn and "color: var(--warn-text)" in warn[0]
+
+
+# --- Material Symbols icons ------------------------------------------------
+
+SPEC_ICONS = [
+    "left_panel_open", "left_panel_close", "settings", "bottom_panel_open", "bottom_panel_close",
+    "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
+    "arrow_downward", "progress_activity", "check_circle", "error", "restore_page",
+]
+
+
+def _static(name):
+    from importlib import resources
+    return (resources.files("kicadspice.web") / "static" / name).read_text()
+
+
+def _icon_paths():
+    import re
+    return dict(re.findall(r'^  (\w+): "([^"]+)",$', _static("icons.js"), re.M))
+
+
+def test_icons_module_defines_every_spec_icon():
+    paths = _icon_paths()
+    for name in SPEC_ICONS:
+        assert paths.get(name), name
+    assert set(paths) == set(SPEC_ICONS)
+
+
+def test_icon_names_used_in_templates_exist():
+    import re
+    paths = _icon_paths()
+    used = set()
+    for f in ("app.js", "workspace.js"):
+        src = _static(f)
+        used |= set(re.findall(r'<Icon name="(\w+)"', src))
+        used |= set(re.findall(r"'(\w+)'", " ".join(re.findall(r'<Icon :name="([^"]*)"', src))))
+    used |= set(re.findall(r'(?:running|ok|error): "(\w+)"', _static("workspace.js")))
+    assert used and used <= set(paths), used - set(paths)
+
+
+def test_old_glyphs_and_inline_svg_are_gone():
+    for f in ("app.js", "workspace.js"):
+        src = _static(f)
+        for glyph in ("&times;", "&#171;", "&#187;", "&#9654;", "&#9650;", "&#9660;", "&#9881;", "✓", "✗", "<svg"):
+            assert glyph not in src, (f, glyph)
+        assert ">Remove</button>" not in src
+
+
+def test_version_txt_credits_every_icon():
+    from importlib import resources
+    text = (resources.files("kicadspice.web") / "static" / "vendor" / "VERSION.txt").read_text()
+    listed = text.split("paths in icons.js:")[1].splitlines()[0]
+    assert {n.strip() for n in listed.split(",")} == set(SPEC_ICONS) == set(_icon_paths())
+
+
+def test_icons_module_is_served(client):
+    response = client.get("/icons.js")
+    assert response.status_code == 200 and "export const ICONS" in response.text
+
+
+def test_probe_chip_remove_buttons_use_close():
+    import re
+    src = _static("app.js")
+    for call in ("removeProbe('voltage', i)", "removeProbe('current', i)"):
+        m = re.search(re.escape(call) + r'"[^>]*><Icon name="(\w+)"', src)
+        assert m and m.group(1) == "close", call
+
+
+def test_param_remove_buttons_use_remove_and_entry_buttons_keep_delete():
+    import re
+    src = _static("app.js")
+    params = re.findall(r"""@click="removeParam\(p, name\)"[^>]*aria-label="'Remove param ' \+ name"><Icon name="(\w+)"/>""", src)
+    assert len(params) == 2 and set(params) == {"remove"}
+    entries = re.findall(r'aria-label="Remove parameter entry"><Icon name="(\w+)"/>', src)
+    assert entries and set(entries) == {"delete"}
+
+
+def _css_rules(css):
+    import re
+    return re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+
+
+def test_reset_button_precedes_delete_button_in_param_entry_rows():
+    src = _static("app.js")
+    starts = [i for i in range(len(src)) if src.startswith('class="reset-params"', i)]
+    assert len(starts) == 2
+    for i in starts:
+        tail = src[i:src.index("</div>", i)]
+        assert "Remove parameter entry" in tail
+
+
+def test_running_status_icon_spins_only_without_reduced_motion():
+    import re
+    css = _static("app.css")
+    assert "@keyframes spin" in css
+    m = re.search(r"@media \(prefers-reduced-motion: no-preference\)\s*\{(.*?\})\s*\}", css, re.S)
+    assert m
+    body = m.group(1)
+    assert ".status.running .icon" in body and "animation: spin" in body and "transform-origin: center" in body
+    assert ".status.running .icon" not in css.replace(m.group(0), "")
+
+
+def test_collapse_buttons_are_borderless_and_transparent():
+    rules = {sel.strip(): body for sel, body in _css_rules(_static("app.css"))}
+    body = rules[".panel-head .collapse"]
+    assert "border: 0" in body and "background: transparent" in body and "color: var(--muted)" in body
+    assert "color: var(--text)" in next(b for s, b in rules.items() if s.startswith(".panel-head .collapse:hover"))

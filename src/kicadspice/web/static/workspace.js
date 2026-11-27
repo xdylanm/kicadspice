@@ -9,11 +9,12 @@
 // `sizes` are flex weights, so tiles keep their proportions when the window is resized. Later
 // changes add node types (rows, nested splits) and tile kinds; `version` lets them migrate. The
 // waveform kind is additive, so layouts saved before it still load as version 1.
+import { Icon } from "./icons.js";
 import { createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeLabel } from "./probes.js";
 
 export const LAYOUT_VERSION = 1;
-export const STATUS_ICON = { idle: "", running: "…", ok: "✓", error: "✗" };
+export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 const MIN_TILE_PX = 60;
 const FETCH_DEBOUNCE_MS = 60;
 
@@ -337,7 +338,7 @@ const WaveformPlot = {
 };
 
 export const Workspace = {
-  components: { WaveformPlot },
+  components: { WaveformPlot, Icon },
   props: {
     layout: { type: Object, required: true },
     studies: { type: Array, required: true },
@@ -512,7 +513,7 @@ export const Workspace = {
           <div v-if="i > 0" class="tile-divider" :class="{ drag: resizing === i - 1 }" @mousedown.prevent="startResize(i - 1, $event)"></div>
           <article class="tile" :style="{ flex: sizes[i] + ' 1 0px' }">
             <header class="tile-head">
-              <span class="status" :class="statusOf(tile)" :title="statusOf(tile)">{{ STATUS_ICON[statusOf(tile)] }}</span>
+              <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
               <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || 'Untitled') : 'Removed study' }}<small v-if="studyOf(tile)">{{ studyOf(tile).type }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tileLabel(tile) }}</span></span>
               <template v-if="tile.kind === 'waveform'">
                 <select class="group" :value="tile.group" @change="regroup(tile, $event)" :title="'X-group: tiles in a group share the time axis'" :aria-label="'X-group of ' + tile.probe">
@@ -529,9 +530,9 @@ export const Workspace = {
                   <option v-for="[value, label] in exportChoices(tile)" :key="value" :value="value">{{ label }}</option>
                 </select>
               </template>
-              <button :disabled="i === 0" @click="move(i, -1)" :title="'Move up'" aria-label="Move tile up">&#9650;</button>
-              <button :disabled="i === tiles.length - 1" @click="move(i, 1)" :title="'Move down'" aria-label="Move tile down">&#9660;</button>
-              <button @click="close(i)" :title="'Close'" :aria-label="'Close tile ' + tileTitle(tile)">&times;</button>
+              <button :disabled="i === 0" @click="move(i, -1)" :title="'Move up'" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
+              <button :disabled="i === tiles.length - 1" @click="move(i, 1)" :title="'Move down'" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
+              <button @click="close(i)" :title="'Close'" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
             </header>
             <div v-if="!studyOf(tile)" class="tile-body muted">This study is not in the config.</div>
             <div v-else-if="tile.kind === 'values'" class="tile-body">
@@ -552,7 +553,7 @@ export const Workspace = {
                             :tile="tile" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]"
                             @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)"
                             @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)" />
-              <div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" aria-label="Dismiss">&times;</button></div>
+              <div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div>
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>

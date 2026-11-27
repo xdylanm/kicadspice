@@ -10,9 +10,10 @@ Source: https://github.com/xdylanm/kicadspice/issues/39
   - Studies and Config panels: the collapse button shows `left_panel_close`, and the collapsed rail's expand control shows `left_panel_open`.
   - Simulator settings entry: a `settings` gear, plus `bottom_panel_open` while the editor is closed and `bottom_panel_close` while it is open.
   - Source stimulus toggle: `expand_content` while collapsed and `collapse_content` while expanded.
-  - Removing or deleting an item always uses `delete` (trash can). This covers delete study, remove simulator option, remove voltage/current probe, remove parameter row, remove PWL point, remove source, and the text **Remove** button on component/model parameter entries, which becomes an icon button.
+  - Deleting an item uses `delete` (trash can). This covers delete study, remove simulator option, remove PWL point, remove source, and the text **Remove** button on component/model parameter entries, which becomes an icon button. Removing a probe chip uses `close`, and removing a single param row uses `remove` (minus).
   - Per-study run button: `play_circle`.
-  - Decided under "others": closing a workspace tile and dismissing a notice show `close`; tile move up/down show `arrow_upward`/`arrow_downward`; study run status shows `progress_activity` (running), `check_circle` (ok) and `error` (error); reset-params keeps `restore_page`.
+  - Decided under "others": closing a workspace tile and dismissing a notice show `close`; tile move up/down show `arrow_upward`/`arrow_downward`; study run status shows a spinning `progress_activity` (running), `check_circle` (ok) and `error` (error); reset-params keeps `restore_page`.
+- The panel collapse toggles and rails show a bare icon with no button box, and remain keyboard-focusable.
 - Icon-only buttons keep their existing tooltips and accessible names. Buttons that lacked one get one (the former text **Remove** button and the param-row `×`).
 - Icons are bundled as inline SVG, so the UI still needs no network access.
 - Out of scope: text-labelled buttons (Save, Reload, Overwrite, Run selected/all, Fit, X/Y, "+ Add …", Export netlist, Refresh, copy-prompt choices) stay text.

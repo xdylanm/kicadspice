@@ -47,7 +47,8 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .splitter:hover, .splitter.drag { background: var(--accent); opacity: .5; }
 .middle { flex: 1; min-width: 0; overflow: auto; padding: 14px 18px; }
 .panel-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-.panel-head .collapse { padding: 0 6px; font-size: 13px; line-height: 1.2; }
+.panel-head .collapse { padding: 0 6px; font-size: 13px; line-height: 1.2; border: 0; background: transparent; color: var(--muted); }
+.panel-head .collapse:hover:not(:disabled) { background: transparent; color: var(--text); }
 .rail { flex: none; width: 28px; border: 0; border-right: 1px solid var(--border); border-radius: 0; background: var(--panel); padding: 8px 0;
   display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); }
 .rail-label { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
@@ -78,12 +79,10 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
   background: transparent; text-align: left; cursor: pointer; }
 .settings-head:hover { background: var(--row-hover); }
 .settings-head.open { background: var(--row-selected); }
-.settings-head .gear { width: 34px; text-align: center; color: var(--muted); font-size: 14px; flex: none; }
+.settings-head .gear { width: 34px; display: flex; justify-content: center; color: var(--muted); flex: none; }
+.settings-head .chevron { flex: none; display: flex; color: var(--muted); }
 .settings-head .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-head .label small { color: var(--muted); margin-left: 6px; }
-/* The same « chevron as the stimulus editor; the settings open upward, so it points up when closed and down when open. */
-.settings-head .chevron { flex: none; display: inline-block; color: var(--muted); font-size: 13px; line-height: 1; transform: rotate(90deg); }
-.settings-head.open .chevron { transform: rotate(-90deg); }
 .settings-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 10px; }
 .settings-body h3 { margin-top: 10px; }
 .settings-body .field { flex-direction: column; align-items: stretch; gap: 2px; }
@@ -94,7 +93,7 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .settings-body .row.kv input { flex: 1 1 60px; min-width: 0; }
 .settings-body .row.kv button { margin-left: auto; }
 .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
-.status { width: 16px; text-align: center; font-weight: 700; }
+.status { display: flex; justify-content: center; width: 1lh; flex: none; }
 .status.ok { color: var(--ok); } .status.error { color: var(--err); } .status.running { color: var(--accent); }
 .run-one, .delete-one { padding: 0 6px; }
 
@@ -182,9 +181,6 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
   font: 12px ui-monospace, monospace; color: var(--muted); }
 .param.source .spacer { flex: 1 1 0; }
 .param.source button.expand, .param.source button.remove { padding: 0 6px; flex: none; }
-/* The panel show/hide chevron («), turned to point down when closed and up when open. */
-.param.source button.expand .chevron { display: inline-block; font-size: 13px; line-height: 1; transform: rotate(-90deg); }
-.param.source.open button.expand .chevron { transform: rotate(90deg); }
 .config .param.source .row > .net { flex: 1 1 60px; min-width: 0; }
 .param.source .row > .src { flex: 0 1 auto; min-width: 0; }
 .param.source .row > .src input { width: 48px; min-width: 0; }
@@ -222,4 +218,8 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 .desc-edit { resize: vertical; font: inherit; }
 .desc-field > .grow { flex: 1; min-width: 0; max-width: 360px; }
 .param .reset-params { padding: 3px 6px; }
-.param .reset-params svg { display: block; width: 1lh; height: 1lh; }
+.icon { display: block; width: 1lh; height: 1lh; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .status.running .icon { transform-origin: center; animation: spin 1s linear infinite; }
+}
