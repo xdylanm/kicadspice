@@ -844,7 +844,7 @@ def test_css_src_inputs_reset_to_field_typography():
 SPEC_ICONS = [
     "left_panel_open", "left_panel_close", "settings", "bottom_panel_open", "bottom_panel_close",
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
-    "arrow_downward", "progress_activity", "check_circle", "error", "restore_page",
+    "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
 ]
 
 

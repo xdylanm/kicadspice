@@ -536,23 +536,29 @@ In the UI:
    a `tran` study that has no tiles adds one **waveform tile** per probe,
    voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
    Re-running updates the tiles in place. Tiles stay put while you select other studies, so results from
-   several studies can be compared. Use &#9650;/&#9660; to reorder, &times; to
-   close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
-   closed tile back (for a `tran` study, one probe at a time). Renaming a study
-   keeps its tile (tile headers show the study's name and type); deleting it
+   several studies can be compared. Each tile has a side bar on its left edge
+   with its run status and its controls: use the up and down arrows to reorder,
+   &times; to close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
+   closed tile back (for a `tran` study, one probe at a time). When a tile is too
+   short for all its controls, the ones that don't fit move into the **…** menu
+   at the bottom of the side bar. Renaming a study
+   keeps its tile (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
    leaves the tile marked as removed until you close it.
 9. Waveform tiles plot one probe against time. Tiles in the same **x-group**
-   (`X1`, `X2`, ... in the tile header) share the time axis: zooming or panning
-   one moves them all. The tiles a run adds share one group; use the header's
-   group menu to move a tile into another group or a **New group**. Each tile's
-   voltage axis is its own.
+   (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
+   axis: zooming or panning one moves them all. The tiles a run adds share one
+   group; use the badge's menu to move a tile into another group or a **New
+   group**. Each tile's voltage axis is its own. The side bar also holds the
+   run status, **Fit**, the cursor toggles, **Export**, and move up, move down
+   and close. The probe is named in the label at the top left of the plot, as
+   `Step · tran · /out`.
 
    | Gesture | Effect |
    |---|---|
    | wheel | zoom time around the pointer |
    | Shift+wheel | zoom voltage around the pointer |
    | drag | pan time (and voltage, once you have zoomed it) |
-   | drag a cursor's handle | move that cursor |
+   | drag a cursor's line or label | move that cursor |
    | Ctrl/Cmd+drag | zoom to the box |
    | double-click, or **Fit** | whole run; voltage fitted to the data |
 
@@ -563,12 +569,14 @@ In the UI:
 
    **Cursors and measurements.** Hovering over a plot shows a dashed crosshair:
    a vertical line at that time in every tile of its group, and in each tile a
-   horizontal line at the trace's value there, labelled `time, value` (for
-   example `400µs, 1.25V`). **X1|2** in a
-   tile header shows the group's time cursors X1 and X2 (in every tile of the
-   group, starting at a third and two thirds of the visible range); drag the
-   labelled tabs at the top of the plot to move them. **Y1|2** shows that
-   tile's own voltage cursors, moved by the tabs on the right edge. A readout
+   horizontal line at the trace's value there; the time and value (for
+   example `400µs, 1.25V`) follow the probe in the plot label. The **X cursors**
+   button in the side bar shows the group's time cursors X1 and X2 (in every
+   tile of the group, starting at a third and two thirds of the visible
+   range); the **Y cursors** button shows that tile's own value cursors Y1 and
+   Y2. Cursors are drawn dimmed with a label beside each line. Drag a cursor
+   anywhere along its line, or by its label, to move it; the cursor under the
+   pointer is highlighted and the crosshair is hidden while it is. A readout
    strip under the plot shows X1 and X2 with the probe's value at each, ΔX,
    1/ΔX, Y1, Y2 and ΔY. X1–X2 is the measurement gate: the strip also shows
    the probe's min, max, peak-to-peak, mean and RMS over it, computed by the
@@ -576,8 +584,8 @@ In the UI:
    values come from the plotted data and are marked `≈`; they become exact
    when you let go.
 
-   **Export** in a tile header saves a **PNG** of the plot as shown (always in
-   light colours, with its cursors and a title) or a **CSV** of every sample of
+   **Export** in a tile's side bar saves a **PNG** of the plot as shown (always in
+   light colours, with its dimmed, labelled cursors and a title) or a **CSV** of every sample of
    the probe over the visible range, the whole run, or X1–X2 (offered while
    the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
    `step-response_tran__Vout.csv` for the study "Step response" (the PNG title

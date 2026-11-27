@@ -57,12 +57,10 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .ws-head select { text-transform: none; letter-spacing: normal; font-weight: normal; font-size: 13px; }
 .ws-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; overflow: hidden; }
 .ws-empty { padding: 30px 8px; }
-.tile { min-height: 60px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.tile-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.tile-head .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.tile-head .label small { color: var(--muted); margin-left: 6px; font-weight: normal; }
-.tile-head button { padding: 0 6px; }
-.tile-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+.tile { min-height: 60px; display: flex; flex-direction: row; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.tile-title { font-weight: 600; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-title small { color: var(--muted); margin-left: 6px; font-weight: normal; }
+.tile-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 8px 10px; }
 .tile-body table.results { margin-top: 0; }
 .tile-divider { flex: none; height: 7px; cursor: row-resize; margin: 0 4px; border-radius: 3px; }
 .tile-divider:hover, .tile-divider.drag { background: var(--accent); opacity: .5; }
@@ -151,23 +149,41 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .copy-prompt { margin-top: 6px; border-radius: 6px; }
 
 /* Waveform tiles */
-.tile-body.wave { padding: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.tile-body.wave { min-width: 0; padding: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
 .wave .plot { flex: 1; min-height: 0; }
 .wave .plot .u-over { cursor: grab; touch-action: none; }
 .wave .plot .u-over:active { cursor: grabbing; }
 .wave .state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px 12px; background: var(--bg); }
 .wave .state.errtext { align-items: flex-start; justify-content: flex-start; overflow: auto; }
 .plot-box { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
-.tile-head select.group { padding: 0 4px; font-size: 12px; }
-.tile-head .probe { font-family: ui-monospace, monospace; font-weight: normal; margin-left: 6px; }
-.tile-head button.toggle { padding: 0 6px; font-size: 12px; font-family: ui-monospace, monospace; }
-.tile-head button.toggle.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-.tile-head select.export { padding: 0 4px; font-size: 12px; }
-.wave .hover-tag { position: absolute; top: 4px; left: 72px; padding: 1px 6px; border-radius: 3px; font: 11px ui-monospace, monospace;
-  background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--text); pointer-events: none; white-space: nowrap; }
-.wave .readout { flex: none; display: flex; gap: 12px; padding: 3px 8px; border-top: 1px solid var(--border); background: var(--panel);
-  font: 12px ui-monospace, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
-.wave .readout b { font-weight: 600; color: var(--muted); margin-right: 2px; }
+/* Keep the padding, gap and control sizes in step with BAR_* in workspace.js: controls that do not fit fold into "…". */
+.tile-bar { flex: none; width: 26px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px 0;
+  background: var(--panel); border-right: 1px solid var(--border); overflow: hidden; }
+.tile-bar > button, .tile-bar .menu-trigger { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; flex: none; }
+.tile-bar .status { display: flex; align-items: center; justify-content: center; width: 22px; height: 18px; flex: none; }
+.tile-bar .menu { display: block; flex: none; }
+.tile-bar button.toggle.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.tile-bar .menu-trigger.badge { font: 600 11px ui-monospace, monospace; }
+.menu-list { position: fixed; z-index: 20; margin: 0; padding: 3px 0; list-style: none; min-width: 120px; background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 12px rgb(0 0 0 / 25%); }
+.menu-list button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 3px 12px; white-space: nowrap; }
+.menu-list button:hover:not(:disabled), .menu-list button:focus-visible { background: var(--row-hover); }
+.menu-list button.current { background: var(--row-selected); font-weight: 600; }
+.menu-list li.sep { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; }
+.menu-list button[role=menuitemcheckbox] { padding-left: 24px; position: relative; }
+.menu-list button.checked::before { content: "\2713"; position: absolute; left: 8px; }
+.wave .plot-label { position: absolute; top: 4px; margin-left: 4px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; padding: 1px 6px;
+  border-radius: 3px; font: 11px ui-monospace, monospace; background: color-mix(in srgb, var(--plot-bg) 75%, transparent); color: var(--text);
+  pointer-events: none; white-space: nowrap; }
+.wave .plot-label .hover { margin-left: 10px; }
+.wave .readout { flex: none; display: flex; gap: 10px; padding: 1px 6px; border-top: 1px solid var(--border); background: var(--panel);
+  font: 11px ui-monospace, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.wave .readout b { font-weight: 600; color: var(--muted); margin-right: 4px; }
+/* Fixed-width fields (monospace ch) so the line does not shift as values change: siFormat gives at
+   most 4 significant digits, so a time is at most 8 characters (-999.9ms) and a value at most 9 (≈-999.9mV). */
+.wave .readout .f { display: inline-block; text-align: right; }
+.wave .readout .f.t { min-width: 8ch; }
+.wave .readout .f.v { min-width: 9ch; }
 .wave .readout .xc b { color: var(--plot-cursor); }
 .wave .readout .yc b { color: var(--plot-ycursor); }
 .wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }

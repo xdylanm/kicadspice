@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Workspace tiles
-The workspace SHALL hold zero or more tiles stacked vertically, each spanning the workspace width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in its header, a waveform tile in its plot label (see "Waveform tile layout"). Tiles SHALL NOT depend on which study is selected: selecting a study in the list SHALL NOT add, remove, reorder or change any tile. The workspace SHALL offer an action to add a tile for a chosen study that has none; its choices SHALL name each study by its name and type, not its id. An empty workspace SHALL show a hint that running a study adds its results here.
+The workspace SHALL hold zero or more tiles stacked vertically, each spanning the workspace width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Tiles SHALL NOT depend on which study is selected: selecting a study in the list SHALL NOT add, remove, reorder or change any tile. The workspace SHALL offer an action to add a tile for a chosen study that has none; its choices SHALL name each study by its name and type, not its id. An empty workspace SHALL show a hint that running a study adds its results here.
 
 #### Scenario: Selection does not change tiles
 - **WHEN** the workspace shows tiles for studies `a` and `b` and the user selects study `c`
@@ -9,7 +9,7 @@ The workspace SHALL hold zero or more tiles stacked vertically, each spanning th
 
 #### Scenario: Tile header shows name and type
 - **WHEN** the workspace has a tile for the `op` study with id `dc1` and name `Bias`
-- **THEN** the tile header shows `Bias` and `op`, and not `dc1`
+- **THEN** the tile's title shows `Bias` and `op`, and not `dc1`
 
 #### Scenario: Waveform tile label shows name and type
 - **WHEN** the workspace has a waveform tile for probe `/out` of the `tran` study with id `k7q2m9xd` and name `Step`
@@ -266,12 +266,13 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Waveform tile side bar: Fit | `fit_screen` |
 | Waveform tile side bar: X cursors toggle / Y cursors toggle | `width` / `height` |
 | Waveform tile side bar: export menu | `download` |
+| Tile side bar: overflow menu of folded controls | `more_horiz` |
 | Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
 
 Text-labelled buttons (for example **Save**, **Run selected**, **+ Add parameter**) SHALL keep their text. The X-group badge in a waveform tile's side bar is text-labelled and SHALL show its group's label as text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
 
-While a study is running, its `progress_activity` status icon, in the study list, in any tile header and in any waveform tile's side bar, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
+While a study is running, its `progress_activity` status icon, in the study list and in any tile's side bar, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
 
 The panel collapse control in the Studies and Config panel headers SHALL show only its icon, without a button border or background. Its icon SHALL be muted and SHALL change color on hover. The collapsed rail SHALL likewise show its icon and label with no button border or background around the icon. Both SHALL stay clickable and reachable by keyboard, and SHALL show the visible focus outline when focused.
 
@@ -325,14 +326,18 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 
 ## ADDED Requirements
 
-### Requirement: Waveform tile layout
-A waveform tile SHALL have no header row. Its plot SHALL fill the tile apart from a narrow side bar along the tile's left edge and, while it has entries, the readout along the tile's bottom edge. The side bar SHALL hold, top to bottom: the study's run status; the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; and move up, move down and close. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard. Each plot SHALL keep its own time axis tick labels.
+### Requirement: Tile side bar and layout
+No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding the study's run status at the top and then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
+
+When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group and export choices are listed directly. As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The status SHALL always stay in the bar.
+
+A waveform tile's plot SHALL fill the tile apart from the side bar and, while it has entries, the readout along the tile's bottom edge. Each plot SHALL keep its own time axis tick labels.
+
+Each plot's value axis SHALL be wide enough to show its longest tick label in full, and SHALL grow or shrink as its labels change (for example when the value axis is zoomed into a small range). All waveform tiles in the workspace column SHALL draw their value axes at the same width, the widest that any of them needs, so that their plotting areas line up.
 
 The plot label SHALL be drawn over the top-left corner of the plotting area, on a translucent background so the trace stays visible beneath it. It SHALL show the study's name and type and the probe, followed while the pointer is over the group by the hover time and value (see "Hover crosshair"). It SHALL NOT capture pointer input: pressing, dragging or turning the wheel over it SHALL act on the plot beneath.
 
-The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL be a single line along the tile's bottom edge, below the time axis, in a smaller type than the body text, and SHALL scroll sideways when its entries do not fit the tile's width. It SHALL be shown only while it has entries. A notice such as an export error SHALL be shown on its own line just above the readout position, and dismissing it SHALL return the space to the plot.
-
-Values tiles SHALL keep their header row unchanged.
+The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL be a single line along the tile's bottom edge, below the time axis, in a smaller type than the body text, and SHALL scroll sideways when its entries do not fit the tile's width. Each time and each value in it SHALL take a fixed width, wide enough for any value it can show, so that entries do not shift sideways as the values change, including while a cursor is dragged. It SHALL be shown only while it has entries. A notice such as an export error SHALL be shown on its own line just above the readout position, and dismissing it SHALL return the space to the plot.
 
 #### Scenario: No header row
 - **WHEN** a waveform tile for `/out` of the `tran` study named `Step` is shown
@@ -354,13 +359,37 @@ Values tiles SHALL keep their header row unchanged.
 - **WHEN** a tile shows no X or Y cursors
 - **THEN** it shows no readout line and the plot fills that space
 
+#### Scenario: Long value labels fit
+- **WHEN** a tile's value axis shows a small range, with tick labels such as `9.42864mV`
+- **THEN** every tick label is shown in full inside the tile, and every other waveform tile's plotting area starts at the same horizontal position
+
+#### Scenario: Axis shrinks back
+- **WHEN** that tile's value axis is fitted again, so its labels are short
+- **THEN** the value axes of all waveform tiles narrow to the widest width any of them still needs
+
+#### Scenario: Readout does not shift
+- **WHEN** X cursors are shown and the user drags X1 so that its time changes from `9.5ns` to `666.7ns`
+- **THEN** every readout entry after X1 stays at the same horizontal position
+
 #### Scenario: Readout scrolls when narrow
 - **WHEN** X and Y cursors are shown on a tile too narrow for all readout entries
 - **THEN** the readout stays one line and can be scrolled sideways to reach every entry
 
-#### Scenario: Values tile unchanged
-- **WHEN** a values tile is shown
-- **THEN** it keeps its header row with the study's name, type, status, move and close controls
+#### Scenario: Values tile side bar
+- **WHEN** a values tile for the `op` study named `DC analysis` is shown
+- **THEN** it has no header row, its side bar holds its status, move up, move down and close, and `DC analysis` and `op` are shown as a title above its table
+
+#### Scenario: Controls fold into the overflow menu
+- **WHEN** a waveform tile is made so short that only its status, x-group badge and Fit fit in its side bar
+- **THEN** the bar shows the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, Move up, Move down and Close
+
+#### Scenario: Overflow toggle shows its state
+- **WHEN** the X cursors toggle is folded into the overflow menu and the X cursors are shown
+- **THEN** the menu shows X cursors as on, and choosing it hides the X cursors
+
+#### Scenario: Controls return as the tile grows
+- **WHEN** a tile with folded controls is made tall enough for all of them
+- **THEN** every control is back in the side bar and the overflow button is gone
 
 ### Requirement: Cursor lines
 A shown cursor (X1, X2, Y1 or Y2) SHALL be grabbed by pressing within a few pixels of its line, anywhere along it within the plotting area, or on its label. While the pointer rests within that distance of a cursor's line or on its label, that cursor SHALL be drawn highlighted (brighter and thicker) and the pointer SHALL show a resize cursor along the cursor's axis; every other shown cursor SHALL be drawn dimmed. The highlight SHALL stay on the dragged cursor until it is released. When the pointer is within reach of more than one cursor, the nearest line SHALL be grabbed; where an X cursor and a Y cursor are equally near, the X cursor SHALL be grabbed; where X1 and X2 (or Y1 and Y2) coincide, the one moved most recently SHALL be grabbed. Labels SHALL be drawn in the cursor's colour.
