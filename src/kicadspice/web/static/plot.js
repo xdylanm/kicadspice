@@ -10,11 +10,14 @@ import uPlot from "./vendor/uPlot.esm.js";
 const PREFIXES = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"], [1e-15, "f"]];
 const ZOOM_STEP = 1.2;
 const BOX_MIN_PX = 4;
-// Cursor handles, in CSS px: X handles are tabs along the top of the plotting area, Y handles
-// along its right edge. A press within HANDLE_SLACK of a handle grabs it.
-const HANDLE_W = 22;
-const HANDLE_H = 14;
-const HANDLE_SLACK = 3;
+// Cursors are grabbed by their line, along its whole length, or by their label. GRAB_PX is how far
+// from the line a press still grabs it, in CSS px; GRAB_PX_COARSE applies to touch pointers.
+const GRAB_PX = 4;
+const GRAB_PX_COARSE = 8;
+const LABEL_H = 14;
+const LABEL_PAD = 4;
+const LABEL_GAP = 4;
+const DIM_ALPHA = 0.55;
 
 // The light theme's plot colours, for PNG export whatever theme is active. Keep in sync with the
 // --plot-* tokens in app.css (custom properties of an inactive theme cannot be read).
@@ -73,11 +76,16 @@ function themeTokens() {
 const GRID = { width: 1 };
 const TICKS = { width: 1, size: 4 };
 
-// overlay = { hover: t | null, hoverValue: v | null, x: { x1, x2 } | null, y: { y1, y2 } | null }
-const NO_OVERLAY = { hover: null, hoverValue: null, x: null, y: null };
+// overlay = { hover: t | null, hoverValue: v | null, x: { x1, x2 } | null, y: { y1, y2 } | null,
+//             hot: "x1" | "x2" | "y1" | "y2" | null }
+// hot is the cursor under the pointer: it is drawn highlighted and the crosshair lines are not drawn.
+const NO_OVERLAY = { hover: null, hoverValue: null, x: null, y: null, hot: null };
 
 // Draw the crosshair and cursors on the plot's canvas (device px), clipped to the plotting area.
-function drawOverlay(u, overlay, theme) {
+// `rects` is cleared and refilled with each drawn cursor's label rectangle, in CSS px relative to
+// the plotting area, so hit-testing matches what is on screen.
+function drawOverlay(u, overlay, theme, rects) {
+  for (const key of Object.keys(rects)) delete rects[key];
   const { ctx, bbox } = u;
   const dpr = window.devicePixelRatio || 1;
   const left = bbox.left;
@@ -96,7 +104,8 @@ function drawOverlay(u, overlay, theme) {
   ctx.font = `${10 * dpr}px system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  if (overlay.hover !== null && overlay.hover !== undefined) {
+  const crosshair = !overlay.hot && !overlay.suppress;
+  if (crosshair && overlay.hover !== null && overlay.hover !== undefined) {
     const p = Math.round(xPos(overlay.hover)) + 0.5;
     if (inX(p)) {
       ctx.strokeStyle = theme.crosshair;
@@ -115,36 +124,75 @@ function drawOverlay(u, overlay, theme) {
       }
     }
   }
-  const tab = (x, y, w, h, label, colour) => {
+  const mark = (name, p, vertical, colour) => {
+    const hot = overlay.hot === name;
+    ctx.globalAlpha = hot ? 1 : DIM_ALPHA;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = Math.max(1, dpr) * (hot ? 2 : 1);
+    ctx.beginPath();
+    if (vertical) { ctx.moveTo(p, top); ctx.lineTo(p, bottom); } else { ctx.moveTo(left, p); ctx.lineTo(right, p); }
+    ctx.stroke();
+    const text = name.toUpperCase();
+    const w = ctx.measureText(text).width + 2 * LABEL_PAD * dpr;
+    const h = LABEL_H * dpr;
+    const gap = LABEL_GAP * dpr;
+    let x;
+    let y;
+    if (vertical) {
+      x = p + gap + w > right ? p - gap - w : p + gap;
+      y = bottom - h - gap;
+    } else {
+      x = right - w - gap;
+      y = p - gap - h < top ? p + gap : p - gap - h;
+    }
+    ctx.globalAlpha = hot ? 0.35 : 0.18;
     ctx.fillStyle = colour;
     ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
+    ctx.globalAlpha = 1;
+    ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    rects[name] = { x: (x - left) / dpr, y: (y - top) / dpr, w: w / dpr, h: h / dpr };
   };
   if (overlay.x) {
     for (const name of ["x1", "x2"]) {
       const p = Math.round(xPos(overlay.x[name])) + 0.5;
-      if (!inX(p)) continue;
-      ctx.strokeStyle = theme.cursor;
-      ctx.beginPath(); ctx.moveTo(p, top); ctx.lineTo(p, bottom); ctx.stroke();
-      tab(p - (HANDLE_W * dpr) / 2, top, HANDLE_W * dpr, HANDLE_H * dpr, name.toUpperCase(), theme.cursor);
+      if (inX(p)) mark(name, p, true, theme.cursor);
     }
   }
   if (overlay.y) {
     for (const name of ["y1", "y2"]) {
       const p = Math.round(yPos(overlay.y[name])) + 0.5;
-      if (!inY(p)) continue;
-      ctx.strokeStyle = theme.ycursor;
-      ctx.beginPath(); ctx.moveTo(left, p); ctx.lineTo(right, p); ctx.stroke();
-      tab(right - HANDLE_W * dpr, p - (HANDLE_H * dpr) / 2, HANDLE_W * dpr, HANDLE_H * dpr, name.toUpperCase(), theme.ycursor);
+      if (inY(p)) mark(name, p, false, theme.ycursor);
     }
   }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
-function plotOptions(theme, size, ranges, overlayOf, unit = "V") {
+// Whether key a sorts before key b, element by element.
+function before(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+const AXIS_FONT = "11px system-ui, sans-serif";
+const AXIS_GAP = 5; // uPlot's default space between a tick and its label
+const Y_AXIS_MIN = 40; // the value axis is never narrower than this, in CSS px
+let measurer = null;
+
+// The width the value axis needs for these tick labels, in CSS px: tick, gap, the longest label and
+// a little slack on the outer edge.
+export function yAxisWidth(labels) {
+  if (!measurer) measurer = document.createElement("canvas").getContext("2d");
+  measurer.font = AXIS_FONT;
+  const widest = Math.max(0, ...labels.map((label) => measurer.measureText(String(label)).width));
+  return Math.max(Y_AXIS_MIN, Math.ceil(TICKS.size + AXIS_GAP + widest + 4));
+}
+
+// yAxis: { min() -> px, report(px) }. The value axis is as wide as its labels need (reported through
+// `report`), but at least `min()`, so tiles can share the widest axis and their plots line up.
+function plotOptions(theme, size, ranges, overlayOf, unit = "V", rects = {}, yAxis = null) {
   const axis = (unit, extra) => ({
-    stroke: theme.text, font: "11px system-ui, sans-serif",
+    stroke: theme.text, font: AXIS_FONT, gap: AXIS_GAP,
     grid: { ...GRID, stroke: theme.grid }, ticks: { ...TICKS, stroke: theme.axis }, border: { show: true, stroke: theme.axis, width: 1 },
     values: (_, splits) => siTicks(splits, unit), ...extra,
   });
@@ -155,18 +203,39 @@ function plotOptions(theme, size, ranges, overlayOf, unit = "V") {
     select: { show: false },
     scales: { x: { time: false, auto: false, range: () => ranges.x }, y: { auto: false, range: () => ranges.y } },
     series: [{}, { stroke: theme.trace, width: 1.25, points: { show: false } }],
-    axes: [axis("s", { size: 36 }), axis(unit, { size: 64 })],
-    hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme)] },
+    axes: [axis("s", { size: 36 }), axis(unit, {
+      size: (_, values) => {
+        const need = values ? yAxisWidth(values) : Y_AXIS_MIN;
+        if (values && yAxis) yAxis.report(need);
+        return Math.max(need, yAxis ? yAxis.min() : 0);
+      },
+    })],
+    hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme, rects)] },
   };
 }
 
 // el: the container to fill. handlers: { onXRange(min, max), onYRange(min, max), onFit(), yPannable(),
-// onHover(t | null), onCursorDrag(name, value), onCursorRelease(name) }; name is x1, x2, y1 or y2.
+// onHover(t | null), onHot(name | null), onCursorDrag(name, value), onCursorRelease(name), onAxisWidth(px),
+// onLayout(left, width) }; name is x1, x2, y1 or y2. onHot reports the cursor under the pointer, or
+// being dragged. onAxisWidth reports the width the value axis's labels need; setAxisMin sets the width
+// it is drawn at no less than. onLayout reports the plotting area's left edge and width (CSS px) when
+// they change.
 // unit: the value axis unit, "V" or "A".
 export function createWaveformPlot(el, handlers, unit = "V") {
   let data = [[], []];
   const ranges = { x: [0, 1], y: [0, 1] };
   let overlay = NO_OVERLAY;
+  let dragging = false; // a cursor drag is in progress; hot stays on the dragged cursor
+  let hot = null; // the cursor under the pointer here, or being dragged
+  let recent = ["x2", "x1", "y2", "y1"]; // most recently dragged first, to break ties between overlapping cursors
+  const rects = {};
+  let axisMin = 0; // the value axis is drawn at least this wide (the widest axis among aligned tiles)
+  let axisNeed = 0; // the width this plot's value-axis labels need
+  let layout = [0, 0];
+  const yAxis = {
+    min: () => axisMin,
+    report: (px) => { if (px !== axisNeed) { axisNeed = px; if (handlers.onAxisWidth) handlers.onAxisWidth(px); } },
+  };
   let u = null;
   let box = null;
   const listeners = [];
@@ -175,7 +244,13 @@ export function createWaveformPlot(el, handlers, unit = "V") {
     const theme = themeTokens();
     el.style.background = theme.bg;
     const size = { width: Math.max(el.clientWidth, 50), height: Math.max(el.clientHeight, 50) };
-    u = new uPlot(plotOptions(theme, size, ranges, () => overlay, unit), data, el);
+    const opts = plotOptions(theme, size, ranges, drawState, unit, rects, yAxis);
+    opts.hooks.draw.push((plot) => {
+      const dpr = window.devicePixelRatio || 1;
+      const next = [Math.round(plot.bbox.left / dpr), Math.round(plot.bbox.width / dpr)];
+      if (next[0] !== layout[0] || next[1] !== layout[1]) { layout = next; if (handlers.onLayout) handlers.onLayout(...next); }
+    });
+    u = new uPlot(opts, data, el);
     bind(u.over);
   }
 
@@ -190,22 +265,39 @@ export function createWaveformPlot(el, handlers, unit = "V") {
     return { px, py, t: u.posToVal(px, "x"), v: u.posToVal(py, "y"), w: rect.width, h: rect.height };
   }
 
-  // The cursor whose handle is under the pointer (CSS px in the plotting area), or null.
-  function handleAt(p) {
-    const half = HANDLE_W / 2 + HANDLE_SLACK;
-    if (overlay.x && p.py <= HANDLE_H + HANDLE_SLACK) {
-      for (const name of ["x2", "x1"]) {
-        const pos = u.valToPos(overlay.x[name], "x");
-        if (pos >= -1 && pos <= p.w + 1 && Math.abs(p.px - pos) <= half) return name;
-      }
+  // What the overlay draws: a cursor hot in another tile of the group stays highlighted only if it
+  // is an X cursor, since those are shared; the crosshair is hidden for any hot cursor.
+  function drawState() {
+    const shared = overlay.hot && overlay.hot[0] === "x" ? overlay.hot : null;
+    return { ...overlay, hot: hot || shared, suppress: Boolean(hot || overlay.hot) };
+  }
+
+  function setHot(name) {
+    if (name === hot) return;
+    hot = name;
+    handlers.onHot(name);
+    if (u) u.redraw(false, false);
+  }
+
+  // The nearest shown cursor within reach of the pointer (CSS px in the plotting area), or null.
+  // A press on a label counts as distance 0. Ties: X before Y, then the most recently dragged.
+  function cursorAt(p) {
+    const reach = window.matchMedia("(pointer: coarse)").matches ? GRAB_PX_COARSE : GRAB_PX;
+    let best = null;
+    for (const name of ["x1", "x2", "y1", "y2"]) {
+      const axis = name[0];
+      const group = overlay[axis];
+      if (!group) continue;
+      const pos = u.valToPos(group[name], axis);
+      if (!(pos >= -1 && pos <= (axis === "x" ? p.w : p.h) + 1)) continue;
+      const r = rects[name];
+      const onLabel = r && p.px >= r.x && p.px <= r.x + r.w && p.py >= r.y && p.py <= r.y + r.h;
+      const distance = onLabel ? 0 : Math.abs((axis === "x" ? p.px : p.py) - pos);
+      if (distance > reach) continue;
+      const key = [distance, axis === "x" ? 0 : 1, recent.indexOf(name)];
+      if (!best || before(key, best.key)) best = { name, key };
     }
-    if (overlay.y && p.px >= p.w - HANDLE_W - HANDLE_SLACK) {
-      for (const name of ["y2", "y1"]) {
-        const pos = u.valToPos(overlay.y[name], "y");
-        if (pos >= -1 && pos <= p.h + 1 && Math.abs(p.py - pos) <= HANDLE_H / 2 + HANDLE_SLACK) return name;
-      }
-    }
-    return null;
+    return best ? best.name : null;
   }
 
   function bind(over) {
@@ -225,10 +317,11 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       const p = at(event);
       handlers.onHover(p.t);
       if (event.buttons) return;
-      const name = handleAt(p);
+      const name = cursorAt(p);
+      setHot(name);
       over.style.cursor = name ? (name[0] === "x" ? "ew-resize" : "ns-resize") : "";
     });
-    on(over, "pointerleave", () => { handlers.onHover(null); over.style.cursor = ""; });
+    on(over, "pointerleave", () => { handlers.onHover(null); if (!dragging) setHot(null); over.style.cursor = ""; });
 
     on(over, "pointerdown", (event) => {
       if (event.button !== 0) return;
@@ -238,7 +331,8 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       const startX = [...ranges.x];
       const startY = [...ranges.y];
       const boxing = event.ctrlKey || event.metaKey;
-      const cursor = boxing ? null : handleAt(start);
+      const cursor = boxing ? null : cursorAt(start);
+      if (cursor) { dragging = true; recent = [cursor, ...recent.filter((n) => n !== cursor)]; setHot(cursor); }
       const panY = !boxing && !cursor && handlers.yPannable();
       if (boxing) {
         box = document.createElement("div");
@@ -266,7 +360,13 @@ export function createWaveformPlot(el, handlers, unit = "V") {
         over.removeEventListener("pointermove", move);
         over.removeEventListener("pointerup", up);
         over.removeEventListener("pointercancel", up);
-        if (cursor) { handlers.onCursorRelease(cursor); return; }
+        if (cursor) {
+          dragging = false;
+          handlers.onCursorRelease(cursor);
+          const p = at(e);
+          setHot(p.px >= 0 && p.py >= 0 && p.px <= p.w && p.py <= p.h ? cursorAt(p) : null);
+          return;
+        }
         if (!boxing) return;
         box.remove(); box = null;
         const p = at(e);
@@ -307,9 +407,14 @@ export function createWaveformPlot(el, handlers, unit = "V") {
     get data() { return data; },
     get xRange() { return ranges.x; },
     get yRange() { return ranges.y; },
+    // The plotting area's left edge within the container (the value axis width), in CSS px.
+    // Draw the value axis at least px wide; the axis is re-measured and the plot re-laid out.
+    setAxisMin(px) { if (px !== axisMin) { axisMin = px; if (u) u.redraw(false, true); } },
+    get axisNeed() { return axisNeed; },
+    get plotLeft() { return Math.round(u ? u.bbox.left / (window.devicePixelRatio || 1) : 0); },
     get plotWidth() { return Math.round(u ? u.bbox.width / (window.devicePixelRatio || 1) : el.clientWidth); },
     // A PNG of the plot as shown, in the light theme, with the cursors but no crosshair, under a title.
-    toPng({ title }) { return renderPng({ width: el.clientWidth, height: el.clientHeight }, data, ranges, { ...overlay, hover: null }, title); },
+    toPng({ title }) { return renderPng({ width: el.clientWidth, height: el.clientHeight }, data, ranges, { ...overlay, hover: null, hot: null }, title, unit); },
     destroy() {
       scheme.removeEventListener("change", onScheme);
       observer.disconnect();
@@ -323,14 +428,14 @@ export function createWaveformPlot(el, handlers, unit = "V") {
 const TITLE_PX = 24;
 
 // Redraw the plot offscreen in LIGHT_TOKENS and compose it under a title; resolves to a PNG Blob.
-async function renderPng(size, data, ranges, overlay, title) {
+async function renderPng(size, data, ranges, overlay, title, unit) {
   const holder = document.createElement("div");
   Object.assign(holder.style, { position: "fixed", left: "-10000px", top: "0", width: `${size.width}px`, height: `${size.height}px` });
   document.body.appendChild(holder);
   try {
     let drawn;
     const ready = new Promise((resolve) => { drawn = resolve; });
-    const opts = plotOptions(LIGHT_TOKENS, size, { x: [...ranges.x], y: [...ranges.y] }, () => overlay, unit);
+    const opts = plotOptions(LIGHT_TOKENS, size, { x: [...ranges.x], y: [...ranges.y] }, () => overlay, unit, {});
     opts.hooks.draw.push(() => drawn());
     const u = new uPlot(opts, data, holder);
     await ready;

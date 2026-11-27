@@ -14,12 +14,12 @@ This is the first of three workspace refinements. Later changes add columns and 
   - export
   - move up, move down and close
 
-  Fit, the cursor toggles and export become icon buttons. The X-group and export dropdowns become a badge and a menu opened from the bar. Values tiles keep their header row.
+  Fit, the cursor toggles and export become icon buttons. The X-group and export dropdowns become a badge and a menu opened from the bar. Values tiles get the same side bar (status, move up, move down, close), with the study's name and type as a title above the table. When a tile is too short for its controls, those that don't fit fold into a "…" overflow menu.
 - **Probe label laid over the plot,** in its top-left corner. It shows the study name and type and the probe, then the hover time and value (`/out  400µs, 1.25V`). The separate hover tag goes away. The study name stays in the label until a later change moves it to a tab.
 - **Cursors grabbed by the line.** X1, X2, Y1 and Y2 are each grabbed anywhere along the line or by their label. The label sits beside the line: X labels near the bottom of the plot, Y labels near its right end. The tabs on the top and right edges go away. Cursor lines are drawn dimmed, and the one under the pointer is highlighted. While the pointer is over a cursor, the crosshair lines are not drawn.
 - **Compact readout.** It stays one line along the bottom of the tile, with less padding and smaller type. It scrolls sideways when it doesn't fit.
 - **Time axis labels unchanged.** Every plot keeps its own time axis labels.
-- **New icons vendored:** `fit_screen`, `width`, `height`, `download`.
+- **New icons vendored:** `fit_screen`, `width`, `height`, `download`, `more_horiz`.
 
 ## Capabilities
 
@@ -30,7 +30,7 @@ _None._
 ### Modified Capabilities
 
 - `web-ui`:
-  - "Workspace tiles" lets a waveform tile name its study in its label instead of a header.
+  - "Workspace tiles" names the study in a values tile's title or a waveform tile's label instead of a header.
   - "Waveform tile" replaces the header with the side bar and plot label.
   - "X-groups" moves the group badge into the side bar.
   - "Plot navigation" adds grabbing a cursor by its line or label.
@@ -38,7 +38,7 @@ _None._
   - "X cursors" and "Y cursors" add line-grab handles, labels beside the line, and the dim and highlight states.
   - "Waveform export" moves the export menu into the side bar.
   - "Material Symbols icons for icon-only controls" adds the side bar icons, and Fit becomes an icon.
-  - A new "Waveform tile layout" requirement covers the side bar, the plot label and the compact readout.
+  - A new "Tile side bar and layout" requirement covers the side bar of both tile kinds, the overflow menu, the plot label, the value-axis width and the compact readout.
   - A new "Cursor lines" requirement covers grabbing a cursor by its line or label, the dim and highlight states, and which cursor wins when two are close.
 
 ## Impact

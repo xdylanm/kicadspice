@@ -9,6 +9,7 @@
 // `sizes` are flex weights, so tiles keep their proportions when the window is resized. Later
 // changes add node types (rows, nested splits) and tile kinds; `version` lets them migrate. The
 // waveform kind is additive, so layouts saved before it still load as version 1.
+import { nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeLabel } from "./probes.js";
@@ -16,6 +17,13 @@ import { PROBE_KINDS, UNIT, probeLabel } from "./probes.js";
 export const LAYOUT_VERSION = 1;
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 const MIN_TILE_PX = 60;
+// Side bar geometry, in CSS px (keep in step with .tile-bar in app.css): its vertical padding, the
+// status slot (with its gap) and each control (with its gap).
+const BAR_PAD = 6;
+const BAR_STATUS = 20;
+const BAR_CONTROL = 24;
+// Each tile kind's side bar controls, top to bottom.
+const BAR = { waveform: ["group", "fit", "x", "y", "export", "up", "down", "close"], values: ["up", "down", "close"] };
 const FETCH_DEBOUNCE_MS = 60;
 
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(16).slice(2)}`);
@@ -144,13 +152,94 @@ const runProbe = (result, probe, kind) => {
 };
 const tileLabel = (tile) => probeLabel(tile.probe, tile.probeKind);
 
+// A button that opens a list of choices beside it. items: [[value, label, opts?], ...]; `selected`,
+// when given, marks the current value. opts: { checked (a check box item when given), disabled,
+// sep (a divider above the item) }. The list is fixed-positioned (tiles clip their overflow), opens
+// to the right of the button and flips upward where it would pass the bottom of the workspace.
+// Arrow keys move, Home and End jump, Escape or a click outside closes.
+const Menu = {
+  components: { Icon },
+  props: { icon: String, text: String, items: Array, selected: String, title: String, label: String, disabled: Boolean },
+  emits: ["select"],
+  data() { return { open: false, pos: { left: 0, top: 0 } }; },
+  beforeUnmount() { this.detach(); },
+  methods: {
+    outside(event) { if (!this.$el.contains(event.target)) this.close(false); },
+    attach() { document.addEventListener("pointerdown", this.outside, true); window.addEventListener("resize", this.close); },
+    detach() { document.removeEventListener("pointerdown", this.outside, true); window.removeEventListener("resize", this.close); },
+    async show() {
+      this.open = true;
+      this.attach();
+      await nextTick();
+      const trigger = this.$refs.trigger.getBoundingClientRect();
+      const list = this.$refs.list;
+      if (!list) return;
+      const room = this.$el.closest(".workspace");
+      const bottom = Math.min(room ? room.getBoundingClientRect().bottom : window.innerHeight, window.innerHeight);
+      const height = list.offsetHeight;
+      const top = trigger.top + height > bottom ? Math.max(0, trigger.bottom - height) : trigger.top;
+      this.pos = { left: trigger.right + 2, top };
+      const entries = this.entries();
+      this.focusItem(Math.max(0, entries.findIndex((el) => el.classList.contains("current"))));
+    },
+    close(refocus = true) {
+      if (!this.open) return;
+      this.open = false;
+      this.detach();
+      if (refocus === true && this.$refs.trigger) this.$refs.trigger.focus();
+    },
+    toggle() { if (this.open) this.close(); else this.show(); },
+    // The items that can take focus (disabled ones are skipped by the arrow keys).
+    entries() { return Array.from(this.$refs.list ? this.$refs.list.querySelectorAll("[role^=menuitem]:not(:disabled)") : []); },
+    role(opts) { return opts && opts.checked !== undefined ? "menuitemcheckbox" : this.selected === undefined ? "menuitem" : "menuitemradio"; },
+    checked(value, opts) {
+      if (opts && opts.checked !== undefined) return String(Boolean(opts.checked));
+      return this.selected === undefined ? undefined : String(value === this.selected);
+    },
+    focusItem(index) {
+      const entries = this.entries();
+      if (!entries.length) return;
+      entries[Math.min(Math.max(index, 0), entries.length - 1)].focus();
+    },
+    onTriggerKey(event) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (!this.open) this.show(); }
+    },
+    onKey(event) {
+      const entries = this.entries();
+      const at = entries.indexOf(document.activeElement);
+      const go = (i) => { event.preventDefault(); this.focusItem((i + entries.length) % entries.length); };
+      if (event.key === "ArrowDown") go(at + 1);
+      else if (event.key === "ArrowUp") go(at - 1);
+      else if (event.key === "Home") { event.preventDefault(); this.focusItem(0); }
+      else if (event.key === "End") { event.preventDefault(); this.focusItem(entries.length - 1); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.close(); }
+      else if (event.key === "Tab") this.close(false);
+    },
+    pick(value) { this.close(); this.$emit("select", value); },
+  },
+  template: `
+    <span class="menu">
+      <button type="button" ref="trigger" class="menu-trigger" :class="{ badge: !icon }" :disabled="disabled" :title="title" :aria-label="label"
+              aria-haspopup="menu" :aria-expanded="open" @click="toggle" @keydown="onTriggerKey">
+        <Icon v-if="icon" :name="icon"/><template v-else>{{ text }}</template>
+      </button>
+      <ul v-if="open" ref="list" class="menu-list" role="menu" :aria-label="label" :style="{ left: pos.left + 'px', top: pos.top + 'px' }" @keydown="onKey">
+        <li v-for="[value, name, opts] in items" :key="value" role="none" :class="{ sep: opts && opts.sep }">
+          <button type="button" tabindex="-1" :role="role(opts)" :aria-checked="checked(value, opts)" :disabled="Boolean(opts && opts.disabled)"
+                  :class="{ current: value === selected, checked: opts && opts.checked }" @click="pick(value)">{{ name }}</button>
+        </li>
+      </ul>
+    </span>`,
+};
+
 // The plot of one waveform tile. It owns the uPlot instance, its voltage-axis state and data
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
 const WaveformPlot = {
-  props: { tile: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object },
-  emits: ["x-range", "fit", "hover", "x-cursor", "x-release", "y-cursor"],
+  // axisWidth: the value-axis width shared by the aligned tiles; the plot reports its own need through axis-width.
+  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Number },
+  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
-  data() { return { failure: "", dataVersion: 0, exact: null, measureError: "" }; },
+  data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0 }; },
   computed: {
     runId() { return runProbe(this.result, this.tile.probe, this.tile.probeKind) !== null ? this.result.run_id : null; },
     unit() { return UNIT[this.tile.probeKind] || "V"; },
@@ -165,7 +254,13 @@ const WaveformPlot = {
         hoverValue: this.runId && this.view.hover !== null && this.view.hover !== undefined ? this.plotted(this.view.hover) : null,
         x: this.xCursors ? { x1: this.xCursors.x1, x2: this.xCursors.x2 } : null,
         y: this.yCursors ? { y1: this.yCursors.y1, y2: this.yCursors.y2 } : null,
+        hot: this.view.hot,
       };
+    },
+    // The study's name and type, then the probe: the start of the plot label.
+    plotId() {
+      const parts = this.study ? [this.study.name || "Untitled", this.study.type] : [];
+      return [...parts, tileLabel(this.tile)].join(" · ");
     },
     hoverText() {
       const t = this.view.hover;
@@ -173,11 +268,15 @@ const WaveformPlot = {
       const value = this.plotted(t);
       return `${siFormat(t, "s")}, ${value === null ? "—" : siFormat(value, this.unit)}`;
     },
-    // The readout strip: X cursors with values and gate statistics, then Y cursors.
+    // The readout strip: X cursors with values and gate statistics, then Y cursors. Each item has one
+    // or more fields; `w` picks a fixed width (t: time, v: value; see .readout .f in app.css) so the
+    // line does not shift as values change.
     readout() {
       const items = [];
       const unit = this.unit;
       const volts = (v) => (v === null || v === undefined ? "—" : siFormat(v, unit));
+      const time = (t) => ({ text: siFormat(t, "s"), w: "t" });
+      const val = (text) => ({ text, w: "v" });
       const c = this.xCursors;
       if (c && this.runId) {
         const dx = c.x2 - c.x1;
@@ -187,22 +286,22 @@ const WaveformPlot = {
           const v = this.plotted(t);
           return v === null ? "—" : `≈${siFormat(v, unit)}`;
         };
-        items.push({ label: "X1", text: `${siFormat(c.x1, "s")}, ${value(0, c.x1)}`, cls: "xc" });
-        items.push({ label: "X2", text: `${siFormat(c.x2, "s")}, ${value(1, c.x2)}`, cls: "xc" });
-        items.push({ label: "ΔX", text: siFormat(dx, "s") });
-        items.push({ label: "1/ΔX", text: dx === 0 ? "—" : siFormat(1 / dx, "Hz") });
+        items.push({ label: "X1", fields: [time(c.x1), val(value(0, c.x1))], cls: "xc" });
+        items.push({ label: "X2", fields: [time(c.x2), val(value(1, c.x2))], cls: "xc" });
+        items.push({ label: "ΔX", fields: [time(dx)] });
+        items.push({ label: "1/ΔX", fields: [{ text: dx === 0 ? "—" : siFormat(1 / dx, "Hz"), w: "t" }] });
         const gate = exact ? exact.gate : null;
         const stat = (key) => (exact ? volts(gate ? gate[key] : null) : "…");
         for (const [key, label] of [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mean"], ["rms", "rms"]]) {
-          items.push({ label, text: stat(key), cls: "gate" });
+          items.push({ label, fields: [val(stat(key))], cls: "gate" });
         }
-        if (this.measureError) items.push({ label: "", text: this.measureError, cls: "errtext" });
+        if (this.measureError) items.push({ label: "", fields: [{ text: this.measureError, w: "" }], cls: "errtext" });
       }
       const y = this.yCursors;
       if (y) {
-        items.push({ label: "Y1", text: siFormat(y.y1, unit), cls: "yc" });
-        items.push({ label: "Y2", text: siFormat(y.y2, unit), cls: "yc" });
-        items.push({ label: "ΔY", text: siFormat(y.y2 - y.y1, unit) });
+        items.push({ label: "Y1", fields: [val(volts(y.y1))], cls: "yc" });
+        items.push({ label: "Y2", fields: [val(volts(y.y2))], cls: "yc" });
+        items.push({ label: "ΔY", fields: [val(volts(y.y2 - y.y1))] });
       }
       return items;
     },
@@ -215,6 +314,7 @@ const WaveformPlot = {
     fitSignal() { this.fit(); },
     overlay: { deep: true, handler(next) { if (this.plot) this.plot.setOverlay(next); } },
     measureKey(key) { if (key) this.measure(); },
+    axisWidth(px) { if (this.plot) this.plot.setAxisMin(px || 0); },
     // First shown: Y1 and Y2 start at one third and two thirds of the visible voltage range.
     ycursor: {
       deep: true,
@@ -233,14 +333,23 @@ const WaveformPlot = {
       onFit: () => this.fit(),
       yPannable: () => this.y.manual,
       onHover: (t) => this.$emit("hover", t),
+      onHot: (name) => this.$emit("hot", name),
       onCursorDrag: (name, value) => {
         if (name[0] === "x") this.$emit("x-cursor", { name, value });
         else this.$emit("y-cursor", { [name]: value });
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
+      onAxisWidth: (px) => this.$emit("axis-width", px),
+      // The label follows the plotting area's left edge; a narrower plotting area needs fewer samples.
+      onLayout: (left, width) => {
+        this.labelLeft = left;
+        if (width > 0 && width !== this.lastWidth) { this.lastWidth = width; if (this.plot) this.schedule(); }
+      },
     }, this.unit);
+    if (this.axisWidth) this.plot.setAxisMin(this.axisWidth);
     this.plot.setOverlay(this.overlay);
     this.measureController = null;
+    this.labelLeft = this.plot.plotLeft;
     this.resize = new ResizeObserver(() => {
       const width = this.plot.plotWidth;
       if (width > 0 && width !== this.lastWidth) { this.lastWidth = width; this.schedule(); }
@@ -329,16 +438,16 @@ const WaveformPlot = {
   },
   template: `
     <div class="plot" ref="plot"></div>
-    <div v-if="hoverText" class="hover-tag">{{ hoverText }}</div>
+    <div class="plot-label" :style="{ left: labelLeft + 'px' }"><span class="id">{{ plotId }}</span><span v-if="hoverText" class="hover">{{ hoverText }}</span></div>
     <div v-if="readout.length" class="readout">
-      <span v-for="(item, i) in readout" :key="i" :class="item.cls"><b v-if="item.label">{{ item.label }}</b> {{ item.text }}</span>
+      <span v-for="(item, i) in readout" :key="i" :class="item.cls"><b v-if="item.label">{{ item.label }}</b><template v-for="(f, j) in item.fields" :key="j"><template v-if="j">,</template><span class="f" :class="f.w">{{ f.text }}</span></template></span>
     </div>
     <div v-if="failure === 'gone'" class="state muted">The run is no longer on the server; run the study again.</div>
     <div v-else-if="failure" class="state errtext">{{ failure }}</div>`,
 };
 
 export const Workspace = {
-  components: { WaveformPlot, Icon },
+  components: { WaveformPlot, Icon, Menu },
   props: {
     layout: { type: Object, required: true },
     studies: { type: Array, required: true },
@@ -347,14 +456,21 @@ export const Workspace = {
     addable: { type: Array, default: () => [] },
   },
   // None of this is saved, so a reload starts each group unset with its cursors off.
-  // views: x-group id -> { x: [min, max] | null, hover: t | null, cursors: { shown, x1, x2 } | null,
-  //        dragging: "x1" | "x2" | null }.
+  // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
+  //        pointer in any tile of the group), cursors: { shown, x1, x2 } | null, dragging: "x1" | "x2" | null }.
   // ycursors: tile id -> { shown, y1, y2 } (y1 and y2 are null until the plot places them).
   // fits: tile id -> count of Fit button presses, passed down so the tile also refits its voltage axis.
   // notices: tile id -> an export error to show in the tile.
-  data() { return { resizing: -1, views: {}, ycursors: {}, fits: {}, notices: {} }; },
+  // axisNeeds: tile id -> the width in px its value-axis labels need.
+  // barHeights: tile id -> the height of its side bar, to fold the controls that do not fit into "…".
+  data() { return { resizing: -1, views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {} }; },
   computed: {
     tiles() { return this.layout.root.children; },
+    // Every waveform tile draws its value axis as wide as the widest one, so the plots in the column
+    // line up. (One column today; with columns this becomes one width per column.)
+    axisWidth() {
+      return Math.max(0, ...this.tiles.filter((tile) => tile.kind === "waveform").map((tile) => this.axisNeeds[tile.id] || 0));
+    },
     sizes() { return this.layout.root.sizes; },
     labels() { return groupLabels(this.layout); },
   },
@@ -364,12 +480,19 @@ export const Workspace = {
       immediate: true,
       handler(labels) {
         for (const group of Object.keys(labels)) {
-          if (!this.views[group]) this.views[group] = { x: null, hover: null, cursors: null, dragging: null };
+          if (!this.views[group]) this.views[group] = { x: null, hover: null, hot: null, cursors: null, dragging: null };
         }
       },
     },
   },
-  created() { this.plots = {}; },
+  created() {
+    this.plots = {};
+    this.bars = {};
+    this.barObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) this.barHeights[entry.target.dataset.tile] = entry.target.clientHeight;
+    });
+  },
+  beforeUnmount() { this.barObserver.disconnect(); },
   methods: {
     studyOf(tile) { return this.studies.find((s) => s.id === tile.study); },
     tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
@@ -398,6 +521,7 @@ export const Workspace = {
     },
     dismiss(tile) { delete this.notices[tile.id]; },
     setHover(group, t) { if (this.views[group]) this.views[group].hover = t; },
+    setHot(group, name) { if (this.views[group]) this.views[group].hot = name; },
     xShown(tile) { const c = this.views[tile.group] && this.views[tile.group].cursors; return Boolean(c && c.shown); },
     yShown(tile) { const c = this.ycursors[tile.id]; return Boolean(c && c.shown); },
     // Show or hide a group's X cursors; the first time, place them at thirds of the visible range.
@@ -425,9 +549,7 @@ export const Workspace = {
       if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
       return choices;
     },
-    async exportTile(tile, event) {
-      const kind = event.target.value;
-      event.target.value = "";
+    async exportTile(tile, kind) {
       const result = this.resultOf(tile);
       const plot = this.plots[tile.id];
       if (!kind || !result || !result.run_id || !plot || !this.studyOf(tile)) return;
@@ -455,8 +577,55 @@ export const Workspace = {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
     },
-    regroup(tile, event) {
-      const value = event.target.value;
+    groupChoices() { return [...Object.entries(this.labels), ["new", "New group"]]; },
+    observeBar(id, el) {
+      const old = this.bars[id];
+      if (old === el) return;
+      if (old) this.barObserver.unobserve(old);
+      if (el) { this.bars[id] = el; this.barObserver.observe(el); } else { delete this.bars[id]; delete this.barHeights[id]; }
+    },
+    barOf(tile) { return BAR[tile.kind] || BAR.values; },
+    // How many of the side bar's controls (in order) are shown; the rest fold into the "…" menu.
+    barFits(tile) {
+      const count = this.barOf(tile).length;
+      const height = this.barHeights[tile.id];
+      if (height === undefined) return count;
+      const room = height - BAR_PAD - BAR_STATUS + 2;
+      if (count * BAR_CONTROL <= room) return count;
+      return Math.max(0, Math.floor(room / BAR_CONTROL) - 1);
+    },
+    shows(tile, name) { const k = this.barOf(tile).indexOf(name); return k >= 0 && k < this.barFits(tile); },
+    folded(tile) { return this.barFits(tile) < this.barOf(tile).length; },
+    // The "…" menu: the folded controls, in the bar's order, as menu items.
+    overflowItems(tile, i) {
+      const view = this.views[tile.group];
+      const ok = tile.kind === "waveform" && this.waveState(tile) === "ok";
+      const build = {
+        group: () => this.groupChoices().map(([group, label], j) => [`group:${group}`, group === "new" ? "New X-group" : `X-group ${label}`, { checked: group === tile.group, sep: j === 0 }]),
+        fit: () => [["fit", "Fit", { sep: true }]],
+        x: () => [["x", "X cursors", { checked: this.xShown(tile), disabled: !view || !view.x }]],
+        y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
+        export: () => this.exportChoices(tile).map(([kind, label], j) => [`export:${kind}`, `Export ${label}`, { disabled: !ok, sep: j === 0 }]),
+        up: () => [["up", "Move up", { disabled: i === 0, sep: true }]],
+        down: () => [["down", "Move down", { disabled: i === this.tiles.length - 1 }]],
+        close: () => [["close", "Close"]],
+      };
+      const items = this.barOf(tile).slice(this.barFits(tile)).flatMap((name) => build[name]());
+      if (items.length) items[0][2] = { ...items[0][2], sep: false };
+      return items;
+    },
+    overflowPick(tile, i, value) {
+      const [action, arg] = value.split(/:(.*)/s);
+      if (action === "group") this.regroup(tile, arg);
+      else if (action === "fit") this.pressFit(tile);
+      else if (action === "x") this.toggleX(tile.group);
+      else if (action === "y") this.toggleY(tile);
+      else if (action === "export") this.exportTile(tile, arg);
+      else if (action === "up") this.move(i, -1);
+      else if (action === "down") this.move(i, 1);
+      else if (action === "close") this.close(i);
+    },
+    regroup(tile, value) {
       setTileGroup(tile, value === "new" ? null : value);
     },
     waveState(tile) {
@@ -512,30 +681,24 @@ export const Workspace = {
         <template v-for="(tile, i) in tiles" :key="tile.id">
           <div v-if="i > 0" class="tile-divider" :class="{ drag: resizing === i - 1 }" @mousedown.prevent="startResize(i - 1, $event)"></div>
           <article class="tile" :style="{ flex: sizes[i] + ' 1 0px' }">
-            <header class="tile-head">
+            <nav class="tile-bar" :data-tile="tile.id" :ref="(el) => observeBar(tile.id, el)" :aria-label="'Controls of ' + (tile.kind === 'waveform' ? tileLabel(tile) : tileTitle(tile))">
               <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
-              <span class="label">{{ studyOf(tile) ? (studyOf(tile).name || 'Untitled') : 'Removed study' }}<small v-if="studyOf(tile)">{{ studyOf(tile).type }}</small><span v-if="tile.kind === 'waveform'" class="probe">{{ tileLabel(tile) }}</span></span>
-              <template v-if="tile.kind === 'waveform'">
-                <select class="group" :value="tile.group" @change="regroup(tile, $event)" :title="'X-group: tiles in a group share the time axis'" :aria-label="'X-group of ' + tile.probe">
-                  <option v-for="(label, group) in labels" :key="group" :value="group">{{ label }}</option>
-                  <option value="new">New group</option>
-                </select>
-                <button @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit">Fit</button>
-                <button class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
-                        :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tile.probe">X1|2</button>
-                <button class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
-                        :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tile.probe">Y1|2</button>
-                <select class="export" :value="''" :disabled="waveState(tile) !== 'ok'" @change="exportTile(tile, $event)" :aria-label="'Export ' + tile.probe">
-                  <option value="" disabled selected>Export</option>
-                  <option v-for="[value, label] in exportChoices(tile)" :key="value" :value="value">{{ label }}</option>
-                </select>
-              </template>
-              <button :disabled="i === 0" @click="move(i, -1)" :title="'Move up'" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
-              <button :disabled="i === tiles.length - 1" @click="move(i, 1)" :title="'Move down'" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
-              <button @click="close(i)" :title="'Close'" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
-            </header>
+              <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices()" :selected="tile.group" title="X-group: tiles in a group share the time axis"
+                    :label="'X-group of ' + tile.probe" @select="regroup(tile, $event)" />
+              <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
+              <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
+                      :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tile.probe"><Icon name="width"/></button>
+              <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
+                      :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tile.probe"><Icon name="height"/></button>
+              <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="waveState(tile) !== 'ok'" title="Export" :label="'Export ' + tile.probe" @select="exportTile(tile, $event)" />
+              <button v-if="shows(tile, 'up')" :disabled="i === 0" @click="move(i, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
+              <button v-if="shows(tile, 'down')" :disabled="i === tiles.length - 1" @click="move(i, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
+              <button v-if="shows(tile, 'close')" @click="close(i)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
+              <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, i)" title="More controls" :label="'More controls of ' + (tile.kind === 'waveform' ? tileLabel(tile) : tileTitle(tile))" @select="overflowPick(tile, i, $event)" />
+            </nav>
             <div v-if="!studyOf(tile)" class="tile-body muted">This study is not in the config.</div>
             <div v-else-if="tile.kind === 'values'" class="tile-body">
+              <div class="tile-title">{{ studyOf(tile).name || 'Untitled' }}<small>{{ studyOf(tile).type }}</small></div>
               <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
               <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
                 <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
@@ -550,8 +713,8 @@ export const Workspace = {
             </div>
             <div v-else class="tile-body wave">
               <WaveformPlot v-if="views[tile.group]" :ref="(el) => { if (el) plots[tile.id] = el; else delete plots[tile.id]; }"
-                            :tile="tile" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]"
-                            @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)"
+                            :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidth" @axis-width="axisNeeds[tile.id] = $event"
+                            @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
                             @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)" />
               <div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div>
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
