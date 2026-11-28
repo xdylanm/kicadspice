@@ -2,7 +2,7 @@
 
 import pytest
 
-from kicadspice.waveform import window
+from kicadspice.waveform import window, window_many
 
 
 def ramp(n: int) -> tuple[list[float], list[float]]:
@@ -59,3 +59,40 @@ def test_decimated_column_emits_min_and_max_in_time_order():
 def test_invalid_window_rejected(t0, t1, width):
     with pytest.raises(ValueError):
         window([0.0, 1.0], [0.0, 1.0], t0, t1, width)
+
+
+def test_window_many_keeps_extremes_of_every_series():
+    n = 100_000
+    times = [i * 1e-9 for i in range(n)]
+    a = [0.0] * n
+    b = [1.0] * n
+    a[12_345] = 5.0  # spike in one series
+    b[87_654] = -3.0  # dip in another
+    result = window_many(times, [a, b], times[0], times[-1], 500)
+    assert result.decimated is True
+    assert result.points == n
+    assert len(result.time) <= 2 * 2 * 500 + 2
+    assert times[12_345] in result.time and times[87_654] in result.time
+    assert 5.0 in result.series[0] and -3.0 in result.series[1]
+    assert result.time == sorted(result.time)
+    assert all(len(values) == len(result.time) for values in result.series)
+
+
+def test_window_many_sample_count_bound():
+    n = 50_000
+    times = [i * 1e-9 for i in range(n)]
+    series = [[float((i * k) % 97) for i in range(n)] for k in (1, 3, 7)]
+    result = window_many(times, series, times[10_000], times[40_000], 200)
+    inside = [t for t in result.time if times[10_000] <= t <= times[40_000]]
+    assert len(inside) <= 3 * 2 * 200
+    assert len(result.time) <= 3 * 2 * 200 + 2
+
+
+def test_window_many_full_resolution_keeps_every_sample():
+    times, values = ramp(1000)
+    other = [-v for v in values]
+    result = window_many(times, [values, other], times[100], times[399], 500)
+    assert result.decimated is False
+    assert result.points == 300
+    assert result.time == times[99:401]
+    assert result.series[0] == values[99:401] and result.series[1] == other[99:401]

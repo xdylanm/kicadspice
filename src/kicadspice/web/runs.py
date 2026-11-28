@@ -18,7 +18,7 @@ from typing import Any
 from kicadspice.cli import PROBE_KINDS, sanitize_probe_name, study_file_stem
 from kicadspice.currents import label
 from kicadspice.measure import gate_stats, value_at
-from kicadspice.waveform import Window, window
+from kicadspice.waveform import Window, window, window_many
 
 
 class RunNotFound(LookupError):
@@ -83,6 +83,25 @@ class Run:
             "values": result.values,
         }
 
+    def waveforms(self, traces: list[tuple[str, str]], t0: float | None, t1: float | None, width: int) -> dict[str, Any]:
+        """Several ``(probe, kind)`` traces windowed and decimated on one shared time array."""
+        found = [(self.probe(name, kind), kind) for name, kind in traces]
+        start = self.times[0] if t0 is None else t0
+        stop = self.times[-1] if t1 is None else t1
+        result = window_many(self.times, [values for (_, values), _ in found], start, stop, width)
+        return {
+            "run_id": self.run_id,
+            "t0": start,
+            "t1": stop,
+            "decimated": result.decimated,
+            "points": result.points,
+            "time": result.time,
+            "traces": [
+                {"probe": probe, "kind": kind, "values": values}
+                for ((probe, _), kind), values in zip(found, result.series)
+            ],
+        }
+
     def measure(
         self, name: str, times: list[float], gate: tuple[float, float] | None, kind: str = "voltage"
     ) -> dict[str, Any]:
@@ -100,23 +119,25 @@ class Run:
             "markers": [],
         }
 
-    def csv_name(self, name: str, kind: str = "voltage") -> str:
-        probe, _ = self.probe(name, kind)
-        return f"{self.stem}_{sanitize_probe_name(probe_label(probe, kind))}.csv"
+    def csv_name(self, traces: list[tuple[str, str]]) -> str:
+        """``<stem>_<sanitized probe>[_<sanitized probe>...].csv`` for ``(probe, kind)`` traces."""
+        labels = [sanitize_probe_name(probe_label(self.probe(name, kind)[0], kind)) for name, kind in traces]
+        return f"{self.stem}_{'_'.join(labels)}.csv"
 
-    def csv_rows(self, name: str, t0: float | None, t1: float | None, kind: str = "voltage") -> Iterator[str]:
-        """The CSV text, header first, of the samples with ``t0 <= time <= t1``."""
-        probe, values = self.probe(name, kind)
-        header = probe_label(probe, kind)
+    def csv_rows(self, traces: list[tuple[str, str]], t0: float | None, t1: float | None) -> Iterator[str]:
+        """The CSV text, header first, of the samples with ``t0 <= time <= t1``, one column per trace."""
+        found = [(self.probe(name, kind), kind) for name, kind in traces]
+        header = ",".join(_csv_field(probe_label(probe, kind)) for (probe, _), kind in found)
+        columns = [values for (_, values), _ in found]
         start = 0 if t0 is None else bisect_left(self.times, t0)
         stop = len(self.times) if t1 is None else bisect_right(self.times, t1)
         times = self.times
 
         def rows() -> Iterator[str]:
-            yield f"time,{_csv_field(header)}\r\n"
+            yield f"time,{header}\r\n"
             chunk: list[str] = []
             for i in range(start, stop):
-                chunk.append(f"{times[i]!r},{values[i]!r}\r\n")
+                chunk.append(",".join([repr(times[i]), *(repr(values[i]) for values in columns)]) + "\r\n")
                 if len(chunk) == 4096:
                     yield "".join(chunk)
                     chunk.clear()

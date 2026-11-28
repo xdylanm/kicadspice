@@ -12,6 +12,13 @@ class Window(NamedTuple):
     points: int  # samples of the run inside [t0, t1]
 
 
+class WindowMany(NamedTuple):
+    time: list[float]
+    series: list[list[float]]  # one list per input series, each the same length as ``time``
+    decimated: bool
+    points: int  # samples of the run inside [t0, t1]
+
+
 def window(times: Sequence[float], values: Sequence[float], t0: float, t1: float, width: int) -> Window:
     """The samples of ``values`` to draw for ``t0 <= t <= t1`` on a plot ``width`` pixels wide.
 
@@ -19,6 +26,19 @@ def window(times: Sequence[float], values: Sequence[float], t0: float, t1: float
     reduced to each pixel column's smallest and largest sample, in the order they occur, so peaks
     survive. The last sample before ``t0`` and the first after ``t1`` are added when they exist, so a
     line through the samples reaches both edges. ``times`` must be non-decreasing.
+    """
+    result = window_many(times, [values], t0, t1, width)
+    return Window(result.time, result.series[0], result.decimated, result.points)
+
+
+def window_many(
+    times: Sequence[float], series: Sequence[Sequence[float]], t0: float, t1: float, width: int
+) -> WindowMany:
+    """Like ``window`` for several series sampled at ``times``, on one shared time array.
+
+    When decimating, each series keeps its own per-column minimum and maximum, and the returned
+    samples are the sorted union of those indices, so every series keeps its extremes and every
+    value is a recorded sample.
     """
     if width < 1:
         raise ValueError("width must be at least 1")
@@ -31,13 +51,18 @@ def window(times: Sequence[float], values: Sequence[float], t0: float, t1: float
         indices = list(range(start, stop))
         decimated = False
     else:
-        indices = _min_max_indices(times, values, start, stop, t0, t1, width)
+        union: set[int] = set()
+        for values in series:
+            union.update(_min_max_indices(times, values, start, stop, t0, t1, width))
+        indices = sorted(union)
         decimated = True
     if start > 0:
         indices.insert(0, start - 1)
     if stop < len(times):
         indices.append(stop)
-    return Window([float(times[i]) for i in indices], [float(values[i]) for i in indices], decimated, points)
+    return WindowMany(
+        [float(times[i]) for i in indices], [[float(values[i]) for i in indices] for values in series], decimated, points
+    )
 
 
 def _min_max_indices(

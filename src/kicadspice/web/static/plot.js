@@ -1,5 +1,6 @@
-// One waveform plot (one probe against time) on uPlot, with map-like navigation and an overlay
-// of the hover crosshair and the X / Y cursors.
+// One waveform plot (one or more traces against time) on uPlot, with map-like navigation and an
+// overlay of the hover crosshair and the X / Y cursors. Traces are scaled by unit: the first trace's
+// unit has the left value axis, the other unit (when present) the right one.
 //
 // The plot never changes its own ranges or cursors in response to a gesture: it reports what the
 // gesture asks for (onXRange / onYRange / onFit / onHover / onCursorDrag / onCursorRelease) and
@@ -24,7 +25,10 @@ const DIM_ALPHA = 0.55;
 export const LIGHT_TOKENS = {
   bg: "#ffffff", grid: "#e6e9ee", axis: "#9aa3b2", text: "#4b5563", trace: "#1d4ed8",
   cursor: "#c2410c", ycursor: "#047857", crosshair: "#6b7280",
+  traces: ["#1d4ed8", "#db2777", "#ca8a04", "#7c3aed", "#111827", "#65a30d", "#a21caf", "#0891b2"],
 };
+// Trace i is drawn in palette colour i mod TRACE_COLOURS (--plot-trace-<n> in app.css).
+export const TRACE_COLOURS = 8;
 
 function prefixFor(magnitude) {
   if (!(magnitude > 0) || !Number.isFinite(magnitude)) return [1, ""];
@@ -69,6 +73,7 @@ function themeTokens() {
   return {
     bg: token("--plot-bg"), grid: token("--plot-grid"), axis: token("--plot-axis"), text: token("--plot-text"), trace: token("--plot-trace"),
     cursor: token("--plot-cursor"), ycursor: token("--plot-ycursor"), crosshair: token("--plot-crosshair"),
+    traces: Array.from({ length: TRACE_COLOURS }, (_, i) => token(`--plot-trace-${i}`)),
   };
 }
 
@@ -76,10 +81,12 @@ function themeTokens() {
 const GRID = { width: 1 };
 const TICKS = { width: 1, size: 4 };
 
-// overlay = { hover: t | null, hoverValue: v | null, x: { x1, x2 } | null, y: { y1, y2 } | null,
-//             hot: "x1" | "x2" | "y1" | "y2" | null }
+// overlay = { hover: t | null, hoverValue: v | null, hoverUnit: "V" | "A", x: { x1, x2 } | null,
+//             y: { y1, y2, unit } | null, hot: "x1" | "x2" | "y1" | "y2" | null }
+// hoverValue is the selected trace's value at the hover time, on the scale of hoverUnit; the Y
+// cursors are on the scale of y.unit.
 // hot is the cursor under the pointer: it is drawn highlighted and the crosshair lines are not drawn.
-const NO_OVERLAY = { hover: null, hoverValue: null, x: null, y: null, hot: null };
+const NO_OVERLAY = { hover: null, hoverValue: null, hoverUnit: "V", x: null, y: null, hot: null };
 
 // Draw the crosshair and cursors on the plot's canvas (device px), clipped to the plotting area.
 // `rects` is cleared and refilled with each drawn cursor's label rectangle, in CSS px relative to
@@ -93,7 +100,7 @@ function drawOverlay(u, overlay, theme, rects) {
   const right = left + bbox.width;
   const bottom = top + bbox.height;
   const xPos = (t) => u.valToPos(t, "x", true);
-  const yPos = (v) => u.valToPos(v, "y", true);
+  const yPos = (v, unit) => (u.scales[unit] && u.scales[unit].min != null ? u.valToPos(v, unit, true) : NaN);
   const inX = (p) => p >= left - 0.5 && p <= right + 0.5;
   const inY = (p) => p >= top - 0.5 && p <= bottom + 0.5;
   ctx.save();
@@ -115,7 +122,7 @@ function drawOverlay(u, overlay, theme, rects) {
     }
     const v = overlay.hoverValue;
     if (v !== null && v !== undefined && Number.isFinite(v)) {
-      const q = Math.round(yPos(v)) + 0.5;
+      const q = Math.round(yPos(v, overlay.hoverUnit)) + 0.5;
       if (inY(q)) {
         ctx.strokeStyle = theme.crosshair;
         ctx.setLineDash([3 * dpr, 3 * dpr]);
@@ -142,7 +149,8 @@ function drawOverlay(u, overlay, theme, rects) {
       x = p + gap + w > right ? p - gap - w : p + gap;
       y = bottom - h - gap;
     } else {
-      x = right - w - gap;
+      // Y cursor labels sit at the left edge, clear of the legend in the top-right corner.
+      x = left + gap;
       y = p - gap - h < top ? p + gap : p - gap - h;
     }
     ctx.globalAlpha = hot ? 0.35 : 0.18;
@@ -160,7 +168,7 @@ function drawOverlay(u, overlay, theme, rects) {
   }
   if (overlay.y) {
     for (const name of ["y1", "y2"]) {
-      const p = Math.round(yPos(overlay.y[name])) + 0.5;
+      const p = Math.round(yPos(overlay.y[name], overlay.y.unit)) + 0.5;
       if (inY(p)) mark(name, p, false, theme.ycursor);
     }
   }
@@ -194,81 +202,133 @@ export function yAxisWidth(labels) {
   return Math.max(Y_AXIS_MIN, Math.ceil(TICKS.size + AXIS_GAP + widest + 4));
 }
 
-// yAxis: { min() -> px, report(px) }. The value axis is as wide as its labels need (reported through
-// `report`), but at least `min()`, so tiles can share the widest axis and their plots line up.
-function plotOptions(theme, size, ranges, overlayOf, unit = "V", rects = {}, yAxis = null) {
+// The value-axis units of a list of traces ({ unit, hidden }): the first trace's unit on the left,
+// the other unit, when any trace has it, on the right.
+export function axisUnits(traces) {
+  const left = traces.length ? traces[0].unit : "V";
+  const other = traces.find((t) => t.unit !== left);
+  return { left, right: other ? other.unit : null };
+}
+const SIDES = { left: 3, right: 1 };
+// The band above the plotting area that holds the plot label (study and pointer position), CSS px.
+export const LABEL_BAND = 20;
+// uPlot's own padding beside a side with no value axis (half its default axis size).
+const AUTO_PAD = 25;
+
+// traces: [{ unit, hidden }], one series each. axes: { min(side) -> px, report(side, px) } for each
+// value axis side ("left" / "right"): each axis is as wide as its labels need (reported through
+// `report`), but at least `min(side)`, so tiles can share the widest axes and their plots line up. A
+// side without a shown axis is padded to `min(side)` instead. A value scale whose traces are all
+// hidden has no range, so uPlot hides its axis.
+function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = null) {
+  const { left, right } = axisUnits(traces);
+  const shown = (unit) => traces.some((t) => t.unit === unit && !t.hidden);
   const axis = (unit, extra) => ({
     stroke: theme.text, font: AXIS_FONT, gap: AXIS_GAP,
     grid: { ...GRID, stroke: theme.grid }, ticks: { ...TICKS, stroke: theme.axis }, border: { show: true, stroke: theme.axis, width: 1 },
     values: (_, splits) => siTicks(splits, unit), ...extra,
   });
+  const valueAxis = (unit, side) => axis(unit, {
+    scale: unit, side: SIDES[side],
+    // The right axis draws no grid of its own while the left axis (whose grid is the plot's) is
+    // shown; with every left-axis trace hidden, it draws the grid.
+    ...(side === "right" && shown(left) ? { grid: { show: false } } : {}),
+    size: (_, values) => {
+      const need = values ? yAxisWidth(values) : Y_AXIS_MIN;
+      if (values && axes) axes.report(side, need);
+      return Math.max(need, axes ? axes.min(side) : 0);
+    },
+  });
+  const scales = { x: { time: false, auto: false, range: () => ranges.x } };
+  const units = right ? [left, right] : [left];
+  for (const unit of units) scales[unit] = { auto: false, range: () => (shown(unit) ? ranges[unit] : [null, null]) };
+  const pad = (side) => (_, __, sides) => (sides[SIDES[side]] ? 0 : Math.max(AUTO_PAD, axes ? axes.min(side) : 0));
   return {
     width: size.width, height: size.height,
     legend: { show: false },
     cursor: { show: true, x: false, y: false, points: { show: false }, drag: { x: false, y: false, setScale: false } },
     select: { show: false },
-    scales: { x: { time: false, auto: false, range: () => ranges.x }, y: { auto: false, range: () => ranges.y } },
-    series: [{}, { stroke: theme.trace, width: 1.25, points: { show: false } }],
-    axes: [axis("s", { size: 36 }), axis(unit, {
-      size: (_, values) => {
-        const need = values ? yAxisWidth(values) : Y_AXIS_MIN;
-        if (values && yAxis) yAxis.report(need);
-        return Math.max(need, yAxis ? yAxis.min() : 0);
-      },
-    })],
+    padding: [LABEL_BAND, pad("right"), null, pad("left")],
+    scales,
+    series: [{}, ...traces.map((t, i) => ({
+      scale: t.unit, show: !t.hidden, stroke: theme.traces[i % TRACE_COLOURS] || theme.trace, width: 1.25, points: { show: false },
+    }))],
+    axes: [axis("s", { size: 36 }), ...units.map((unit, i) => valueAxis(unit, i ? "right" : "left"))],
     hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme, rects)] },
   };
 }
 
-// el: the container to fill. handlers: { onXRange(min, max), onYRange(min, max), onFit(), yPannable(),
-// onHover(t | null), onHot(name | null), onCursorDrag(name, value), onCursorRelease(name), onAxisWidth(px),
-// onLayout(left, width) }; name is x1, x2, y1 or y2. onHot reports the cursor under the pointer, or
-// being dragged. onAxisWidth reports the width the value axis's labels need; setAxisMin sets the width
-// it is drawn at no less than. onLayout reports the plotting area's left edge and width (CSS px) when
-// they change.
-// unit: the value axis unit, "V" or "A".
-export function createWaveformPlot(el, handlers, unit = "V") {
-  let data = [[], []];
-  const ranges = { x: [0, 1], y: [0, 1] };
+// Data for uPlot: the time array, then one values array per trace (all null where none was given).
+function aligned(data, count) {
+  const time = data[0] || [];
+  return [time, ...Array.from({ length: count }, (_, i) => data[i + 1] || time.map(() => null))];
+}
+
+// el: the container to fill. handlers: { onXRange(min, max), onYRange(unit, min, max), onFit(),
+// yPannable(unit), selectedUnit(), onHover(t | null), onHot(name | null), onCursorDrag(name, value),
+// onCursorRelease(name), onAxisWidth({ left, right }), onLayout(left, width, top) }; name is x1, x2, y1 or
+// y2. onHot reports the cursor under the pointer, or being dragged. selectedUnit is the unit of the
+// selected trace, whose scale Shift+wheel zooms. onAxisWidth reports the width each side's value-axis
+// labels need (0 for a side with no shown axis); setAxisMin sets the widths they are drawn at no less
+// than. onLayout reports the plotting area's left edge, width and top edge (CSS px) when they change.
+// traces: [{ unit, hidden }], one per series in order (see setTraces).
+export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", hidden: false }]) {
+  let traces = initialTraces.map((t) => ({ unit: t.unit, hidden: Boolean(t.hidden) }));
+  let data = aligned([], traces.length);
+  const ranges = { x: [0, 1], V: [0, 1], A: [0, 1] };
   let overlay = NO_OVERLAY;
   let dragging = false; // a cursor drag is in progress; hot stays on the dragged cursor
   let hot = null; // the cursor under the pointer here, or being dragged
   let recent = ["x2", "x1", "y2", "y1"]; // most recently dragged first, to break ties between overlapping cursors
   const rects = {};
-  let axisMin = 0; // the value axis is drawn at least this wide (the widest axis among aligned tiles)
-  let axisNeed = 0; // the width this plot's value-axis labels need
-  let layout = [0, 0];
-  const yAxis = {
-    min: () => axisMin,
-    report: (px) => { if (px !== axisNeed) { axisNeed = px; if (handlers.onAxisWidth) handlers.onAxisWidth(px); } },
-  };
+  const axisMin = { left: 0, right: 0 }; // each side is drawn at least this wide (the widest among aligned tiles)
+  const labelNeed = { left: 0, right: 0 }; // the width each side's labels last needed
+  let axisNeed = { left: 0, right: 0 }; // the widths reported: 0 for a side whose axis is not shown
+  let layout = [0, 0, 0];
+  const yAxis = { min: (side) => axisMin[side], report: (side, px) => { labelNeed[side] = px; } };
   let u = null;
   let box = null;
   const listeners = [];
+
+  const units = () => { const { left, right } = axisUnits(traces); return right ? [left, right] : [left]; };
+  const shownUnits = () => units().filter((unit) => traces.some((t) => t.unit === unit && !t.hidden));
+  const hasScale = (unit) => Boolean(u && u.scales[unit] && u.scales[unit].min != null);
+
+  // After each draw: the needs of the shown axes, and the plotting area's position.
+  function afterDraw(plot) {
+    const shownSide = (i) => Boolean(plot.axes[i] && plot.axes[i].show && plot.axes[i]._show);
+    const next = { left: shownSide(1) ? labelNeed.left : 0, right: shownSide(2) ? labelNeed.right : 0 };
+    if (next.left !== axisNeed.left || next.right !== axisNeed.right) {
+      axisNeed = next;
+      if (handlers.onAxisWidth) handlers.onAxisWidth({ ...next });
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const box = [Math.round(plot.bbox.left / dpr), Math.round(plot.bbox.width / dpr), Math.round(plot.bbox.top / dpr)];
+    if (box.some((v, i) => v !== layout[i])) { layout = box; if (handlers.onLayout) handlers.onLayout(...box); }
+  }
 
   function build() {
     const theme = themeTokens();
     el.style.background = theme.bg;
     const size = plotSize(el);
-    const opts = plotOptions(theme, size, ranges, drawState, unit, rects, yAxis);
-    opts.hooks.draw.push((plot) => {
-      const dpr = window.devicePixelRatio || 1;
-      const next = [Math.round(plot.bbox.left / dpr), Math.round(plot.bbox.width / dpr)];
-      if (next[0] !== layout[0] || next[1] !== layout[1]) { layout = next; if (handlers.onLayout) handlers.onLayout(...next); }
-    });
+    labelNeed.left = 0; labelNeed.right = 0;
+    const opts = plotOptions(theme, size, ranges, drawState, traces, rects, yAxis);
+    opts.hooks.draw.push(afterDraw);
+    data = aligned(data, traces.length);
     u = new uPlot(opts, data, el);
     bind(u.over);
   }
+  function rebuild() { unbindAll(); if (u) u.destroy(); build(); }
 
   function on(target, type, fn, opts) { target.addEventListener(type, fn, opts); listeners.push([target, type, fn, opts]); }
   function unbindAll() { for (const [t, type, fn, opts] of listeners.splice(0)) t.removeEventListener(type, fn, opts); }
 
-  // Pointer position in the plotting area, in px and in data units.
+  // Pointer position in the plotting area, in px and in time; value(unit) is the value there on a scale.
   function at(event) {
     const rect = u.over.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    return { px, py, t: u.posToVal(px, "x"), v: u.posToVal(py, "y"), w: rect.width, h: rect.height };
+    return { px, py, t: u.posToVal(px, "x"), value: (unit) => u.posToVal(py, unit), w: rect.width, h: rect.height };
   }
 
   // What the overlay draws: a cursor hot in another tile of the group stays highlighted only if it
@@ -294,7 +354,9 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       const axis = name[0];
       const group = overlay[axis];
       if (!group) continue;
-      const pos = u.valToPos(group[name], axis);
+      const scale = axis === "x" ? "x" : group.unit;
+      if (axis === "y" && !hasScale(scale)) continue;
+      const pos = u.valToPos(group[name], scale);
       if (!(pos >= -1 && pos <= (axis === "x" ? p.w : p.h) + 1)) continue;
       const r = rects[name];
       const onLabel = r && p.px >= r.x && p.px <= r.x + r.w && p.py >= r.y && p.py <= r.y + r.h;
@@ -313,10 +375,16 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       if (!delta) return;
       const factor = delta > 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
       const p = at(event);
+      if (event.shiftKey) {
+        const unit = handlers.selectedUnit();
+        if (!hasScale(unit)) return;
+        const v = p.value(unit);
+        const [y0, y1] = ranges[unit];
+        handlers.onYRange(unit, v - (v - y0) * factor, v + (y1 - v) * factor);
+        return;
+      }
       const [x0, x1] = ranges.x;
-      const [y0, y1] = ranges.y;
-      if (event.shiftKey) handlers.onYRange(p.v - (p.v - y0) * factor, p.v + (y1 - p.v) * factor);
-      else handlers.onXRange(p.t - (p.t - x0) * factor, p.t + (x1 - p.t) * factor);
+      handlers.onXRange(p.t - (p.t - x0) * factor, p.t + (x1 - p.t) * factor);
     }, { passive: false });
 
     on(over, "pointermove", (event) => {
@@ -335,11 +403,12 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       try { over.setPointerCapture(event.pointerId); } catch { /* pointer already gone; listeners still work */ }
       const start = at(event);
       const startX = [...ranges.x];
-      const startY = [...ranges.y];
       const boxing = event.ctrlKey || event.metaKey;
       const cursor = boxing ? null : cursorAt(start);
       if (cursor) { dragging = true; recent = [cursor, ...recent.filter((n) => n !== cursor)]; setHot(cursor); }
-      const panY = !boxing && !cursor && handlers.yPannable();
+      // Each zoomed value axis pans along with time.
+      const panY = !boxing && !cursor ? shownUnits().filter((unit) => handlers.yPannable(unit)).map((unit) => [unit, [...ranges[unit]]]) : [];
+      const boxUnits = boxing ? shownUnits().filter(hasScale).map((unit) => [unit, start.value(unit)]) : [];
       if (boxing) {
         box = document.createElement("div");
         box.className = "plot-box";
@@ -347,7 +416,7 @@ export function createWaveformPlot(el, handlers, unit = "V") {
       }
       const move = (e) => {
         const p = at(e);
-        if (cursor) { handlers.onCursorDrag(cursor, cursor[0] === "x" ? p.t : p.v); return; }
+        if (cursor) { handlers.onCursorDrag(cursor, cursor[0] === "x" ? p.t : p.value(overlay.y.unit)); return; }
         if (boxing) {
           Object.assign(box.style, {
             left: `${Math.min(start.px, p.px)}px`, top: `${Math.min(start.py, p.py)}px`,
@@ -357,9 +426,9 @@ export function createWaveformPlot(el, handlers, unit = "V") {
         }
         const dt = ((p.px - start.px) / start.w) * (startX[1] - startX[0]);
         handlers.onXRange(startX[0] - dt, startX[1] - dt);
-        if (panY) {
+        for (const [unit, startY] of panY) {
           const dv = ((p.py - start.py) / start.h) * (startY[1] - startY[0]);
-          handlers.onYRange(startY[0] + dv, startY[1] + dv);
+          handlers.onYRange(unit, startY[0] + dv, startY[1] + dv);
         }
       };
       const up = (e) => {
@@ -377,8 +446,10 @@ export function createWaveformPlot(el, handlers, unit = "V") {
         box.remove(); box = null;
         const p = at(e);
         if (Math.abs(p.px - start.px) < BOX_MIN_PX || Math.abs(p.py - start.py) < BOX_MIN_PX) return;
+        // Every shown value axis zooms to the box's vertical span on its own scale.
+        const ends = boxUnits.map(([unit, v0]) => [unit, v0, p.value(unit)]);
         handlers.onXRange(Math.min(start.t, p.t), Math.max(start.t, p.t));
-        handlers.onYRange(Math.min(start.v, p.v), Math.max(start.v, p.v));
+        for (const [unit, v0, v1] of ends) handlers.onYRange(unit, Math.min(v0, v1), Math.max(v0, v1));
       };
       over.addEventListener("pointermove", move);
       over.addEventListener("pointerup", up);
@@ -388,11 +459,11 @@ export function createWaveformPlot(el, handlers, unit = "V") {
     on(over, "dblclick", (event) => { event.preventDefault(); handlers.onFit(); });
   }
 
-  // The scales' range functions return ranges.x / ranges.y, so setScale just makes uPlot re-read them.
-  const rescale = (key, [min, max]) => { if (u) u.setScale(key, { min, max }); };
+  // The scales' range functions return ranges[key], so setScale just makes uPlot re-read them.
+  const rescale = (key) => { if (u && u.scales[key]) u.setScale(key, { min: ranges[key][0], max: ranges[key][1] }); };
 
   const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-  const onScheme = () => { unbindAll(); u.destroy(); build(); };
+  const onScheme = () => rebuild();
   scheme.addEventListener("change", onScheme);
 
   const observer = new ResizeObserver(() => {
@@ -405,22 +476,51 @@ export function createWaveformPlot(el, handlers, unit = "V") {
   return {
     // Resetting scales re-reads the range functions (so the ranges are kept) and recomputes the
     // visible sample window; setData(data, false) would leave the window from before the data arrived.
-    setData(time, values) { data = [time, values]; u.setData(data); },
-    setX(min, max) { ranges.x = [min, max]; rescale("x", ranges.x); },
-    setY(min, max) { ranges.y = [min, max]; rescale("y", ranges.y); },
+    // valuesList: one array per trace, in order (null for a trace with no data).
+    setData(time, valuesList) { data = aligned([time, ...valuesList.map((v) => v || null)], traces.length); u.setData(data); },
+    // The traces ({ unit, hidden }) in order. A change in their number or units rebuilds the plot
+    // (the data is kept for the traces that are still there by position; set it again after); a
+    // change in which are hidden only shows or hides series, and the axes whose traces are all hidden.
+    setTraces(next) {
+      const spec = next.map((t) => ({ unit: t.unit, hidden: Boolean(t.hidden) }));
+      const same = spec.length === traces.length && spec.every((t, i) => t.unit === traces[i].unit);
+      const changed = spec.map((t, i) => same && t.hidden !== traces[i].hidden);
+      const old = traces;
+      traces = spec;
+      if (!same) { data = aligned([data[0]], traces.length); rebuild(); return; }
+      if (!changed.some(Boolean)) return;
+      const axesBefore = old.map((t) => t.unit).filter((unit, i, all) => all.indexOf(unit) === i).map((unit) => old.some((t) => t.unit === unit && !t.hidden));
+      const axesAfter = units().map((unit) => traces.some((t) => t.unit === unit && !t.hidden));
+      // Hiding or showing a whole axis changes the layout; rebuilding keeps the axis sizes right.
+      if (axesBefore.some((shownBefore, i) => shownBefore !== axesAfter[i])) { rebuild(); return; }
+      changed.forEach((c, i) => { if (c) u.setSeries(i + 1, { show: !traces[i].hidden }); });
+    },
+    setX(min, max) { ranges.x = [min, max]; rescale("x"); },
+    setY(unit, min, max) { ranges[unit] = [min, max]; rescale(unit); },
     // Redraw the crosshair and cursors only; the trace paths are kept.
     setOverlay(next) { overlay = { ...NO_OVERLAY, ...next }; if (u) u.redraw(false, false); },
     get data() { return data; },
     get xRange() { return ranges.x; },
-    get yRange() { return ranges.y; },
-    // The plotting area's left edge within the container (the value axis width), in CSS px.
-    // Draw the value axis at least px wide; the axis is re-measured and the plot re-laid out.
-    setAxisMin(px) { if (px !== axisMin) { axisMin = px; if (u) u.redraw(false, true); } },
-    get axisNeed() { return axisNeed; },
+    yRange(unit) { return ranges[unit]; },
+    // Draw each side's value axis at least px wide ({ left, right }); the axes are re-measured and the plot re-laid out.
+    setAxisMin(next) {
+      const left = (next && next.left) || 0;
+      const right = (next && next.right) || 0;
+      if (left === axisMin.left && right === axisMin.right) return;
+      axisMin.left = left; axisMin.right = right;
+      if (u) u.redraw(false, true);
+    },
+    get axisNeed() { return { ...axisNeed }; },
+    // The plotting area's left edge within the container (the left value axis width), in CSS px.
+    get plotTop() { return Math.round(u ? u.bbox.top / (window.devicePixelRatio || 1) : 0); },
     get plotLeft() { return Math.round(u ? u.bbox.left / (window.devicePixelRatio || 1) : 0); },
     get plotWidth() { return Math.round(u ? u.bbox.width / (window.devicePixelRatio || 1) : el.clientWidth); },
-    // A PNG of the plot as shown, in the light theme, with the cursors but no crosshair, under a title.
-    toPng({ title }) { return renderPng({ width: el.clientWidth, height: el.clientHeight }, data, ranges, { ...overlay, hover: null, hot: null }, title, unit); },
+    // A PNG of the plot as shown, in the light theme, with the cursors but no crosshair, under a title
+    // and, with several visible traces, a key. labels: each trace's name, in order.
+    toPng({ title, labels = [] }) {
+      const size = { width: el.clientWidth, height: el.clientHeight };
+      return renderPng(size, data, ranges, { ...overlay, hover: null, hot: null }, title, traces, labels, { ...axisMin });
+    },
     destroy() {
       scheme.removeEventListener("change", onScheme);
       observer.disconnect();
@@ -432,24 +532,33 @@ export function createWaveformPlot(el, handlers, unit = "V") {
 }
 
 const TITLE_PX = 24;
+const KEY_SWATCH_PX = 14;
+const KEY_GAP_PX = 14;
 
-// Redraw the plot offscreen in LIGHT_TOKENS and compose it under a title; resolves to a PNG Blob.
-async function renderPng(size, data, ranges, overlay, title, unit) {
+// Redraw the plot offscreen in LIGHT_TOKENS and compose it under a title (and a key of the visible
+// traces when there are several); resolves to a PNG Blob.
+async function renderPng(size, data, ranges, overlay, title, traces, labels, axisMin) {
   const holder = document.createElement("div");
   Object.assign(holder.style, { position: "fixed", left: "-10000px", top: "0", width: `${size.width}px`, height: `${size.height}px` });
   document.body.appendChild(holder);
   try {
     let drawn;
     const ready = new Promise((resolve) => { drawn = resolve; });
-    const opts = plotOptions(LIGHT_TOKENS, size, { x: [...ranges.x], y: [...ranges.y] }, () => overlay, unit, {});
+    const copy = { x: [...ranges.x], V: [...ranges.V], A: [...ranges.A] };
+    const axes = { min: (side) => axisMin[side] || 0, report: () => {} };
+    const opts = plotOptions(LIGHT_TOKENS, size, copy, () => overlay, traces, {}, axes);
+    opts.padding[0] = null; // the PNG has its own title row instead of the label band
     opts.hooks.draw.push(() => drawn());
     const u = new uPlot(opts, data, holder);
     await ready;
     const source = u.ctx.canvas;
     const dpr = window.devicePixelRatio || 1;
+    const visible = traces.map((t, i) => ({ ...t, i, label: labels[i] || "" })).filter((t) => !t.hidden);
+    const rows = visible.length > 1 ? 2 : 1;
+    const head = Math.round(TITLE_PX * dpr) * rows;
     const canvas = document.createElement("canvas");
     canvas.width = source.width;
-    canvas.height = source.height + Math.round(TITLE_PX * dpr);
+    canvas.height = source.height + head;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = LIGHT_TOKENS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -457,7 +566,23 @@ async function renderPng(size, data, ranges, overlay, title, unit) {
     ctx.font = `${12 * dpr}px system-ui, sans-serif`;
     ctx.textBaseline = "middle";
     ctx.fillText(title, 8 * dpr, (TITLE_PX * dpr) / 2);
-    ctx.drawImage(source, 0, Math.round(TITLE_PX * dpr));
+    if (rows > 1) {
+      // The key: a short line in each visible trace's colour, then its name.
+      let x = 8 * dpr;
+      const y = TITLE_PX * dpr * 1.5;
+      ctx.font = `${11 * dpr}px ui-monospace, monospace`;
+      ctx.lineWidth = 2 * dpr;
+      for (const t of visible) {
+        const colour = LIGHT_TOKENS.traces[t.i % TRACE_COLOURS];
+        ctx.strokeStyle = colour;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + KEY_SWATCH_PX * dpr, y); ctx.stroke();
+        x += (KEY_SWATCH_PX + 4) * dpr;
+        ctx.fillStyle = colour;
+        ctx.fillText(t.label, x, y);
+        x += ctx.measureText(t.label).width + KEY_GAP_PX * dpr;
+      }
+    }
+    ctx.drawImage(source, 0, head);
     u.destroy();
     return await new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))), "image/png"));
   } finally {

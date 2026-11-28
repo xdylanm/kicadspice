@@ -51,6 +51,18 @@ class MeasureBody(BaseModel):
     options: dict[str, Any] = {}
 
 
+class TraceRef(BaseModel):
+    probe: str
+    kind: str = "voltage"
+
+
+class WaveformsBody(BaseModel):
+    traces: list[TraceRef] = Field(min_length=1, max_length=16)
+    t0: float | None = None
+    t1: float | None = None
+    width: int = Field(ge=1, le=10000)
+
+
 class PreviewBody(BaseModel):
     stimulus: Any
     DC: Any = None
@@ -165,6 +177,17 @@ def create_app(root: Path) -> FastAPI:
             raise projects.BadRequest("The window start t0 must be less than its end t1.")
         return run.waveform(probe, start, stop, width, kind)
 
+    @app.post("/api/runs/{run_id}/waveforms")
+    def waveforms(run_id: str, body: WaveformsBody) -> dict[str, Any]:
+        run = store.get(run_id)
+        for trace in body.traces:
+            _kind(trace.kind)
+        start = run.times[0] if body.t0 is None else body.t0
+        stop = run.times[-1] if body.t1 is None else body.t1
+        if not start < stop:
+            raise projects.BadRequest("The window start t0 must be less than its end t1.")
+        return run.waveforms([(t.probe, t.kind) for t in body.traces], start, stop, body.width)
+
     @app.post("/api/runs/{run_id}/measure")
     def measure(run_id: str, body: MeasureBody) -> dict[str, Any]:
         run = store.get(run_id)
@@ -183,17 +206,29 @@ def create_app(root: Path) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/csv")
     def csv(
-        run_id: str, probe: str, t0: float | None = None, t1: float | None = None, kind: str = "voltage"
+        run_id: str,
+        probe: list[str] = Query(),
+        t0: float | None = None,
+        t1: float | None = None,
+        kind: list[str] = Query(default=["voltage"]),
     ) -> StreamingResponse:
         run = store.get(run_id)
-        _kind(kind)
+        for k in kind:
+            _kind(k)
+        if len(kind) == 1:
+            kind = kind * len(probe)
+        elif len(kind) != len(probe):
+            raise projects.BadRequest(
+                f"Give kind once, or once per probe: got {len(kind)} kinds for {len(probe)} probes."
+            )
         start = run.times[0] if t0 is None else t0
         stop = run.times[-1] if t1 is None else t1
         if not start < stop:
             raise projects.BadRequest("The window start t0 must be less than its end t1.")
-        name = run.csv_name(probe, kind)  # raises RunNotFound before the response starts
+        traces = list(zip(probe, kind))
+        name = run.csv_name(traces)  # raises RunNotFound before the response starts
         return StreamingResponse(
-            run.csv_rows(probe, t0, t1, kind),
+            run.csv_rows(traces, t0, t1),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )
