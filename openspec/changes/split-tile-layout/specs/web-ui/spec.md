@@ -362,8 +362,12 @@ Dropping SHALL move the tile to the highlighted place. A new area made by a drop
 - **THEN** the area makes room above that tile, and dropping places the dragged tile first in the area
 
 #### Scenario: Cap not exceeded
-- **WHEN** three areas are side by side and the user drags a tile
+- **WHEN** three areas are side by side, each holding two tiles, and the user drags a tile
 - **THEN** no place is offered on the left or right edge of the workspace or of any area
+
+#### Scenario: Reorder columns at the cap
+- **WHEN** three areas are side by side holding `a`, `b` and `c`, each the only tile in its area, and the user drags `b` to the right edge of the workspace
+- **THEN** the place is offered, since the layout stays 3 × 3, and dropping gives three areas holding `a`, `c` and `b`
 
 #### Scenario: No-op places not offered
 - **WHEN** the workspace is a single area and the user drags one of its tiles

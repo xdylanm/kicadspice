@@ -181,6 +181,12 @@ let measurer = null;
 
 // The width the value axis needs for these tick labels, in CSS px: tick, gap, the longest label and
 // a little slack on the outer edge.
+// The smallest size a plot is drawn at. Below it the tile clips the plot instead of shrinking it:
+// uPlot's plotting area is the width less the value axis, and once that goes negative the scale
+// flips and the trace is drawn mirrored.
+const PLOT_MIN = { width: 120, height: 50 };
+const plotSize = (el) => ({ width: Math.max(el.clientWidth, PLOT_MIN.width), height: Math.max(el.clientHeight, PLOT_MIN.height) });
+
 export function yAxisWidth(labels) {
   if (!measurer) measurer = document.createElement("canvas").getContext("2d");
   measurer.font = AXIS_FONT;
@@ -243,7 +249,7 @@ export function createWaveformPlot(el, handlers, unit = "V") {
   function build() {
     const theme = themeTokens();
     el.style.background = theme.bg;
-    const size = { width: Math.max(el.clientWidth, 50), height: Math.max(el.clientHeight, 50) };
+    const size = plotSize(el);
     const opts = plotOptions(theme, size, ranges, drawState, unit, rects, yAxis);
     opts.hooks.draw.push((plot) => {
       const dpr = window.devicePixelRatio || 1;
@@ -390,7 +396,7 @@ export function createWaveformPlot(el, handlers, unit = "V") {
   scheme.addEventListener("change", onScheme);
 
   const observer = new ResizeObserver(() => {
-    if (u && el.clientWidth > 0 && el.clientHeight > 0) u.setSize({ width: el.clientWidth, height: el.clientHeight });
+    if (u && el.clientWidth > 0 && el.clientHeight > 0) u.setSize(plotSize(el));
   });
   observer.observe(el);
 

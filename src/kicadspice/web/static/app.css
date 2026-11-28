@@ -55,7 +55,7 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 
 .workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ws-head select { text-transform: none; letter-spacing: normal; font-weight: normal; font-size: 13px; }
-.ws-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; overflow: hidden; }
+.ws-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; overflow: hidden; position: relative; }
 .ws-empty { padding: 30px 8px; }
 .tile { min-height: 60px; display: flex; flex-direction: row; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .tile-title { font-weight: 600; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -63,7 +63,29 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .tile-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 8px 10px; }
 .tile-body table.results { margin-top: 0; }
 .tile-divider { flex: none; height: 7px; cursor: row-resize; margin: 0 4px; border-radius: 3px; }
+.tile-divider { touch-action: none; }
 .tile-divider:hover, .tile-divider.drag { background: var(--accent); opacity: .5; }
+/* Split areas: a split lays out its parts as a row or a column, with a divider between parts; an
+   area stacks its tiles. Flex weights come from the layout's sizes. */
+.ws-root { flex: 1; min-height: 0; }
+.split { display: flex; min-width: 0; min-height: 0; }
+.split.row { flex-direction: row; }
+.split.column { flex-direction: column; }
+.area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.split-divider { flex: none; border-radius: 3px; touch-action: none; }
+.split-divider.row { width: 7px; cursor: col-resize; margin: 4px 0; }
+.split-divider.column { height: 7px; cursor: row-resize; margin: 0 4px; }
+.split-divider:hover, .split-divider.drag { background: var(--accent); opacity: .5; }
+/* Dragging a tile: the tile dims, a gap opens in a stack, an overlay shows where a new area goes. */
+.tile.moving { opacity: .4; }
+.drop-gap { flex: none; height: 40px; border: 2px dashed var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@keyframes gap-open { from { height: 0; opacity: 0; } }
+.drop-overlay { position: absolute; z-index: 5; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.drag-ghost { position: fixed; z-index: 30; pointer-events: none; padding: 2px 8px; border: 1px solid var(--accent); border-radius: 4px;
+  background: var(--bg); color: var(--text); font: 12px ui-monospace, monospace; white-space: nowrap; box-shadow: 0 4px 12px rgb(0 0 0 / 25%); }
+.workspace.dragging { user-select: none; }
+.workspace.dragging, .workspace.dragging * { cursor: grabbing !important; }
 .actions { display: flex; gap: 6px; padding: 0 10px 8px; flex-wrap: wrap; }
 .studies { flex: 1; min-height: 64px; overflow: auto; list-style: none; margin: 0; padding: 0; }
 .study { display: flex; align-items: center; gap: 6px; padding: 5px 10px; cursor: pointer; }
@@ -158,7 +180,10 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .plot-box { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 /* Keep the padding, gap and control sizes in step with BAR_* in workspace.js: controls that do not fit fold into "…". */
 .tile-bar { flex: none; width: 26px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 3px 0;
-  background: var(--panel); border-right: 1px solid var(--border); overflow: hidden; }
+  background: var(--panel); border-right: 1px solid var(--border); overflow: hidden; cursor: grab; touch-action: none; }
+.tile-bar > button:not(:disabled), .tile-bar .menu-trigger:not(:disabled) { cursor: pointer; }
+.tile-bar > button:disabled, .tile-bar .menu-trigger:disabled { cursor: default; }
+.tile-bar .grip { display: flex; align-items: center; justify-content: center; width: 22px; height: 18px; flex: none; color: var(--muted); }
 .tile-bar > button, .tile-bar .menu-trigger { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; flex: none; }
 .tile-bar .status { display: flex; align-items: center; justify-content: center; width: 22px; height: 18px; flex: none; }
 .tile-bar .menu { display: block; flex: none; }
@@ -238,4 +263,5 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
   .status.running .icon { transform-origin: center; animation: spin 1s linear infinite; }
+  .drop-gap { animation: gap-open .12s ease-out; }
 }
