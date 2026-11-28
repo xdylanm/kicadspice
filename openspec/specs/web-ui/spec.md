@@ -588,7 +588,7 @@ The study list and the config panel SHALL each be resizable by dragging the divi
 - **THEN** the study list is still collapsed and the config panel has the width it was given
 
 ### Requirement: Workspace tiles
-The workspace SHALL hold zero or more tiles stacked vertically, each spanning the workspace width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id, in its header. Tiles SHALL NOT depend on which study is selected: selecting a study in the list SHALL NOT add, remove, reorder or change any tile. The workspace SHALL offer an action to add a tile for a chosen study that has none; its choices SHALL name each study by its name and type, not its id. An empty workspace SHALL show a hint that running a study adds its results here.
+The workspace SHALL hold zero or more tiles stacked vertically, each spanning the workspace width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Tiles SHALL NOT depend on which study is selected: selecting a study in the list SHALL NOT add, remove, reorder or change any tile. The workspace SHALL offer an action to add a tile for a chosen study that has none; its choices SHALL name each study by its name and type, not its id. An empty workspace SHALL show a hint that running a study adds its results here.
 
 #### Scenario: Selection does not change tiles
 - **WHEN** the workspace shows tiles for studies `a` and `b` and the user selects study `c`
@@ -596,7 +596,11 @@ The workspace SHALL hold zero or more tiles stacked vertically, each spanning th
 
 #### Scenario: Tile header shows name and type
 - **WHEN** the workspace has a tile for the `op` study with id `dc1` and name `Bias`
-- **THEN** the tile header shows `Bias` and `op`, and not `dc1`
+- **THEN** the tile's title shows `Bias` and `op`, and not `dc1`
+
+#### Scenario: Waveform tile label shows name and type
+- **WHEN** the workspace has a waveform tile for probe `/out` of the `tran` study with id `k7q2m9xd` and name `Step`
+- **THEN** the tile's plot label shows `Step`, `tran` and `/out`, and not `k7q2m9xd`, and the tile has no header row
 
 #### Scenario: Close a tile
 - **WHEN** the user closes the tile for study `a`
@@ -752,7 +756,7 @@ The server SHALL provide `GET /api/runs/<run_id>/waveform` with query parameters
 - **THEN** the server rejects it with an error and returns no data
 
 ### Requirement: Waveform tile
-A waveform tile SHALL show one probe of one `tran` study, a voltage or a current. Its header SHALL show the study's name and type, and the probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot the probe against time, with a time axis in seconds and a value axis in volts for a voltage or amperes for a current, both with SI-prefixed tick labels. Readouts and measurements in the tile SHALL use the same unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run did not record the tile's probe, that the probe is not in the latest run. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range or its size changes. When a `tran` study runs and the workspace has no waveform tile for that study, the UI SHALL add one waveform tile per probe at the bottom of the workspace, all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the workspace already has a waveform tile for the study, running it SHALL update its tiles in place, keeping their positions and heights, and SHALL NOT add tiles. The workspace's add-tile action SHALL also offer each probe of each `tran` study that has no waveform tile for that probe, named by the study's name and type and the probe; a tile added this way SHALL start in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
+A waveform tile SHALL show one probe of one `tran` study, a voltage or a current. Its plot label SHALL show the study's name and type, and the probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot the probe against time, with a time axis in seconds and a value axis in volts for a voltage or amperes for a current, both with SI-prefixed tick labels. Readouts and measurements in the tile SHALL use the same unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run did not record the tile's probe, that the probe is not in the latest run. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range or its size changes. When a `tran` study runs and the workspace has no waveform tile for that study, the UI SHALL add one waveform tile per probe at the bottom of the workspace, all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the workspace already has a waveform tile for the study, running it SHALL update its tiles in place, keeping their positions and heights, and SHALL NOT add tiles. The workspace's add-tile action SHALL also offer each probe of each `tran` study that has no waveform tile for that probe, named by the study's name and type and the probe; a tile added this way SHALL start in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
 
 #### Scenario: Run adds one tile per probe
 - **WHEN** the user runs `tran` study `tr` with probes `/in` and `/out` and the workspace has no tile for `tr`
@@ -760,11 +764,11 @@ A waveform tile SHALL show one probe of one `tran` study, a voltage or a current
 
 #### Scenario: Header without the id
 - **WHEN** a waveform tile shows probe `/out` of the `tran` study with id `k7q2m9xd` and name `Step`
-- **THEN** its header shows `Step`, `tran` and `/out`, and not `k7q2m9xd`
+- **THEN** its plot label shows `Step`, `tran` and `/out`, and not `k7q2m9xd`
 
 #### Scenario: Current tile
 - **WHEN** the user runs `tran` study `tr` with voltage probe `/out` and current probe `L1`, and the workspace has no tile for `tr`
-- **THEN** a tile for `/out` and then a tile headed `I(L1)` are added, the second plotting `L1`'s current with an ampere axis
+- **THEN** a tile for `/out` and then a tile labelled `I(L1)` are added, the second plotting `L1`'s current with an ampere axis
 
 #### Scenario: Re-run updates in place
 - **WHEN** the workspace has waveform tiles for `tr` and the user changes `tstop` and runs `tr` again
@@ -787,7 +791,7 @@ A waveform tile SHALL show one probe of one `tran` study, a voltage or a current
 - **THEN** the plots redraw in the new theme's colours
 
 ### Requirement: X-groups
-Every waveform tile SHALL belong to exactly one x-group. All tiles in an x-group SHALL show the same time range: zooming, panning or fitting the time axis in one tile SHALL apply to every tile in its group, and SHALL NOT change tiles in other groups. Each tile's voltage axis SHALL remain its own. Each tile's header SHALL show which x-group it belongs to, and SHALL let the user move the tile into another existing x-group or into a new x-group of its own; a tile that joins a group SHALL take on that group's time range. A group whose time range has not been set SHALL show the full time range of the first run it plots. Running a study SHALL NOT change its group's time range once set; fitting SHALL show the full time range of the group's runs.
+Every waveform tile SHALL belong to exactly one x-group. All tiles in an x-group SHALL show the same time range: zooming, panning or fitting the time axis in one tile SHALL apply to every tile in its group, and SHALL NOT change tiles in other groups. Each tile's voltage axis SHALL remain its own. Each tile's side bar SHALL show which x-group it belongs to, and SHALL let the user move the tile into another existing x-group or into a new x-group of its own; a tile that joins a group SHALL take on that group's time range. A group whose time range has not been set SHALL show the full time range of the first run it plots. Running a study SHALL NOT change its group's time range once set; fitting SHALL show the full time range of the group's runs.
 
 #### Scenario: Zoom applies to the group
 - **WHEN** tiles for `/in` and `/out` are in one x-group, a tile for `/clk` is in another, and the user zooms the time axis of `/in`
@@ -810,7 +814,7 @@ Every waveform tile SHALL belong to exactly one x-group. All tiles in an x-group
 - **THEN** the group still shows 0.2 ms–0.3 ms, now plotting the new run
 
 ### Requirement: Plot navigation
-In a waveform tile, turning the mouse wheel over the plot SHALL zoom the time axis in or out around the time under the pointer, and Shift+wheel SHALL zoom the voltage axis around the voltage under the pointer. Dragging in the plot SHALL pan the time axis, and SHALL also pan the voltage axis once the user has zoomed it. Dragging with Ctrl (Cmd on macOS) held SHALL zoom both axes to the dragged box. Dragging a cursor's handle (see "X cursors" and "Y cursors") SHALL move that cursor and SHALL NOT pan or zoom. Double-clicking the plot, or the tile's Fit button, SHALL show the full time range of the group's runs and fit the voltage axis to the data. Until the user zooms or pans the voltage axis, it SHALL fit the data in the visible time range.
+In a waveform tile, turning the mouse wheel over the plot SHALL zoom the time axis in or out around the time under the pointer, and Shift+wheel SHALL zoom the voltage axis around the voltage under the pointer. Dragging in the plot SHALL pan the time axis, and SHALL also pan the voltage axis once the user has zoomed it. Dragging with Ctrl (Cmd on macOS) held SHALL zoom both axes to the dragged box. Pressing on a shown cursor's line or its label (see "X cursors" and "Y cursors") and dragging SHALL move that cursor and SHALL NOT pan or zoom; pressing anywhere else in the plot SHALL pan as described above. Double-clicking the plot, or the tile's Fit button, SHALL show the full time range of the group's runs and fit the voltage axis to the data. Until the user zooms or pans the voltage axis, it SHALL fit the data in the visible time range.
 
 #### Scenario: Wheel zooms around the pointer
 - **WHEN** the pointer is at 0.4 ms on a plot showing 0–1 ms and the user turns the wheel to zoom in
@@ -833,8 +837,12 @@ In a waveform tile, turning the mouse wheel over the plot SHALL zoom the time ax
 - **THEN** its group shows the whole run and its voltage axis fits the data
 
 #### Scenario: Dragging a handle moves the cursor
-- **WHEN** X1 is shown and the user drags its handle to the right
+- **WHEN** X1 is shown and the user presses on X1's line halfway up the plot and drags to the right
 - **THEN** X1 moves to the time under the pointer, and the time range of the plot and its group is unchanged
+
+#### Scenario: Dragging away from a cursor pans
+- **WHEN** X1 is shown and the user presses well away from any cursor line or label and drags
+- **THEN** the plot and its group pan, and X1 keeps its time
 
 ### Requirement: Unit display
 Every value the web UI shows with a unit SHALL be written as the number followed directly by its SI prefix and unit, with no space between them (for example `1.5ms`, `250µA`, `2.5V`, `100Hz`, `0V`). This SHALL apply to the plot tick labels, the hover label, the X- and Y-cursor readouts, the gate measurements, the values tile and the stimulus preview.
@@ -852,7 +860,7 @@ Every value the web UI shows with a unit SHALL be written as the number followed
 - **THEN** its time span reads `0s – 1ms`
 
 ### Requirement: Hover crosshair
-While the pointer is over the plot of a waveform tile that is plotting a run, every tile in that tile's x-group SHALL show a crosshair: a vertical dashed line at the time under the pointer and a horizontal dashed line, in the same style, at its own probe's value at that time, interpolated from the data it is plotting, so that the two lines cross on its waveform. Each of those tiles SHALL also show a label with that time and value formatted as `<time>, <value>` with their units (for example `400µs, 1.25V`); the value SHALL NOT carry an approximation mark (such as `≈`), even where the plotted data is decimated, and SHALL be shown as `—` when unavailable. A tile SHALL NOT draw the horizontal line when its value at that time is unavailable or lies outside its visible value range; the vertical line is drawn regardless. The lines and label SHALL disappear when the pointer leaves the plot. A tile with no run to plot SHALL show none of them.
+While the pointer is over the plot of a waveform tile that is plotting a run, every tile in that tile's x-group SHALL show a crosshair: a vertical dashed line at the time under the pointer and a horizontal dashed line, in the same style, at its own probe's value at that time, interpolated from the data it is plotting, so that the two lines cross on its waveform. Each of those tiles SHALL also show that time and value in its plot label, after the probe, formatted as `<time>, <value>` with their units (for example `400µs, 1.25V`); the value SHALL NOT carry an approximation mark (such as `≈`), even where the plotted data is decimated, and SHALL be shown as `—` when unavailable. A tile SHALL NOT draw the horizontal line when its value at that time is unavailable or lies outside its visible value range; the vertical line is drawn regardless. While the pointer is over a cursor's line or label, no tile in the group SHALL draw the crosshair lines, and the time and value SHALL still be shown. The lines and the time and value SHALL disappear when the pointer leaves the plot, leaving the probe in the label. A tile with no run to plot SHALL show none of them.
 
 #### Scenario: Crosshair synced across the group
 - **WHEN** tiles for `/in` and `/out` are in one x-group, a tile for `/clk` is in another, and the pointer rests over `/in` at 0.4 ms
@@ -860,11 +868,11 @@ While the pointer is over the plot of a waveform tile that is plotting a run, ev
 
 #### Scenario: Label shows time and value
 - **WHEN** the pointer rests over a tile at 400 µs whose probe's plotted value there is 1.25 V, whether or not the plotted data is decimated
-- **THEN** the tile's hover label reads `400µs, 1.25V`
+- **THEN** the tile's plot label shows `400µs, 1.25V` after the probe
 
 #### Scenario: Value unavailable
 - **WHEN** the hovered time is outside the time range of a tile's run
-- **THEN** that tile shows the vertical line, no horizontal line, and a label whose value is `—`
+- **THEN** that tile shows the vertical line, no horizontal line, and a plot label whose hover value is `—`
 
 #### Scenario: Value outside the visible range
 - **WHEN** a tile's value at the hovered time lies above or below its visible value range
@@ -872,17 +880,21 @@ While the pointer is over the plot of a waveform tile that is plotting a run, ev
 
 #### Scenario: Crosshair leaves with the pointer
 - **WHEN** the pointer leaves the plot
-- **THEN** no tile in the group shows the crosshair lines or the label
+- **THEN** no tile in the group shows the crosshair lines, and each plot label shows only the study and probe
+
+#### Scenario: No crosshair over a cursor
+- **WHEN** X1 is shown and the pointer rests on X1's line at 0.4 ms
+- **THEN** no tile in the group draws the crosshair lines, and each plot label still shows the time 0.4 ms and its value
 
 ### Requirement: X cursors
-Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be able to show and hide from the header of any waveform tile in the group. Showing them SHALL show them in every tile of the group. When shown for the first time in a group, X1 and X2 SHALL be placed at one third and two thirds of the group's visible time range. Hiding and showing them again SHALL keep their previous times. Each X cursor SHALL be drawn as a vertical line with a handle, labelled with its name, in every tile of the group, and dragging its handle in any tile SHALL move it in all of them. A cursor SHALL keep its time when the group is zoomed or panned, and is not drawn while its time is outside the visible range. While X1 and X2 are shown, each tile in the group SHALL show a readout with the times of X1 and X2, ΔX (X2 − X1), 1/ΔX in hertz (shown as unavailable when ΔX is zero), and its probe's value at X1 and at X2. X1 and X2 SHALL each be shown as `<time>, <value>` (for example `X1 12.5ms, 1.2V`), the value prefixed with `≈` while it is interpolated from the plotted data and shown as `—` when unavailable. While a cursor is being dragged, those values SHALL be interpolated from the data the tile is plotting. Once the cursor is released, they SHALL be replaced with the values from the server's full-resolution data (see "Gate measurements"). A cursor time outside the run's time range SHALL show its value as unavailable. A tile that moves into another x-group SHALL show that group's X cursors, if they are shown, and no longer those of its old group. Running a study SHALL NOT move its group's X cursors.
+Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be able to show and hide from the side bar of any waveform tile in the group. Showing them SHALL show them in every tile of the group. When shown for the first time in a group, X1 and X2 SHALL be placed at one third and two thirds of the group's visible time range. Hiding and showing them again SHALL keep their previous times. Each X cursor SHALL be drawn as a vertical line in every tile of the group, with its name as a text label beside the line near the bottom of the plotting area, on the line's right, or on its left where the label would not fit on the right. Pressing on the line anywhere along its height, or on its label, and dragging in any tile SHALL move it in all of them (see "Cursor lines"). A cursor SHALL keep its time when the group is zoomed or panned, and is not drawn while its time is outside the visible range. While X1 and X2 are shown, each tile in the group SHALL show a readout with the times of X1 and X2, ΔX (X2 − X1), 1/ΔX in hertz (shown as unavailable when ΔX is zero), and its probe's value at X1 and at X2. X1 and X2 SHALL each be shown as `<time>, <value>` (for example `X1 12.5ms, 1.2V`), the value prefixed with `≈` while it is interpolated from the plotted data and shown as `—` when unavailable. While a cursor is being dragged, those values SHALL be interpolated from the data the tile is plotting. Once the cursor is released, they SHALL be replaced with the values from the server's full-resolution data (see "Gate measurements"). A cursor time outside the run's time range SHALL show its value as unavailable. A tile that moves into another x-group SHALL show that group's X cursors, if they are shown, and no longer those of its old group. Running a study SHALL NOT move its group's X cursors.
 
 #### Scenario: Show X cursors for a group
 - **WHEN** tiles for `/in` and `/out` share an x-group showing 0–1 ms and the user shows X cursors from the `/in` tile
 - **THEN** both tiles show X1 at about 0.333 ms and X2 at about 0.667 ms, and each shows its readout
 
 #### Scenario: Drag X1 in one tile
-- **WHEN** the user drags X1's handle in the `/out` tile from 0.333 ms to 0.2 ms
+- **WHEN** the user drags X1's line in the `/out` tile from 0.333 ms to 0.2 ms
 - **THEN** X1 is at 0.2 ms in both `/in` and `/out`, and both readouts show the new X1 time, ΔX and 1/ΔX
 
 #### Scenario: Values refined on release
@@ -897,20 +909,36 @@ Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be abl
 - **WHEN** the user hides the X cursors from any tile in the group
 - **THEN** no tile in the group shows X1, X2 or their readout
 
+#### Scenario: X label beside the line
+- **WHEN** X1 is shown at a time in the middle of the visible range
+- **THEN** the label `X1` is drawn just right of X1's line, near the bottom of the plotting area, and no handle tab is drawn on the top edge
+
+#### Scenario: X label flips at the right edge
+- **WHEN** X2 is shown so close to the right edge of the plotting area that its label would not fit on its right
+- **THEN** the label `X2` is drawn on the left of X2's line
+
 #### Scenario: X1 entry format
 - **WHEN** X1 is released at 12.5 ms where the probe's full-resolution value is 1.2 V
 - **THEN** the readout's X1 entry reads `12.5ms, 1.2V`
 
 ### Requirement: Y cursors
-Each waveform tile SHALL have two voltage cursors, Y1 and Y2, that the user SHALL be able to show and hide from that tile's header, independently of every other tile. When shown for the first time in a tile, Y1 and Y2 SHALL be placed at one third and two thirds of the tile's visible voltage range. Each Y cursor SHALL be drawn as a horizontal line with a handle, labelled with its name, and dragging its handle SHALL move it. A Y cursor SHALL keep its voltage when the voltage axis is zoomed, panned or fitted. While Y1 and Y2 are shown, the tile's readout SHALL show Y1, Y2 and ΔY (Y2 − Y1).
+Each waveform tile SHALL have two voltage cursors, Y1 and Y2, that the user SHALL be able to show and hide from that tile's side bar, independently of every other tile. When shown for the first time in a tile, Y1 and Y2 SHALL be placed at one third and two thirds of the tile's visible voltage range. Each Y cursor SHALL be drawn as a horizontal line, with its name as a text label beside the line near the right end of the plotting area, above the line, or below it where the label would not fit above. Pressing on the line anywhere along its width, or on its label, and dragging SHALL move it (see "Cursor lines"). A Y cursor SHALL keep its voltage when the voltage axis is zoomed, panned or fitted. While Y1 and Y2 are shown, the tile's readout SHALL show Y1, Y2 and ΔY (Y2 − Y1).
 
 #### Scenario: Show Y cursors on one tile
 - **WHEN** tiles for `/in` and `/out` share an x-group and the user shows Y cursors on `/in`
 - **THEN** `/in` shows Y1, Y2 and ΔY, and `/out` shows no Y cursors
 
 #### Scenario: Drag Y2
-- **WHEN** the user drags Y2's handle to 3.3 V
+- **WHEN** the user drags Y2's line to 3.3 V
 - **THEN** Y2 shows 3.3 V and ΔY shows 3.3 V minus Y1
+
+#### Scenario: Y label beside the line
+- **WHEN** Y1 is shown at a value in the middle of the visible range
+- **THEN** the label `Y1` is drawn just above Y1's line, near the right end of the plotting area, and no handle tab is drawn on the right edge
+
+#### Scenario: Y label flips at the top edge
+- **WHEN** Y2 is shown so close to the top of the plotting area that its label would not fit above it
+- **THEN** the label `Y2` is drawn below Y2's line
 
 ### Requirement: Gate measurements
 While an x-group shows X1 and X2, the interval between them SHALL be the group's measurement gate, from the smaller of the two times to the larger. Each tile in the group SHALL show its probe's min, max, peak-to-peak (max − min), mean and RMS over the gate, computed by the server from the run's full-resolution samples, and SHALL update them when a cursor is released or the study runs again. The waveform SHALL be taken as the straight lines between consecutive samples. Values at the gate edges SHALL be interpolated, min and max SHALL include those edge values, and mean and RMS SHALL be the time-weighted average and root-mean-square of that line over the gate. When the gate has zero width or does not overlap the run's time range, the tile SHALL show the measurements as unavailable. A gate that only partly overlaps the run SHALL be measured over the overlapping part.
@@ -958,11 +986,11 @@ An unknown or discarded run id, or a `probe` the run did not record as that `kin
 - **THEN** the server rejects it with an error that names the problem and returns no data
 
 ### Requirement: Waveform export
-Each waveform tile that is plotting a run SHALL offer an export menu in its header with **PNG**, **CSV (visible range)**, **CSV (whole run)** and, while its group shows X1 and X2, **CSV (X1–X2)**. A tile with no run to plot SHALL NOT offer export.
+Each waveform tile that is plotting a run SHALL offer an export menu, opened from its side bar, with **PNG**, **CSV (visible range)**, **CSV (whole run)** and, while its group shows X1 and X2, **CSV (X1–X2)**. A tile with no run to plot SHALL NOT offer export.
 
 Exported files SHALL be named `<kebab-name>_<type>_<sanitized-probe>.<ext>`, using the study's current name and type and the same `<kebab-name>` and `<sanitized-probe>` rules (including the fallback to the id for a name with no letters or digits) as the CLI's CSV files, but never with an id suffix.
 
-**PNG** SHALL save an image of the tile's plot as currently shown (time range, value range, the shown cursors and the study name, study type and probe as a title, without the study id), always drawn in the light theme's colours whatever theme the UI uses, and without the hover crosshair.
+**PNG** SHALL save an image of the tile's plot as currently shown (time range, value range, the shown cursors and the study name, study type and probe as a title, without the study id), always drawn in the light theme's colours whatever theme the UI uses, and without the hover crosshair. Cursors in the PNG SHALL be drawn in their dimmed style with their labels, none highlighted.
 
 **CSV** SHALL save a file of the probe's full-resolution samples over the chosen time range, produced by the server, with the header row `time,<probe>`, where `<probe>` is the net name for a voltage and `I(<entry>)` for a current, and one row per sample in time order, values at full precision.
 
@@ -1155,12 +1183,16 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Study list entry: run | `play_circle` |
 | Workspace tile: close; notice: dismiss | `close` |
 | Workspace tile: move up / move down | `arrow_upward` / `arrow_downward` |
+| Waveform tile side bar: Fit | `fit_screen` |
+| Waveform tile side bar: X cursors toggle / Y cursors toggle | `width` / `height` |
+| Waveform tile side bar: export menu | `download` |
+| Tile side bar: overflow menu of folded controls | `more_horiz` |
 | Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
 
-Text-labelled buttons (for example **Save**, **Run selected**, **Fit**, **+ Add parameter**) SHALL keep their text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
+Text-labelled buttons (for example **Save**, **Run selected**, **+ Add parameter**) SHALL keep their text. The X-group badge in a waveform tile's side bar is text-labelled and SHALL show its group's label as text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
 
-While a study is running, its `progress_activity` status icon, in the study list and in any tile header, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
+While a study is running, its `progress_activity` status icon, in the study list and in any tile's side bar, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
 
 The panel collapse control in the Studies and Config panel headers SHALL show only its icon, without a button border or background. Its icon SHALL be muted and SHALL change color on hover. The collapsed rail SHALL likewise show its icon and label with no button border or background around the icon. Both SHALL stay clickable and reachable by keyboard, and SHALL show the visible focus outline when focused.
 
@@ -1192,6 +1224,10 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 - **WHEN** a workspace tile is shown
 - **THEN** its close button shows `close` and not `delete`, and its move buttons show `arrow_upward` and `arrow_downward`
 
+#### Scenario: Waveform side bar icons
+- **WHEN** a waveform tile is plotting a run
+- **THEN** its side bar shows Fit as `fit_screen`, the X and Y cursor toggles as `width` and `height`, and the export menu button as `download`, each with a tooltip and an accessible name and no text
+
 #### Scenario: Run status icons
 - **WHEN** a study is running, then finishes successfully
 - **THEN** its list entry status shows a rotating `progress_activity` while running and a still `check_circle` afterwards, and a failed run shows `error`
@@ -1207,3 +1243,87 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 #### Scenario: Works offline
 - **WHEN** the UI is loaded with no internet access
 - **THEN** every icon listed above still renders
+
+### Requirement: Tile side bar and layout
+No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding the study's run status at the top and then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
+
+When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group and export choices are listed directly. As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The status SHALL always stay in the bar.
+
+A waveform tile's plot SHALL fill the tile apart from the side bar and, while it has entries, the readout along the tile's bottom edge. Each plot SHALL keep its own time axis tick labels.
+
+Each plot's value axis SHALL be wide enough to show its longest tick label in full, and SHALL grow or shrink as its labels change (for example when the value axis is zoomed into a small range). All waveform tiles in the workspace column SHALL draw their value axes at the same width, the widest that any of them needs, so that their plotting areas line up.
+
+The plot label SHALL be drawn over the top-left corner of the plotting area, on a translucent background so the trace stays visible beneath it. It SHALL show the study's name and type and the probe, followed while the pointer is over the group by the hover time and value (see "Hover crosshair"). It SHALL NOT capture pointer input: pressing, dragging or turning the wheel over it SHALL act on the plot beneath.
+
+The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL be a single line along the tile's bottom edge, below the time axis, in a smaller type than the body text, and SHALL scroll sideways when its entries do not fit the tile's width. Each time and each value in it SHALL take a fixed width, wide enough for any value it can show, so that entries do not shift sideways as the values change, including while a cursor is dragged. It SHALL be shown only while it has entries. A notice such as an export error SHALL be shown on its own line just above the readout position, and dismissing it SHALL return the space to the plot.
+
+#### Scenario: No header row
+- **WHEN** a waveform tile for `/out` of the `tran` study named `Step` is shown
+- **THEN** the tile has no header row, its side bar is on its left edge, and `Step`, `tran` and `/out` appear in the label over the plot
+
+#### Scenario: Side bar controls
+- **WHEN** a waveform tile is plotting a run
+- **THEN** its side bar shows its status, its x-group badge, Fit, the X and Y cursor toggles, the export menu button, and move up, move down and close
+
+#### Scenario: Group badge moves the tile
+- **WHEN** a tile is in x-group `X2` and the user opens its badge and chooses `X1`
+- **THEN** the tile joins `X1` and its badge shows `X1`
+
+#### Scenario: Label does not block the plot
+- **WHEN** the user starts a drag on the plot label
+- **THEN** the plot pans as if the drag had started on the plot
+
+#### Scenario: Readout only with entries
+- **WHEN** a tile shows no X or Y cursors
+- **THEN** it shows no readout line and the plot fills that space
+
+#### Scenario: Long value labels fit
+- **WHEN** a tile's value axis shows a small range, with tick labels such as `9.42864mV`
+- **THEN** every tick label is shown in full inside the tile, and every other waveform tile's plotting area starts at the same horizontal position
+
+#### Scenario: Axis shrinks back
+- **WHEN** that tile's value axis is fitted again, so its labels are short
+- **THEN** the value axes of all waveform tiles narrow to the widest width any of them still needs
+
+#### Scenario: Readout does not shift
+- **WHEN** X cursors are shown and the user drags X1 so that its time changes from `9.5ns` to `666.7ns`
+- **THEN** every readout entry after X1 stays at the same horizontal position
+
+#### Scenario: Readout scrolls when narrow
+- **WHEN** X and Y cursors are shown on a tile too narrow for all readout entries
+- **THEN** the readout stays one line and can be scrolled sideways to reach every entry
+
+#### Scenario: Values tile side bar
+- **WHEN** a values tile for the `op` study named `DC analysis` is shown
+- **THEN** it has no header row, its side bar holds its status, move up, move down and close, and `DC analysis` and `op` are shown as a title above its table
+
+#### Scenario: Controls fold into the overflow menu
+- **WHEN** a waveform tile is made so short that only its status, x-group badge and Fit fit in its side bar
+- **THEN** the bar shows the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, Move up, Move down and Close
+
+#### Scenario: Overflow toggle shows its state
+- **WHEN** the X cursors toggle is folded into the overflow menu and the X cursors are shown
+- **THEN** the menu shows X cursors as on, and choosing it hides the X cursors
+
+#### Scenario: Controls return as the tile grows
+- **WHEN** a tile with folded controls is made tall enough for all of them
+- **THEN** every control is back in the side bar and the overflow button is gone
+
+### Requirement: Cursor lines
+A shown cursor (X1, X2, Y1 or Y2) SHALL be grabbed by pressing within a few pixels of its line, anywhere along it within the plotting area, or on its label. While the pointer rests within that distance of a cursor's line or on its label, that cursor SHALL be drawn highlighted (brighter and thicker) and the pointer SHALL show a resize cursor along the cursor's axis; every other shown cursor SHALL be drawn dimmed. The highlight SHALL stay on the dragged cursor until it is released. When the pointer is within reach of more than one cursor, the nearest line SHALL be grabbed; where an X cursor and a Y cursor are equally near, the X cursor SHALL be grabbed; where X1 and X2 (or Y1 and Y2) coincide, the one moved most recently SHALL be grabbed. Labels SHALL be drawn in the cursor's colour.
+
+#### Scenario: Highlight on hover
+- **WHEN** X1 and X2 are shown and the pointer rests on X1's line
+- **THEN** X1 is drawn highlighted, X2 dimmed, and the pointer shows a horizontal resize cursor
+
+#### Scenario: Dimmed when not hovered
+- **WHEN** X1, X2, Y1 and Y2 are shown and the pointer is away from every cursor
+- **THEN** all four are drawn dimmed
+
+#### Scenario: Grab by label
+- **WHEN** the user presses on the `Y1` label and drags down
+- **THEN** Y1 moves to the value under the pointer and the plot does not pan
+
+#### Scenario: Coinciding cursors
+- **WHEN** the user drags X1 onto X2's time, releases it, and presses on the shared line again
+- **THEN** X1 is grabbed
