@@ -530,50 +530,68 @@ In the UI:
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-8. Results appear in the **workspace** as tiles. Running an `op` study that
-   has no tile adds a values tile at the end of the bottom-right area (see
-   below): a table of each probed net's
-   voltage and each probed current, under Voltage and Current headings. Running
-   a `tran` study that has no tiles adds one **waveform tile** per probe,
-   voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
-   Re-running updates the tiles in place. Tiles stay put while you select other studies, so results from
-   several studies can be compared. Each tile has a side bar on its left edge
-   with its run status and its controls: use the up and down arrows to reorder,
-   &times; to close, drag the gap between tiles to resize, and **+ Add tile…** to bring a
-   closed tile back (for a `tran` study, one probe at a time). When a tile is too
-   short for all its controls, the ones that don't fit move into the **…** menu
-   at the bottom of the side bar. Renaming a study
-   keeps its tile (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
-   leaves the tile marked as removed until you close it.
+8. Results appear in the **workspace** as tiles, in a **tab per study**. The
+   tab strip along its top shows each study as `Bias · op`, with its run
+   status (spinning while it runs, a check after a successful run, an error
+   mark after a failed one). Tabs can't be closed; a study added in the UI
+   gets a tab at the end. When the tabs don't fit, the strip scrolls sideways.
+   The tabs and the study list are linked: selecting a study in the list
+   shows its tab, and clicking a tab selects its study (unsaved edits are
+   kept). Running a study brings its tab forward as the run starts; **Run
+   selected** and **Run all** bring the first study's tab forward and then
+   leave the tabs alone, so you can look at another tab during the batch.
+   Drag a tab along the strip to reorder the tabs (Escape, or letting go away
+   from the strip, cancels); this doesn't change the study list or the config.
 
-   **Areas.** The workspace can be split into areas, side by side or stacked,
+   Running an `op` study whose tab has no tile adds a values tile at the end
+   of the tab's bottom-right area (see below): a table of each probed net's
+   voltage and each probed current, under Voltage and Current headings. Running
+   a `tran` study whose tab has no tiles adds one **waveform tile** per probe,
+   voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
+   Re-running updates the tiles in place. A tab with no tiles says the study
+   hasn't run and has a **Run** button; a study of another type says it can't
+   be run from the UI. Each tile has a side bar on its left edge
+   with its run status and its controls: use the up and down arrows to reorder,
+   &times; to close, and drag the gap between tiles to resize. **+ Add tile…** at
+   the right of the tab strip brings back a closed tile of the active tab's
+   study: its values tile for an `op` study, or, for a `tran` study, any probe
+   no chart in the tab shows (one at a time); it is disabled when every tile
+   is shown. When a tile is too
+   short for all its controls, the ones that don't fit move into the **…** menu
+   at the bottom of the side bar. Renaming a study renames its tab and
+   keeps its tiles (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
+   (after the confirmation) removes its tab and tiles.
+
+   **Areas.** Each tab can be split into areas, side by side or stacked,
    like editor groups in VS Code. Each area stacks its tiles; the up and down
    arrows reorder tiles within their area. To move a tile elsewhere, drag it by
    the grip (⠿) at the top of its side bar, or by any empty part of the bar.
-   While you drag, the place it would go is highlighted:
+   A tile stays in its own tab. While you drag, the place it would go is highlighted:
 
    | Drop on | Result |
    |---|---|
-   | the left or right edge of the workspace | a new full-height column |
-   | the top or bottom edge of the workspace (when it has columns) | a new full-width row |
+   | the left or right edge of the tab | a new full-height column |
+   | the top or bottom edge of the tab (when it has columns) | a new full-width row |
    | the left or right edge of an area | that area splits in two, side by side |
    | inside an area | the tiles make room; the tile goes into that gap |
 
    For example, dragging the last of three tiles to the right edge gives two
-   columns; dragging a tile to the bottom edge of a two-column workspace gives
-   a row beneath both. A new area takes an equal share. The workspace is at
+   columns; dragging a tile to the bottom edge of a two-column tab gives
+   a row beneath both. A new area takes an equal share. Each tab is at
    most 3 × 3: no line across it, either way, crosses more than 3 areas, so
    places that would break this aren't offered. Escape, or letting go where
-   nothing is highlighted, cancels. Drag the gaps between areas to resize
+   nothing is highlighted (the tab strip included), cancels. Drag the gaps between areas to resize
    them. An area disappears when its last tile is moved out or closed. Tiles
    added by a run or by **+ Add tile…** go at the end of the bottom-right
-   area. Waveform tiles in an area line up their value axes; other areas keep
+   area of the study's tab. Waveform tiles in an area line up their value axes; other areas keep
    their own (left and right axes separately).
 9. Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
    axis: zooming or panning one moves them all. The tiles a run adds share one
-   group; use the badge's menu to move a tile into another group or a **New
-   group**. Each tile's value axes are its own. The side bar also holds the
+   group; use the badge's menu to move a tile into another group of its study
+   or a **New group**. Groups are numbered within each tab. Switching tabs
+   keeps each tab's zoom, cursors and plots; a hidden tab fetches nothing
+   until it is shown. Each tile's value axes are its own. The side bar also holds the
    run status, **Fit**, the cursor toggles, **Export**, **Add trace**, and move up, move down
    and close. The label at the top left of the plot shows the study, as
    `Step · tran`, then the pointer position (`—, —` while the pointer is elsewhere); the
@@ -640,9 +658,14 @@ In the UI:
    is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
    is written on the server. Several traces join their names:
    `step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
-8. The workspace layout (areas and their sizes, tiles, their traces, which
+8. The workspace layout (the tab order and the active tab, and in each tab
+   the areas and their sizes, tiles, their traces, which
    are hidden and which is selected, x-groups, order, heights) is kept by the browser for each project (never in the
-   config file) and restored when you reopen the project. A
+   config file) and restored when you reopen the project. Studies added to
+   the config outside the UI get empty tabs at the end. A layout from before
+   study tabs opens as one tab per study, in config order, each holding its
+   study's tiles in the arrangement they had (an x-group shared by several
+   studies becomes one group per study). A
    layout from before split areas opens as a single area, and one from before
    charts held several traces opens with each tile's probe as its only trace. Results and zoom are not kept across reloads or
    server restarts: restored tiles say "Not run yet" until you run again, with

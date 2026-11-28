@@ -1,7 +1,11 @@
 // The results workspace: a layout model of tiles (plain functions, no DOM) and the components
-// that render it. A tile refers to a study by id, so it is independent of the selection.
+// that render it. Each study has a tab of its own holding its tiles in a split tree of areas.
 //
-// layout = { version: 2, root: node | null }            (null: an empty workspace)
+// layout = { version: 3, panes, trees }
+// panes  = { type: "pane", id, tabs: [studyId, ...], active: studyId | null }
+//          the tab strip: its order and its active tab (one pane for now; panes side by side will
+//          make this a split tree whose leaves are panes, so the trees are kept apart from it)
+// trees  = { [studyId]: node | null }                   each tab's split tree (null: an empty tab)
 // node   = { type: "split", dir: "row" | "column", children: [node, ...], sizes: [weight, ...] }
 //        | { type: "area", id, tiles: [tile, ...], sizes: [weight, ...] }
 // tile   = { id, kind: "values", study }
@@ -16,15 +20,22 @@
 // A "row" split puts its children side by side, a "column" split stacks them; an area stacks its
 // tiles. `sizes` are flex weights, so parts keep their proportions when the window is resized.
 // Every edit ends with normalise(), so the tree has no empty areas, no split with one child, and
-// alternates direction from level to level. Version 1 (a single column of tiles) loads as one area.
+// alternates direction from level to level. The tree functions below take one tab's tree root.
+// Every tile is in its own study's tree, tile ids are unique across the layout, and an x-group's
+// tiles all belong to one study.
+//
+// Version 2 (one tree for every study's tiles) loads as one tab per study, each keeping its tiles'
+// arrangement; version 1 (a single column of tiles) loads as one area of version 2.
 import { nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 
-export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION = 3;
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
-// The most areas a straight line across the workspace may cross, across and down.
+// Study types the UI can run.
+export const RUNNABLE_TYPES = ["op", "tran"];
+// The most areas a straight line across a tab may cross, across and down.
 export const CAP = 3;
 // The smallest a part may be resized to: across (width) and down (height), in CSS px.
 const MIN_ACROSS_PX = 120;
@@ -43,6 +54,11 @@ const FETCH_DEBOUNCE_MS = 60;
 const DRAG_START_PX = 4;
 const EDGE_BAND_PX = 24;
 const AREA_BAND_PX = 80;
+// Dragging a tab: how far above or below the strip a release still drops, the width of the
+// strip's end bands that scroll it, and the most it scrolls per frame there.
+const TAB_SLACK_PX = 16;
+const TAB_EDGE_PX = 32;
+const TAB_SCROLL_PX = 12;
 
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(16).slice(2)}`);
 const isText = (v) => typeof v === "string";
@@ -52,7 +68,27 @@ const mean = (values) => (values.length ? sum(values) / values.length : 1);
 const goodWeight = (w) => typeof w === "number" && Number.isFinite(w) && w > 0;
 
 export function emptyLayout() {
-  return { version: LAYOUT_VERSION, root: null };
+  return { version: LAYOUT_VERSION, panes: { type: "pane", id: newId(), tabs: [], active: null }, trees: {} };
+}
+
+// Reconcile the tabs with the config's studies (in place; returns the layout): a study with no tab
+// gets an empty one at the end of the strip, a tab whose study is gone is dropped with its tree,
+// and an active tab that is gone falls back to the tab at the same place, else the last.
+export function syncTabs(layout, studies) {
+  const ids = studies.map((s) => s.id);
+  const known = new Set(ids);
+  const pane = layout.panes;
+  const before = pane.tabs;
+  const tabs = before.filter((id, i) => known.has(id) && before.indexOf(id) === i);
+  for (const id of ids) if (!tabs.includes(id)) tabs.push(id);
+  for (const id of Object.keys(layout.trees)) if (!known.has(id)) delete layout.trees[id];
+  for (const id of tabs) if (!(id in layout.trees)) layout.trees[id] = null;
+  if (!tabs.includes(pane.active)) {
+    const at = Math.max(0, before.indexOf(pane.active));
+    pane.active = tabs.length ? tabs[Math.min(at, tabs.length - 1)] : null;
+  }
+  if (tabs.join("\u0000") !== before.join("\u0000")) pane.tabs = tabs;
+  return layout;
 }
 
 export const newArea = (tiles = [], sizes = tiles.map(() => 1)) => ({ type: "area", id: newId(), tiles, sizes });
@@ -191,51 +227,138 @@ function readNode(node, ids) {
   return { type: "split", dir: node.dir, children, sizes: sizesOk ? [...node.sizes] : children.map(() => 1) };
 }
 
-// A stored layout, or an empty one when it is missing, from an unknown version, or malformed.
-// Version 1 (one column of tiles) becomes a single area holding its tiles in order, with their heights.
-export function parseLayout(value) {
-  const layout = emptyLayout();
-  if (!value || typeof value !== "object") return layout;
-  if (value.version === 1) {
-    const root = value.root;
-    if (!root || root.type !== "column" || !Array.isArray(root.children)) return layout;
-    const { tiles, sizes } = readTiles(root.children, root.sizes);
-    layout.root = normalise(newArea(tiles, sizes));
-    return layout;
+const cloneTree = (root) => JSON.parse(JSON.stringify(root));
+
+// Keep only the tiles for which keep(tile) holds, with their weights (in place; normalise after).
+function keepTiles(root, keep) {
+  for (const area of allAreas(root)) {
+    const kept = area.tiles.map((tile, i) => [tile, area.sizes[i]]).filter(([tile]) => keep(tile));
+    area.tiles = kept.map(([tile]) => tile);
+    area.sizes = kept.map(([, size]) => size);
   }
-  if (value.version !== LAYOUT_VERSION || value.root === null) return layout;
-  try {
-    const root = normalise(readNode(value.root, new Set()));
-    if (withinCap(root)) layout.root = root;
-  } catch (error) {
-    if (!(error instanceof Malformed)) throw error;
-  }
-  return layout;
 }
 
-// The values tile for a study (op results).
-export const findTile = (layout, study) => allTiles(layout.root).find((tile) => tile.kind === "values" && tile.study === study);
-export const hasWaveformTiles = (layout, study) => allTiles(layout.root).some((tile) => tile.kind === "waveform" && tile.study === study);
+// Give each x-group to one study: going through the trees in `order`, a group's first study keeps
+// its id and each other study's tiles in it move to a new group of their own (one per study).
+function splitGroups(trees, order) {
+  const owner = new Map();
+  const moved = new Map();
+  for (const study of order) {
+    for (const tile of allTiles(trees[study])) {
+      if (tile.kind !== "waveform") continue;
+      if (!owner.has(tile.group)) owner.set(tile.group, study);
+      if (owner.get(tile.group) === study) continue;
+      const key = `${study}\u0000${tile.group}`;
+      if (!moved.has(key)) moved.set(key, newId());
+      tile.group = moved.get(key);
+    }
+  }
+}
+
+// Version 2's shared tree as one tree per study, in config order: each keeps that study's tiles in
+// their arrangement, areas left empty are removed, and an area kept in several trees gets a new id
+// in all but the first. Tiles of studies not in the config are dropped.
+function splitShared(root, studies) {
+  const trees = {};
+  const areaIds = new Set();
+  for (const { id } of studies) {
+    const tree = root ? cloneTree(root) : null;
+    keepTiles(tree, (tile) => tile.study === id);
+    trees[id] = normalise(tree);
+    for (const area of allAreas(trees[id])) {
+      if (areaIds.has(area.id)) area.id = newId();
+      areaIds.add(area.id);
+    }
+  }
+  splitGroups(trees, studies.map((s) => s.id));
+  return trees;
+}
+
+// A stored version 2 tree (or version 1 column), read as version 2 did; null when it is empty, and
+// Malformed when it cannot be read or exceeds the cap.
+function readShared(value) {
+  if (value.version === 1) {
+    const root = value.root;
+    if (!root || root.type !== "column" || !Array.isArray(root.children)) throw new Malformed();
+    const { tiles, sizes } = readTiles(root.children, root.sizes);
+    return normalise(newArea(tiles, sizes));
+  }
+  if (value.root === null) return null;
+  const root = normalise(readNode(value.root, new Set()));
+  if (!withinCap(root)) throw new Malformed();
+  return root;
+}
+
+// A stored version 3 layout's pane and trees. A tree that exceeds the cap becomes an empty tab, and
+// tiles kept under another study's tree are dropped.
+function readTabs(value) {
+  const pane = value.panes;
+  if (!pane || pane.type !== "pane" || !Array.isArray(pane.tabs) || !value.trees || typeof value.trees !== "object") throw new Malformed();
+  const ids = new Set();
+  const trees = {};
+  for (const [study, node] of Object.entries(value.trees)) {
+    if (node === null) { trees[study] = null; continue; }
+    const tree = readNode(node, ids);
+    keepTiles(tree, (tile) => tile.study === study);
+    const root = normalise(tree);
+    trees[study] = withinCap(root) ? root : null;
+  }
+  const tabs = pane.tabs.filter(isText);
+  splitGroups(trees, [...tabs, ...Object.keys(trees).filter((id) => !tabs.includes(id))]);
+  return { panes: { type: "pane", id: isText(pane.id) ? pane.id : newId(), tabs, active: isText(pane.active) ? pane.active : null }, trees };
+}
+
+// A stored layout, reconciled with the config's studies (see syncTabs); empty tabs when it is
+// missing, from an unknown version, or malformed. Versions 1 and 2 become one tab per study in
+// config order (see splitShared). An active tab whose study is not in the config is replaced by
+// the first tab.
+export function parseLayout(value, studies = []) {
+  const layout = emptyLayout();
+  if (value && typeof value === "object") {
+    try {
+      if (value.version === 1 || value.version === 2) layout.trees = splitShared(readShared(value), studies);
+      else if (value.version === LAYOUT_VERSION) Object.assign(layout, readTabs(value));
+    } catch (error) {
+      if (!(error instanceof Malformed)) throw error;
+    }
+  }
+  if (!studies.some((s) => s.id === layout.panes.active)) layout.panes.active = null;
+  return syncTabs(layout, studies);
+}
+
+// The values tile for a study (op results) in a tree.
+export const findTile = (root, study) => allTiles(root).find((tile) => tile.kind === "values" && tile.study === study);
+export const hasWaveformTiles = (root, study) => allTiles(root).some((tile) => tile.kind === "waveform" && tile.study === study);
 // The first waveform tile of the study that shows the probe as a trace.
-export const findWaveformTile = (layout, study, probe, probeKind = "voltage") => allTiles(layout.root).find(
+export const findWaveformTile = (root, study, probe, probeKind = "voltage") => allTiles(root).find(
   (tile) => tile.kind === "waveform" && tile.study === study && tileHasTrace(tile, probe, probeKind));
 
-// Append a tile at the end of the bottom-right area, with an average share of its height; on an
-// empty workspace the tile starts a single area.
+// Append tiles at the end of the tree's bottom-right area, each with an average share of its
+// height, and return the new root; on an empty tree the tiles start a single area.
+export function appendTiles(root, tiles) {
+  const tree = root || newArea();
+  const area = bottomRight(tree);
+  for (const tile of tiles) {
+    area.sizes.push(mean(area.sizes));
+    area.tiles.push(tile);
+  }
+  return tree;
+}
+
+// Add a tile of `study` at the end of its tab's bottom-right area.
 export function addTile(layout, study, kind = "values", fields = {}) {
-  if (!layout.root) layout.root = newArea();
-  const area = bottomRight(layout.root);
   const tile = { id: newId(), kind, study, ...fields };
-  area.sizes.push(mean(area.sizes));
-  area.tiles.push(tile);
+  layout.trees[study] = appendTiles(layout.trees[study], [tile]);
   return tile;
 }
 
 // One waveform tile per probe ({ probe, kind }), in order, each with that probe as its only trace,
-// all in one new x-group.
+// all in one new x-group, at the end of the study's tab's bottom-right area.
 export function addWaveformTiles(layout, study, items) {
   const group = newId();
-  return items.map(({ probe, kind }) => addTile(layout, study, "waveform", { group, traces: [newTrace(probe, kind)], selected: traceKey({ probe, kind }) }));
+  const tiles = items.map(({ probe, kind }) => ({ id: newId(), kind: "waveform", study, group, traces: [newTrace(probe, kind)], selected: traceKey({ probe, kind }) }));
+  if (tiles.length) layout.trees[study] = appendTiles(layout.trees[study], tiles);
+  return tiles;
 }
 
 // Append a shown trace to a waveform tile, unless it already has it; the selection is kept.
@@ -260,20 +383,20 @@ export const missingTraces = (tile, items) => items.filter(({ probe, kind }) => 
 // Move a tile into x-group `group`, or into a new group of its own when `group` is null.
 export function setTileGroup(tile, group) { tile.group = group || newId(); }
 
-// "X1", "X2", ... numbered by where each group first appears, area by area.
-export function groupLabels(layout) {
+// A tab's group labels: "X1", "X2", ... numbered by where each group first appears in its tree, area by area.
+export function groupLabels(root) {
   const labels = {};
-  for (const tile of allTiles(layout.root)) {
+  for (const tile of allTiles(root)) {
     if (tile.kind === "waveform" && !(tile.group in labels)) labels[tile.group] = `X${Object.keys(labels).length + 1}`;
   }
   return labels;
 }
 
-// Remove the tile at `index` of `area`; an area left empty is removed with it.
-export function closeTile(layout, area, index) {
+// Remove the tile at `index` of `area` and return the tree's new root; an area left empty is removed with it.
+export function closeTile(root, area, index) {
   area.tiles.splice(index, 1);
   area.sizes.splice(index, 1);
-  layout.root = normalise(layout.root);
+  return normalise(root);
 }
 
 // Move a tile up (delta -1) or down (+1) within its area; its height weight moves with it.
@@ -299,7 +422,7 @@ export function resizeNeighbours(sizes, index, delta, minWeight, start) {
 //   { kind: "insert", area, index }   insert into area `area` (an id) before its tile `index` (counted
 //                                     before the dragged tile is taken out), or after its last tile;
 //   { kind: "side", area, side }      split area `area` and put the tile in a new area on its "left" or "right";
-//   { kind: "edge", side }            a new area along the workspace's "left", "right", "top" or "bottom" edge.
+//   { kind: "edge", side }            a new area along the tab's "left", "right", "top" or "bottom" edge.
 
 // Take tile `tileId` out of its area (the area may be left empty until the tree is normalised).
 function takeTile(root, tileId) {
@@ -355,10 +478,8 @@ export function applyDrop(root, tileId, place) {
   return normalise({ type: "split", dir, children: first ? [fresh, root] : [root, fresh], sizes: [1, 1] });
 }
 
-const cloneTree = (root) => JSON.parse(JSON.stringify(root));
-
 // Every place a drag of tile `tileId` lists, in order: insertion points, the sides of each area,
-// then the workspace's edges (its top and bottom only while the root is a row). Each candidate is
+// then the tab's edges (its top and bottom only while the root is a row). Each candidate is
 // simulated on a copy of the tree; `offer` is the place to use when the pointer is over this
 // candidate: itself when its result is within the cap, changes the layout and is the first with
 // that result; an earlier candidate with the same result; or null.
@@ -511,12 +632,13 @@ const GATE_STATS = [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mea
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
 // The tile's traces, their hidden flags and its selection belong to the tile; chip actions are
 // emitted (select-trace, toggle-trace, remove-trace with the trace's index, and chip-down with the
-// index and the pointer event, for dragging a trace).
+// index and the pointer event, for dragging a trace). While its tab is hidden (`shown` false) it
+// does not fetch: what it would have fetched is marked pending and fetched once it is shown.
 const WaveformPlot = {
   components: { Icon },
   // axisWidth: { left, right }, the value-axis widths shared by the aligned tiles; the plot reports
   // its own needs through axis-width.
-  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object },
+  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true } },
   emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
@@ -642,10 +764,17 @@ const WaveformPlot = {
     // Shown for the first time, or the selection moved to the other axis: Y1 and Y2 are placed at
     // one third and two thirds of the selected trace's axis.
     yToPlace(place) { if (place) this.placeY(); },
+    // Shown again: the plot resizes itself (its ResizeObserver), then fetches and measures what changed while hidden.
+    shown(shown) {
+      if (!shown) return;
+      if (this.pending.fetch) { this.pending.fetch = false; this.schedule(); }
+      if (this.pending.measure) { this.pending.measure = false; if (this.measureKey) this.measure(); }
+    },
   },
   mounted() {
     this.y = { V: false, A: false }; // value axes the user has zoomed or panned
     this.timer = 0;
+    this.pending = { fetch: false, measure: false }; // asked for while the tab was hidden
     this.controller = null;
     this.lastWidth = 0;
     this.fetched = null; // { time, byKey: { trace key: values } } from the last fetch
@@ -710,6 +839,7 @@ const WaveformPlot = {
     },
     schedule() {
       clearTimeout(this.timer);
+      if (!this.shown) { this.pending.fetch = true; return; }
       this.timer = setTimeout(() => this.load(), FETCH_DEBOUNCE_MS);
     },
     // Hand the fetched data to the plot, one array per trace in the tile's order (none for a trace
@@ -741,6 +871,7 @@ const WaveformPlot = {
       }
     },
     async load() {
+      if (!this.shown) { this.pending.fetch = true; return; }
       const runId = this.runId;
       const range = this.view.x;
       const width = this.plot.plotWidth;
@@ -782,6 +913,7 @@ const WaveformPlot = {
       const c = this.xCursors;
       const traces = this.measured;
       if (!key || !c) return;
+      if (!this.shown) { this.pending.measure = true; return; }
       if (this.measureController) this.measureController.abort();
       const controller = new AbortController();
       this.measureController = controller;
@@ -891,8 +1023,12 @@ export const Workspace = {
     studies: { type: Array, required: true },
     statuses: { type: Object, required: true },
     results: { type: Object, required: true },
-    addable: { type: Array, default: () => [] },
+    // The study selected in the app's list: its tab is the active one (see follow).
+    selected: { type: String, default: null },
+    running: { type: Boolean, default: false },
   },
+  // activate: a tab was pressed (the app selects its study); run: an empty tab's Run button.
+  emits: ["activate", "run"],
   provide() { return { ws: this }; },
   // None of this is saved, so a reload starts each group unset with its cursors off.
   // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
@@ -910,10 +1046,32 @@ export const Workspace = {
   //       (the target under the pointer, or null) }.
   // ycursors: tile id -> { shown, y1, y2, unit } (y1 and y2 are null until the plot places them on
   //       the selected trace's axis, whose unit is `unit`).
-  data() { return { resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null }; },
+  // tabDrag: the tab being dragged, or null: { id, active (moved far enough), x, y (pointer), index
+  //       (where it would be inserted among the tabs, or null off the strip), bar (the insertion bar's
+  //       x within the strip's content, or null) }.
+  // Views and Y cursors of every tab are kept here, and every tab's tiles stay mounted (hidden
+  // tabs with v-show), so a tab shows its zoom, cursors and plots as it was left.
+  data() { return { resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null, tabDrag: null }; },
   computed: {
-    tiles() { return allTiles(this.layout.root); },
-    labels() { return groupLabels(this.layout); },
+    pane() { return this.layout.panes; },
+    activeTab() { return this.pane.tabs.includes(this.pane.active) ? this.pane.active : null; },
+    // The tab bodies, in a fixed order, so reordering tabs does not move their tiles in the DOM.
+    bodies() { return Object.keys(this.layout.trees); },
+    tiles() { return Object.values(this.layout.trees).flatMap(allTiles); },
+    // Each tab's group labels, numbered within the tab, and all of them by group id (group ids are unique).
+    tabLabels() { return Object.fromEntries(Object.entries(this.layout.trees).map(([id, root]) => [id, groupLabels(root)])); },
+    labels() { return Object.assign({}, ...Object.values(this.tabLabels)); },
+    // The active tab's tiles that are not shown: its values tile for an op study, for a tran study
+    // each probe that no waveform tile in the tab shows as a trace.
+    addable() {
+      const study = this.studyById(this.activeTab);
+      if (!study) return [];
+      const root = this.layout.trees[study.id];
+      if (study.type === "op") return findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
+      if (study.type !== "tran") return [];
+      return probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
+        .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) }));
+    },
   },
   watch: {
     // Every group gets its view before the tiles that use it render.
@@ -925,30 +1083,57 @@ export const Workspace = {
         }
       },
     },
+    // The active tab follows the selected study, also once a new study's tab exists.
+    selected: { immediate: true, handler() { this.follow(); } },
+    layout() { this.follow(); },
+    "pane.tabs"() { this.follow(); },
+    activeTab(id) { if (id) nextTick(() => this.revealTab(id)); },
   },
   created() {
     this.plots = {};
     this.bars = {};
+    this.tabRects = [];
+    this.tabSpeed = 0;
+    this.tabFrame = 0;
     this.barObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) this.barHeights[entry.target.dataset.tile] = entry.target.clientHeight;
+      // A bar in a hidden tab measures 0: it keeps the height it had when last shown.
+      for (const entry of entries) if (entry.target.clientHeight > 0) this.barHeights[entry.target.dataset.tile] = entry.target.clientHeight;
     });
   },
-  beforeUnmount() { this.barObserver.disconnect(); this.endDrag(); this.endTraceDrag(); },
+  // The active tab stays in view when the strip is resized.
+  mounted() {
+    this.stripObserver = new ResizeObserver(() => { if (this.activeTab && !this.tabDrag) this.revealTab(this.activeTab); });
+    this.stripObserver.observe(this.$refs.strip);
+  },
+  beforeUnmount() { this.barObserver.disconnect(); this.stripObserver.disconnect(); this.endDrag(); this.endTraceDrag(); this.endTabDrag(); },
   methods: {
-    studyOf(tile) { return this.studies.find((s) => s.id === tile.study); },
+    studyById(id) { return this.studies.find((s) => s.id === id); },
+    studyOf(tile) { return this.studyById(tile.study); },
+    follow() {
+      const id = this.selected;
+      if (id && id !== this.pane.active && this.pane.tabs.includes(id)) this.pane.active = id;
+    },
+    activate(id) { this.$emit("activate", id); },
+    tabEl(id) { return this.$refs.strip ? this.$refs.strip.querySelector(`.ws-tab[data-tab="${CSS.escape(id)}"]`) : null; },
+    revealTab(id) { const el = this.tabEl(id); if (el) el.scrollIntoView({ inline: "nearest", block: "nearest" }); },
+    tabName(id) { const study = this.studyById(id); return study ? study.name || "Untitled" : ""; },
+    tabType(id) { const study = this.studyById(id); return study ? study.type : ""; },
+    tabStatus(id) { return this.statuses[id] || "idle"; },
+    canRun(id) { const study = this.studyById(id); return Boolean(study && RUNNABLE_TYPES.includes(study.type)); },
     tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
     // The tile's name in control labels: the probe for a waveform tile, the study's name for a values tile.
     tileName(tile) { return tile.kind === "waveform" ? tileLabel(tile) : this.tileTitle(tile); },
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
     resultOf(tile) { return this.results[tile.study]; },
     move(area, index, delta) { moveTile(area, index, delta); },
-    close(area, index) { closeTile(this.layout, area, index); },
+    close(tile, area, index) { this.layout.trees[tile.study] = closeTile(this.layout.trees[tile.study], area, index); },
     add(event) {
       const entry = this.addable.find((a) => a.key === event.target.value);
       event.target.value = "";
       if (!entry) return;
-      if (entry.probe === undefined) { if (!findTile(this.layout, entry.study)) addTile(this.layout, entry.study); }
-      else if (!findWaveformTile(this.layout, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
+      const root = this.layout.trees[entry.study];
+      if (entry.probe === undefined) { if (!findTile(root, entry.study)) addTile(this.layout, entry.study); }
+      else if (!findWaveformTile(root, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
     },
     // Every waveform tile in an area draws its left value axis as wide as the widest left axis there,
     // and likewise its right axis (or an empty space that wide), so the plots in the area line up;
@@ -960,7 +1145,7 @@ export const Workspace = {
     // Chart traces: select, show or hide, remove (closing the tile with its last trace) and add.
     selectTrace(tile, index) { const trace = tile.traces[index]; if (trace) tile.selected = traceKey(trace); },
     toggleTrace(tile, index) { const trace = tile.traces[index]; if (trace) trace.hidden = !trace.hidden; },
-    removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(area, areaIndex); },
+    removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(tile, area, areaIndex); },
     // The study's probes the tile does not show yet, as menu items: [["<kind>:<probe>", label], ...].
     addChoices(tile) {
       const study = this.studyOf(tile);
@@ -1050,7 +1235,8 @@ export const Workspace = {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
     },
-    groupChoices() { return [...Object.entries(this.labels), ["new", "New group"]]; },
+    // The x-groups a tile can join: those of its own tab, and a new one.
+    groupChoices(tile) { return [...Object.entries(this.tabLabels[tile.study] || {}), ["new", "New group"]]; },
     // A tile moved to another area is rendered anew: the new element or plot may be registered
     // before the old one is released, so a release only forgets an entry that is really gone.
     observeBar(id, el) {
@@ -1089,7 +1275,7 @@ export const Workspace = {
       const view = this.views[tile.group];
       const ok = tile.kind === "waveform" && this.waveState(tile) === "ok";
       const build = {
-        group: () => this.groupChoices().map(([group, label], j) => [`group:${group}`, group === "new" ? "New X-group" : `X-group ${label}`, { checked: group === tile.group, sep: j === 0 }]),
+        group: () => this.groupChoices(tile).map(([group, label], j) => [`group:${group}`, group === "new" ? "New X-group" : `X-group ${label}`, { checked: group === tile.group, sep: j === 0 }]),
         fit: () => [["fit", "Fit", { sep: true }]],
         x: () => [["x", "X cursors", { checked: this.xShown(tile), disabled: !view || !view.x }]],
         y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
@@ -1117,7 +1303,7 @@ export const Workspace = {
       else if (action === "add") this.addTraceTo(tile, arg);
       else if (action === "up") this.move(area, i, -1);
       else if (action === "down") this.move(area, i, 1);
-      else if (action === "close") this.close(area, i);
+      else if (action === "close") this.close(tile, area, i);
     },
     regroup(tile, value) {
       setTileGroup(tile, value === "new" ? null : value);
@@ -1166,7 +1352,7 @@ export const Workspace = {
       event.preventDefault();
       capture(bar, event.pointerId);
       this.dragStart = { x: event.clientX, y: event.clientY };
-      this.drag = { tileId: tile.id, label: this.dragLabel(tile), active: false, x: event.clientX, y: event.clientY, place: null, overlay: null };
+      this.drag = { tileId: tile.id, study: tile.study, label: this.dragLabel(tile), active: false, x: event.clientX, y: event.clientY, place: null, overlay: null };
       window.addEventListener("pointermove", this.onDragMove);
       window.addEventListener("pointerup", this.onDragUp);
       window.addEventListener("pointercancel", this.endDrag);
@@ -1177,14 +1363,19 @@ export const Workspace = {
       const name = study ? `${study.name || "Untitled"} · ${study.type}` : this.tileTitle(tile);
       return tile.kind === "waveform" ? `${name} · ${tileLabel(tile)}` : name;
     },
+    // The places and rectangles come from the tile's own tab only, so nothing outside it (the tab
+    // strip, other tabs) is a place.
     beginDrag() {
       const body = this.$refs.body;
-      const rootEl = body.querySelector(":scope > .part");
+      const tree = this.layout.trees[this.drag.study];
+      const tabBody = body.querySelector(`.ws-tab-body[data-tab="${CSS.escape(this.drag.study)}"]`);
+      const rootEl = tabBody && tabBody.querySelector(":scope > .part");
+      if (!tree || !rootEl) { this.endDrag(); return; }
       const toLocal = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
-      const candidates = dropCandidates(this.layout.root, this.drag.tileId);
+      const candidates = dropCandidates(tree, this.drag.tileId);
       const lookup = new Map(candidates.map((c) => [JSON.stringify(c.place), c.offer]));
       // row: the row split holding the area (its width and number of parts), for sizing the overlay.
-      // The root is itself the area when the workspace is not split.
+      // The root is itself the area when the tab is not split.
       const areaEls = rootEl.matches(".area") ? [rootEl] : Array.from(rootEl.querySelectorAll(".area[data-area]"));
       const areas = areaEls.map((el) => {
         const parent = el.parentElement;
@@ -1196,10 +1387,10 @@ export const Workspace = {
           tiles: Array.from(el.querySelectorAll(":scope > .tile")).map((t) => toLocal(t.getBoundingClientRect())),
         };
       });
-      this.geom = { body: body.getBoundingClientRect(), root: toLocal(rootEl.getBoundingClientRect()), areas, lookup, rootNode: this.layout.root };
+      this.geom = { body: body.getBoundingClientRect(), root: toLocal(rootEl.getBoundingClientRect()), areas, lookup, rootNode: tree };
       this.drag.active = true;
     },
-    // The offered place under the pointer, or null: the workspace's edge bands, then each area's
+    // The offered place under the pointer, or null: the tab's edge bands, then each area's
     // side bands, then the insertion point nearest the pointer inside an area. A place that is listed
     // but not offered highlights nothing. A place whose result duplicates an earlier candidate's is
     // shown where the pointer is: dropping there gives that same layout.
@@ -1253,6 +1444,7 @@ export const Workspace = {
       if (!drag.active) {
         if (Math.hypot(event.clientX - this.dragStart.x, event.clientY - this.dragStart.y) < DRAG_START_PX) return;
         this.beginDrag();
+        if (!this.drag) return;
       }
       const place = this.placeAt(event.clientX, event.clientY);
       if (JSON.stringify(place) !== JSON.stringify(drag.place)) {
@@ -1263,8 +1455,8 @@ export const Workspace = {
     onDragUp() {
       const drag = this.drag;
       if (drag && drag.active && drag.place) {
-        const root = applyDrop(this.layout.root, drag.tileId, drag.place);
-        if (root) this.layout.root = root;
+        const root = applyDrop(this.layout.trees[drag.study], drag.tileId, drag.place);
+        if (root) this.layout.trees[drag.study] = root;
       }
       this.endDrag();
     },
@@ -1360,6 +1552,101 @@ export const Workspace = {
       if (!drag || !drag.active || !drag.targets.includes(tile.id)) return null;
       return drag.over === tile.id ? ["trace-target", "trace-over"] : "trace-target";
     },
+    // Dragging a tab along the strip reorders the tabs. A press on a tab is pending until the pointer
+    // moves DRAG_START_PX; released before that, it activates the tab. The tabs' positions are taken
+    // when the drag starts, in the strip's content coordinates, so they hold while the strip scrolls.
+    pressTab(id, event) {
+      if (event.button !== 0 || this.drag || this.traceDrag || this.tabDrag) return;
+      const el = event.currentTarget;
+      event.preventDefault();
+      // Focus leaves what had it, as a click would take it, so an open editor (a description being typed) commits first.
+      if (document.activeElement && document.activeElement !== el && document.activeElement.blur) document.activeElement.blur();
+      capture(el, event.pointerId);
+      this.tabStart = { x: event.clientX, y: event.clientY };
+      this.tabDrag = { id, active: false, x: event.clientX, y: event.clientY, index: null, bar: null };
+      window.addEventListener("pointermove", this.onTabMove);
+      window.addEventListener("pointerup", this.onTabUp);
+      window.addEventListener("pointercancel", this.endTabDrag);
+      window.addEventListener("keydown", this.onTabKey, true);
+    },
+    beginTabDrag() {
+      const strip = this.$refs.strip;
+      const box = strip.getBoundingClientRect();
+      const offset = strip.scrollLeft - box.left;
+      this.tabRects = Array.from(strip.querySelectorAll(":scope > .ws-tab")).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left + offset, right: r.right + offset };
+      });
+      this.tabDrag.active = true;
+    },
+    // Where the pointer would insert the tab: the number of tabs whose midpoint is left of it, and
+    // the bar's x between those tabs; nulls while the pointer is off the strip.
+    tabPlace(x, y) {
+      const strip = this.$refs.strip;
+      const rects = this.tabRects;
+      const box = strip.getBoundingClientRect();
+      if (!rects.length || x < box.left || x > box.right || y < box.top - TAB_SLACK_PX || y > box.bottom + TAB_SLACK_PX) return { index: null, bar: null };
+      const cx = x - box.left + strip.scrollLeft;
+      let index = rects.findIndex((r) => cx < (r.left + r.right) / 2);
+      if (index < 0) index = rects.length;
+      const bar = index === 0 ? rects[0].left : index === rects.length ? rects[index - 1].right : (rects[index - 1].right + rects[index].left) / 2;
+      return { index, bar };
+    },
+    onTabMove(event) {
+      const drag = this.tabDrag;
+      if (!drag) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - this.tabStart.x, event.clientY - this.tabStart.y) < DRAG_START_PX) return;
+        this.beginTabDrag();
+      }
+      Object.assign(drag, this.tabPlace(drag.x, drag.y));
+      // Near either end of the strip it scrolls, faster closer to the end.
+      const box = this.$refs.strip.getBoundingClientRect();
+      const near = drag.index === null ? 0 : drag.x < box.left + TAB_EDGE_PX ? -(box.left + TAB_EDGE_PX - drag.x) : drag.x > box.right - TAB_EDGE_PX ? drag.x - (box.right - TAB_EDGE_PX) : 0;
+      this.tabSpeed = Math.round((near / TAB_EDGE_PX) * TAB_SCROLL_PX);
+      if (this.tabSpeed && !this.tabFrame) this.tabFrame = requestAnimationFrame(this.tabScroll);
+    },
+    tabScroll() {
+      const drag = this.tabDrag;
+      this.tabFrame = 0;
+      if (!drag || !drag.active || !this.tabSpeed) return;
+      this.$refs.strip.scrollLeft += this.tabSpeed;
+      Object.assign(drag, this.tabPlace(drag.x, drag.y));
+      this.tabFrame = requestAnimationFrame(this.tabScroll);
+    },
+    onTabUp() {
+      const drag = this.tabDrag;
+      if (drag && !drag.active) this.activate(drag.id);
+      else if (drag && drag.index !== null) {
+        const tabs = [...this.pane.tabs];
+        const from = tabs.indexOf(drag.id);
+        if (from >= 0) {
+          tabs.splice(from, 1);
+          tabs.splice(drag.index > from ? drag.index - 1 : drag.index, 0, drag.id);
+          if (tabs.join("\u0000") !== this.pane.tabs.join("\u0000")) this.pane.tabs = tabs;
+        }
+      }
+      this.endTabDrag();
+    },
+    onTabKey(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.endTabDrag();
+    },
+    endTabDrag() {
+      window.removeEventListener("pointermove", this.onTabMove);
+      window.removeEventListener("pointerup", this.onTabUp);
+      window.removeEventListener("pointercancel", this.endTabDrag);
+      window.removeEventListener("keydown", this.onTabKey, true);
+      if (this.tabFrame) cancelAnimationFrame(this.tabFrame);
+      this.tabFrame = 0;
+      this.tabSpeed = 0;
+      this.tabRects = [];
+      this.tabDrag = null;
+    },
     // Whether the drop gap shows before tile `index` of `area` (or after its last tile).
     gapAt(area, index) {
       const place = this.drag && this.drag.active ? this.drag.place : null;
@@ -1375,67 +1662,83 @@ export const Workspace = {
     siFormat,
   },
   template: `
-    <section class="workspace" :class="{ dragging: (drag && drag.active) || (traceDrag && traceDrag.active) }">
-      <div class="panel-head ws-head">
-        <span>Workspace</span>
-        <span class="spacer"></span>
-        <select v-if="addable.length" :value="''" @change="add($event)" aria-label="Add tile">
+    <section class="workspace" :class="{ dragging: (drag && drag.active) || (traceDrag && traceDrag.active) || (tabDrag && tabDrag.active) }">
+      <div class="ws-strip">
+        <div class="ws-tabs" ref="strip" role="tablist" aria-label="Study tabs">
+          <button v-for="id in pane.tabs" :key="id" type="button" role="tab" class="ws-tab" :data-tab="id"
+                  :class="{ active: id === activeTab, moving: tabDrag && tabDrag.active && tabDrag.id === id }" :aria-selected="String(id === activeTab)"
+                  :title="tabName(id) + ' · ' + tabType(id) + ': drag to reorder'" @pointerdown="pressTab(id, $event)" @keydown.enter.prevent="activate(id)" @keydown.space.prevent="activate(id)">
+            <span v-if="STATUS_ICON[tabStatus(id)]" class="status" :class="tabStatus(id)" :title="tabStatus(id)"><Icon :name="STATUS_ICON[tabStatus(id)]"/></span>
+            <span class="label">{{ tabName(id) }}<span class="type"> · {{ tabType(id) }}</span></span>
+          </button>
+          <div v-if="tabDrag && tabDrag.active && tabDrag.bar !== null" class="tab-insert" :style="{ left: tabDrag.bar + 'px' }"></div>
+        </div>
+        <select v-if="activeTab" :value="''" :disabled="!addable.length" @change="add($event)" :aria-label="'Add tile to ' + tabName(activeTab)"
+                :title="addable.length ? 'Add a tile of ' + tabName(activeTab) : 'Every tile of ' + tabName(activeTab) + ' is shown'">
           <option value="" disabled selected>+ Add tile&hellip;</option>
           <option v-for="a in addable" :key="a.key" :value="a.key">{{ a.label }}</option>
         </select>
       </div>
       <div class="ws-body" ref="body">
-        <div v-if="!layout.root" class="empty ws-empty">Run a study to show its results here.</div>
-        <SplitView v-else :node="layout.root" class="ws-root">
-          <template #tile="{ tile, area, index }">
-            <nav class="tile-bar" :data-tile="tile.id" :ref="(el) => observeBar(tile.id, el)" :aria-label="'Controls of ' + tileName(tile)" @pointerdown="pressBar(tile, $event)">
-              <span class="grip" role="img" :title="'Move ' + tileName(tile) + ': drag to another place'" :aria-label="'Move ' + tileName(tile)"><Icon name="drag_indicator"/></span>
-              <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
-              <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices()" :selected="tile.group" title="X-group: tiles in a group share the time axis"
-                    :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
-              <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
-              <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
-                      :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
-              <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
-                      :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
-              <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
-              <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
-                    :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
-              <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
-              <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
-              <button v-if="shows(tile, 'close')" @click="close(area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
-              <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)" @select="overflowPick(tile, area, index, $event)" />
-            </nav>
-            <div v-if="!studyOf(tile)" class="tile-body muted">This study is not in the config.</div>
-            <div v-else-if="tile.kind === 'values'" class="tile-body">
-              <div class="tile-title">{{ studyOf(tile).name || 'Untitled' }}<small>{{ studyOf(tile).type }}</small></div>
-              <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
-              <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
-                <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
-                  <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
-                  <tr v-for="[name, value] in valueRows(resultOf(tile), kind)" :key="name"><td>{{ name }}</td><td class="num">{{ typeof value === 'number' ? siFormat(value, UNIT[kind], 6) : value }}</td></tr>
-                </tbody>
-                <tbody v-if="!hasValues(resultOf(tile))"><tr><td colspan="2" class="muted">No probes.</td></tr></tbody>
-              </table>
-              <div v-else-if="resultOf(tile) && resultOf(tile).status !== 'ok'" class="errtext">{{ resultOf(tile).error }}</div>
-              <div v-else-if="resultOf(tile)" class="muted">This study's results are waveforms; add a waveform tile for one of its probes.</div>
-              <div v-else class="muted">Not run yet.</div>
-            </div>
-            <div v-else class="tile-body wave">
-              <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)"
-                            :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
-                            @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
-                            @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
-                            @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
-                <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
-              </WaveformPlot>
-              <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
-              <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
-              <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
-              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
-            </div>
-          </template>
-        </SplitView>
+        <div v-if="!pane.tabs.length" class="empty ws-empty">Add a study to show its results here.</div>
+        <div v-for="id in bodies" :key="id" v-show="id === activeTab" class="ws-tab-body" :data-tab="id" role="tabpanel" :aria-label="tabName(id)">
+          <div v-if="!layout.trees[id]" class="tab-empty">
+            <template v-if="canRun(id)">
+              <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
+              <button class="primary" :disabled="running" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+            </template>
+            <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
+          </div>
+          <SplitView v-else :node="layout.trees[id]" class="ws-root">
+            <template #tile="{ tile, area, index }">
+              <nav class="tile-bar" :data-tile="tile.id" :ref="(el) => observeBar(tile.id, el)" :aria-label="'Controls of ' + tileName(tile)" @pointerdown="pressBar(tile, $event)">
+                <span class="grip" role="img" :title="'Move ' + tileName(tile) + ': drag to another place'" :aria-label="'Move ' + tileName(tile)"><Icon name="drag_indicator"/></span>
+                <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
+                <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices(tile)" :selected="tile.group" title="X-group: tiles in a group share the time axis"
+                      :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
+                <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
+                <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
+                        :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
+                <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
+                        :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
+                <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
+                <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
+                      :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
+                <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
+                <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
+                <button v-if="shows(tile, 'close')" @click="close(tile, area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
+                <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)" @select="overflowPick(tile, area, index, $event)" />
+              </nav>
+              <div v-if="tile.kind === 'values'" class="tile-body">
+                <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
+                <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
+                <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
+                  <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
+                    <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
+                    <tr v-for="[name, value] in valueRows(resultOf(tile), kind)" :key="name"><td>{{ name }}</td><td class="num">{{ typeof value === 'number' ? siFormat(value, UNIT[kind], 6) : value }}</td></tr>
+                  </tbody>
+                  <tbody v-if="!hasValues(resultOf(tile))"><tr><td colspan="2" class="muted">No probes.</td></tr></tbody>
+                </table>
+                <div v-else-if="resultOf(tile) && resultOf(tile).status !== 'ok'" class="errtext">{{ resultOf(tile).error }}</div>
+                <div v-else-if="resultOf(tile)" class="muted">This study's results are waveforms; add a waveform tile for one of its probes.</div>
+                <div v-else class="muted">Not run yet.</div>
+              </div>
+              <div v-else class="tile-body wave">
+                <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="id === activeTab"
+                              :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                              @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
+                              @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
+                              @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
+                  <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
+                </WaveformPlot>
+                <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
+                <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
+                <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
+                <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
+              </div>
+            </template>
+          </SplitView>
+        </div>
         <div v-if="drag && drag.overlay" class="drop-overlay" :style="{ left: drag.overlay.left + 'px', top: drag.overlay.top + 'px', width: drag.overlay.width + 'px', height: drag.overlay.height + 'px' }"></div>
       </div>
       <div v-if="drag && drag.active" class="drag-ghost" :style="{ left: drag.x + 12 + 'px', top: drag.y + 12 + 'px' }">{{ drag.label }}</div>
