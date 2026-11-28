@@ -439,6 +439,7 @@ const WaveformPlot = {
   template: `
     <div class="plot" ref="plot"></div>
     <div class="plot-label" :style="{ left: labelLeft + 'px' }"><span class="id">{{ plotId }}</span><span v-if="hoverText" class="hover">{{ hoverText }}</span></div>
+    <slot name="notice"></slot>
     <div v-if="readout.length" class="readout">
       <span v-for="(item, i) in readout" :key="i" :class="item.cls"><b v-if="item.label">{{ item.label }}</b><template v-for="(f, j) in item.fields" :key="j"><template v-if="j">,</template><span class="f" :class="f.w">{{ f.text }}</span></template></span>
     </div>
@@ -715,8 +716,9 @@ export const Workspace = {
               <WaveformPlot v-if="views[tile.group]" :ref="(el) => { if (el) plots[tile.id] = el; else delete plots[tile.id]; }"
                             :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidth" @axis-width="axisNeeds[tile.id] = $event"
                             @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
-                            @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)" />
-              <div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div>
+                            @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
+                <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
+              </WaveformPlot>
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
