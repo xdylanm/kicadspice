@@ -4,7 +4,7 @@ import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
-import { Workspace, STATUS_ICON, emptyLayout, parseLayout, findTile, addTile, hasWaveformTiles, findWaveformTile, addWaveformTiles } from "./workspace.js";
+import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -40,9 +40,8 @@ function loadPanels() {
   }
   return panels;
 }
-// Study types the config panel edits, and the subset the UI can run.
+// Study types the config panel edits (the UI runs RUNNABLE_TYPES).
 const EDITABLE_TYPES = ["op", "tran"];
-const RUNNABLE_TYPES = ["op", "tran"];
 const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
 // What the UI calls a study: its name. The id is internal and never shown.
 const studyName = (study) => study.name || "Untitled";
@@ -333,7 +332,8 @@ const App = {
     <div class="splitter" :class="{ drag: dragging === 'config' }" @mousedown.prevent="startDrag('config', $event)"></div>
     </template>
 
-    <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :addable="addable" />
+    <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :selected="selectedId" :running="running"
+               @activate="selectedId = $event" @run="runStudies([$event])" />
   </div>
   <div v-else class="middle"><div class="empty">Select a project to begin.</div></div>
   `,
@@ -385,30 +385,17 @@ const App = {
     const editable = computed(() => !!study.value && EDITABLE_TYPES.includes(study.value.type));
     const runnable = computed(() => (config.value ? config.value.studies.filter(isRunnable).map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
-    // Tiles that can be added: a values tile per op study without one, a waveform tile per tran probe without one.
-    const addable = computed(() => {
-      if (!config.value) return [];
-      const entries = [];
-      for (const s of config.value.studies) {
-        const label = `${studyName(s)} (${s.type})`;
-        if (s.type === "op" && !findTile(layout.value, s.id)) entries.push({ key: `v\u0000${s.id}`, study: s.id, label });
-        if (s.type === "tran") {
-          for (const { probe, kind } of probeItems(s)) {
-            if (!findWaveformTile(layout.value, s.id, probe, kind)) {
-              entries.push({ key: `w\u0000${s.id}\u0000${kind}\u0000${probe}`, study: s.id, probe, kind, label: `${label} \u203a ${probeLabel(probe, kind)}` });
-            }
-          }
-        }
-      }
-      return entries;
-    });
     const statusOf = (id) => statuses[id] || "idle";
 
     const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions: stimulusFunctions });
     const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
-    const clearRun = () => { checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
+    // A run batch belongs to the project and config it started with: opening a project or loading a
+    // config ends it, and a request still in flight is ignored when it returns.
+    let runGeneration = 0;
+    const cancelRuns = () => { runGeneration += 1; running.value = false; };
+    const clearRun = () => { cancelRuns(); checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
 
     async function refreshProjects() {
       try { projects.value = await api("GET", "/api/projects"); } catch (error) { fail(error); }
@@ -422,12 +409,16 @@ const App = {
       version.value = loaded.version;
       snapshot.value = JSON.stringify(loaded.config);
       conflict.value = false;
-      selectedId.value = config.value.studies.length ? config.value.studies[0].id : null;
       settingsOpen.value = false;
       clearRun();
-      // The layout is saved on every change, so reloading the config restores the same tiles.
+      // The layout is saved on every change, so reloading the config restores the same tabs and
+      // tiles. The saved active tab's study is selected while it is still in the config, else the first.
       layoutKey.value = workspaceKey(rootPath.value, selectedPath.value);
-      layout.value = parseLayout(loadJSON(layoutKey.value, null));
+      layout.value = parseLayout(loadJSON(layoutKey.value, null), config.value.studies);
+      const studies = config.value.studies;
+      const active = layout.value.panes.active;
+      selectedId.value = studies.some((s) => s.id === active) ? active : studies.length ? studies[0].id : null;
+      layout.value.panes.active = selectedId.value;
       await loadNetlist();
     }
 
@@ -479,6 +470,7 @@ const App = {
     async function openProject() {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
+      cancelRuns();
       editors.clearResetHistory();
       config.value = null; netlist.value = null; netlistStatus.value = null; statusError.value = ""; message.value = ""; conflict.value = false;
       checkNetlist();
@@ -551,7 +543,7 @@ const App = {
       descriptionCancelled = true;
       editingDescription.value = false;
     }
-    // Tiles of a deleted study stay in place and say the study is not in the config.
+    // Deleting a study removes its tab and tiles (through syncTabs, once the config has changed).
     function deleteStudy(target) {
       if (!confirm(`Delete study '${studyName(target)}'?`)) return;
       const index = config.value.studies.indexOf(target);
@@ -564,27 +556,37 @@ const App = {
     }
     function toggleChecked(id) { if (!checked.delete(id)) checked.add(id); }
 
+    // Running brings the first study's tab forward as the run (or batch) starts, and never again
+    // during it. Each run's tiles go to its own tab.
     async function runStudies(ids) {
       if (running.value || !ids.length) return;
       running.value = true;
+      const generation = runGeneration;
+      const path = selectedPath.value;
+      const live = () => generation === runGeneration;
+      selectedId.value = ids[0];
       try {
         if (dirty.value && !(await save())) return;
         for (const id of ids) {
+          if (!live()) return;
           const target = config.value.studies.find((s) => s.id === id);
+          const tree = layout.value.trees[id];
           if (target && target.type === "tran") {
-            if (!hasWaveformTiles(layout.value, id)) addWaveformTiles(layout.value, id, probeItems(target));
-          } else if (!findTile(layout.value, id)) addTile(layout.value, id);
+            if (!hasWaveformTiles(tree, id)) addWaveformTiles(layout.value, id, probeItems(target));
+          } else if (!findTile(tree, id)) addTile(layout.value, id);
           statuses[id] = "running"; delete results[id];
           try {
-            const outcome = await api("POST", "/api/projects/run", { path: selectedPath.value, study_id: id });
+            const outcome = await api("POST", "/api/projects/run", { path, study_id: id });
+            if (!live()) return;
             results[id] = outcome;
             statuses[id] = outcome.status === "ok" ? "ok" : "error";
           } catch (error) {
+            if (!live()) return;
             results[id] = { id, status: "error", error: error.message };
             statuses[id] = "error";
           }
         }
-      } finally { running.value = false; }
+      } finally { if (live()) running.value = false; }
     }
 
     // Drag a side panel's right edge. The workspace keeps at least a third of the window.
@@ -603,6 +605,10 @@ const App = {
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
+    // A tab per study: added, deleted, reloaded or edited outside the UI.
+    watch(() => (config.value ? config.value.studies.map((s) => s.id).join("\u0000") : null), () => {
+      if (config.value) syncTabs(layout.value, config.value.studies);
+    });
     watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
@@ -614,7 +620,7 @@ const App = {
 
     return {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, newProbe, copyPrompt, layout, addable, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
+      panels, dragging, newProbe, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
