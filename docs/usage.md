@@ -531,7 +531,8 @@ In the UI:
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
 8. Results appear in the **workspace** as tiles. Running an `op` study that
-   has no tile adds a values tile at the bottom: a table of each probed net's
+   has no tile adds a values tile at the end of the bottom-right area (see
+   below): a table of each probed net's
    voltage and each probed current, under Voltage and Current headings. Running
    a `tran` study that has no tiles adds one **waveform tile** per probe,
    voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
@@ -544,6 +545,30 @@ In the UI:
    at the bottom of the side bar. Renaming a study
    keeps its tile (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
    leaves the tile marked as removed until you close it.
+
+   **Areas.** The workspace can be split into areas, side by side or stacked,
+   like editor groups in VS Code. Each area stacks its tiles; the up and down
+   arrows reorder tiles within their area. To move a tile elsewhere, drag it by
+   the grip (⠿) at the top of its side bar, or by any empty part of the bar.
+   While you drag, the place it would go is highlighted:
+
+   | Drop on | Result |
+   |---|---|
+   | the left or right edge of the workspace | a new full-height column |
+   | the top or bottom edge of the workspace (when it has columns) | a new full-width row |
+   | the left or right edge of an area | that area splits in two, side by side |
+   | inside an area | the tiles make room; the tile goes into that gap |
+
+   For example, dragging the last of three tiles to the right edge gives two
+   columns; dragging a tile to the bottom edge of a two-column workspace gives
+   a row beneath both. A new area takes an equal share. The workspace is at
+   most 3 × 3: no line across it, either way, crosses more than 3 areas, so
+   places that would break this aren't offered. Escape, or letting go where
+   nothing is highlighted, cancels. Drag the gaps between areas to resize
+   them. An area disappears when its last tile is moved out or closed. Tiles
+   added by a run or by **+ Add tile…** go at the end of the bottom-right
+   area. Waveform tiles in an area line up their value axes; other areas keep
+   their own.
 9. Waveform tiles plot one probe against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
    axis: zooming or panning one moves them all. The tiles a run adds share one
@@ -591,9 +616,10 @@ In the UI:
    `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
    is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
    is written on the server.
-8. The workspace layout (tiles, probes, x-groups, order, heights) is kept by
-   the browser for each project (never in the config file) and restored when
-   you reopen the project. Results and zoom are not kept across reloads or
+8. The workspace layout (areas and their sizes, tiles, probes, x-groups,
+   order, heights) is kept by the browser for each project (never in the
+   config file) and restored when you reopen the project. A layout saved by an
+   earlier version opens as a single area. Results and zoom are not kept across reloads or
    server restarts: restored tiles say "Not run yet" until you run again, with
    their cursors off.
 
