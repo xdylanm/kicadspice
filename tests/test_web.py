@@ -662,6 +662,85 @@ def test_csv_export(root):
     assert snapshot(root) == before
 
 
+def synthetic_run(client, n: int = 1000, stem: str = "step-response_tran"):
+    """Keep a run with ``n`` samples of /in (ramp), /out (constant) and current L1, without ngspice."""
+    times = [i * 1e-9 for i in range(n)]
+    found = {
+        "voltage": {"/in": [float(i) for i in range(n)], "/out": [1.0] * n},
+        "current": {"L1": [i * 1e-6 for i in range(n)]},
+    }
+    store = client.app.state.runs
+    run_id = store.new_run_id()
+    return store.add(("p", "tr"), run_id, times, found, stem=stem)
+
+
+def waveforms(client, run_id: str, **body):
+    return client.post(f"/api/runs/{run_id}/waveforms", json={"width": 500, **body})
+
+
+def test_waveforms_share_one_time_array(client):
+    run = synthetic_run(client)
+    t0, t1 = run.times[100], run.times[399]  # 300 samples
+    body = waveforms(client, run.run_id, traces=[{"probe": "/in"}, {"probe": "l1", "kind": "current"}], t0=t0, t1=t1).json()
+    assert body["run_id"] == run.run_id and (body["t0"], body["t1"]) == (t0, t1)
+    assert body["decimated"] is False and body["points"] == 300
+    assert body["time"] == list(run.times[99:401])
+    assert [(t["probe"], t["kind"]) for t in body["traces"]] == [("/in", "voltage"), ("L1", "current")]
+    assert body["traces"][0]["values"] == list(run.probe("/in")[1][99:401])
+    assert body["traces"][1]["values"] == list(run.probe("L1", "current")[1][99:401])
+
+
+def test_waveforms_keep_extremes_of_every_trace(client):
+    run = synthetic_run(client, n=100_000)
+    run.probe("/in")[1][12_345] = 1e9  # spike well above the ramp
+    run.probe("/out")[1][87_654] = -5.0  # one-sample dip
+    body = waveforms(client, run.run_id, traces=[{"probe": "/in"}, {"probe": "/out"}]).json()
+    assert body["decimated"] is True and body["points"] == 100_000
+    assert len(body["time"]) <= 2002
+    spike, dip = run.times[12_345], run.times[87_654]
+    assert body["traces"][0]["values"][body["time"].index(spike)] == 1e9
+    assert body["traces"][1]["values"][body["time"].index(dip)] == -5.0
+
+
+def test_waveforms_errors(client):
+    run = synthetic_run(client)
+    missing = waveforms(client, run.run_id, traces=[{"probe": "/in"}, {"probe": "/nope"}])
+    assert missing.status_code == 404 and "/nope" in missing.json()["error"]
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in", "kind": "current"}]).status_code == 404
+    assert waveforms(client, "deadbeef", traces=[{"probe": "/in"}]).status_code == 404
+    assert waveforms(client, run.run_id, traces=[]).status_code == 422
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in"}] * 17).status_code == 422
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in"}] * 16).status_code == 200
+    bad_kind = waveforms(client, run.run_id, traces=[{"probe": "/in", "kind": "power"}])
+    assert bad_kind.status_code == 400 and "power" in bad_kind.json()["error"]
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in"}], t0=1e-7, t1=1e-7).status_code == 400
+    no_width = client.post(f"/api/runs/{run.run_id}/waveforms", json={"traces": [{"probe": "/in"}]})
+    assert no_width.status_code == 422
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in"}], width=0).status_code == 422
+    assert waveforms(client, run.run_id, traces=[{"probe": "/in"}], width=10001).status_code == 422
+
+
+def test_csv_of_several_probes(client):
+    run = synthetic_run(client)
+    url = f"/api/runs/{run.run_id}/csv"
+    both = client.get(url, params=[("probe", "/in"), ("probe", "L1"), ("kind", "voltage"), ("kind", "current")])
+    assert both.status_code == 200
+    assert both.headers["content-disposition"] == 'attachment; filename="step-response_tran__in_I_L1_.csv"'
+    lines = csv_lines(both)
+    assert lines[0] == "time,/in,I(L1)"
+    vin, il1 = run.probe("/in")[1], run.probe("L1", "current")[1]
+    assert [tuple(map(float, line.split(","))) for line in lines[1:]] == list(zip(run.times, vin, il1))
+    one_kind = client.get(url, params=[("probe", "/in"), ("probe", "/out")])
+    assert csv_lines(one_kind)[0] == "time,/in,/out"
+    assert 'filename="step-response_tran__in__out.csv"' in one_kind.headers["content-disposition"]
+    mismatched = client.get(url, params=[("probe", "/in"), ("probe", "/out"), ("probe", "L1"), ("kind", "voltage"), ("kind", "current")])
+    assert mismatched.status_code == 400 and "kind" in mismatched.json()["error"]
+    single = client.get(url, params={"probe": "/out"})
+    assert single.headers["content-disposition"] == 'attachment; filename="step-response_tran__out.csv"'
+    assert csv_lines(single)[:2] == ["time,/out", f"{run.times[0]!r},1.0"]
+    assert client.get(url, params=[("probe", "/in"), ("probe", "/nope")]).status_code == 404
+
+
 # --- stimulus functions and preview --------------------------------------------------------
 
 
@@ -845,7 +924,7 @@ SPEC_ICONS = [
     "left_panel_open", "left_panel_close", "settings", "bottom_panel_open", "bottom_panel_close",
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
-    "drag_indicator",
+    "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin",
 ]
 
 

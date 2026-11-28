@@ -52,7 +52,7 @@ The layout stays at version 2. `parseLayout` accepts both tile shapes and conver
 
 - **Series:** one per trace, in order, each with `scale` set to its unit (`V` or `A`) and `stroke` set to its palette colour.
 - **Scales:** `x`, plus one per unit present. `ranges` becomes `{x, V, A}`, with a "zoomed" flag for each value scale, so each axis fits or keeps its zoom on its own.
-- **Axes:** the x axis; a left axis on the first trace's unit; and, when both units are present, a right axis (`side: 1`) on the other unit.
+- **Axes:** the x axis; a left axis on the first trace's unit; and, when both units are present, a right axis (`side: 1`) on the other unit. The left axis draws the horizontal grid; the right axis draws it only while every left-axis trace is hidden. Y cursor labels sit at the left end of their lines, clear of the legend.
 - **Hiding:** `u.setSeries(i, {show})` hides a trace without a rebuild. An axis whose traces are all hidden gets `show: false`, and the plot is redrawn.
 - **Rebuilds:** adding, removing or reordering traces, or changing the left axis's unit, destroys the uPlot and builds a new one. The x-group view and the Y cursors live outside the plot, so a rebuild keeps them.
 - **Gestures:** Shift+wheel and a Y-cursor drag use the scale of the selected trace. A box zoom sets every shown value scale from the box's pixel span, converted with `u.posToVal` for each scale.
@@ -69,19 +69,17 @@ The plot reports a need for each side, `{left, right}`, with `right` 0 when ther
 
 The label stays `pointer-events: none`; its chips set `pointer-events: auto`. Each chip holds:
 - the probe, in its colour;
-- the hover value, while the group has a hover time;
 - a toggle button (`visibility` / `visibility_off`);
 - a remove button (`close`).
 
-The selected chip gets an outline in its trace colour, and hidden chips are dimmed. Chips wrap within the label's maximum width, and the hover time follows the chips.
+The selected chip gets an outline in its trace colour, and hidden chips are dimmed.
 
-Hover values are interpolated for each trace from the plotted data, the same way as now. The crosshair's horizontal line uses the selected trace.
+The label has two parts placed from the plot's layout (`left`, `right` and `top` of the plotting area). The head (the study and a position field) sits in a band uPlot leaves above the plotting area (`padding` top, `LABEL_BAND`), at the plotting area's left edge, on one line, and is drawn over the legend when the plot is narrow; only the study name gets an ellipsis when the head is wider than the tile. The legend (the chips, one per row, right-aligned) starts at the plotting area's top-right corner. The PNG export drops the band, since it has its own title row. The position field holds a `trip_origin` ring in the selected trace's colour, then the hover time and the selected trace's value, interpolated from the plotted data, in fixed-width fields, with centred long dashes while there is no hover time. The crosshair's horizontal line uses the same value.
 
 ### D9. Readout and measurements
 
-- **One visible trace:** the readout keeps its current single line, including the fixed-width fields.
-- **Several:** a CSS grid with a first row (X1 and X2 times, ΔX, 1/ΔX, Y1, Y2, ΔY), then one row per visible trace (the probe in its colour, then the value at X1 and at X2, min, max, pp, mean and RMS). Every row uses the same fixed-width columns, so the values line up. `max-height` fits three rows, with `overflow-y: auto`.
-- **Measurements:** on cursor release, or when the run or the traces change, one `/measure` request is made for each visible trace, in parallel, under one `AbortController`. That reuses the endpoint as it is.
+- **Selected trace only:** the readout is a CSS grid of at most two rows: a first row (X1 and X2 times, ΔX, 1/ΔX, Y1, Y2, ΔY), then, while the X cursors are shown and the selected trace is drawn, a row for it (the probe in its colour, then the value at X1 and at X2, min, max, pp, mean and RMS). Every label and every value has its own column, right-aligned, and values keep fixed widths, so the rows line up. This applies to single-trace tiles too, replacing the old one-line readout.
+- **Measurements:** on cursor release, or when the run, the selection or the traces change, one `/measure` request is made for the selected trace. That reuses the endpoint as it is.
 
 ### D10. Y cursors follow the selected axis
 

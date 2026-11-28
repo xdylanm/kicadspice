@@ -568,24 +568,43 @@ In the UI:
    them. An area disappears when its last tile is moved out or closed. Tiles
    added by a run or by **+ Add tile…** go at the end of the bottom-right
    area. Waveform tiles in an area line up their value axes; other areas keep
-   their own.
-9. Waveform tiles plot one probe against time. Tiles in the same **x-group**
+   their own (left and right axes separately).
+9. Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
    axis: zooming or panning one moves them all. The tiles a run adds share one
    group; use the badge's menu to move a tile into another group or a **New
-   group**. Each tile's voltage axis is its own. The side bar also holds the
-   run status, **Fit**, the cursor toggles, **Export**, and move up, move down
-   and close. The probe is named in the label at the top left of the plot, as
-   `Step · tran · /out`.
+   group**. Each tile's value axes are its own. The side bar also holds the
+   run status, **Fit**, the cursor toggles, **Export**, **Add trace**, and move up, move down
+   and close. The label at the top left of the plot shows the study, as
+   `Step · tran`, then the pointer position (`—, —` while the pointer is elsewhere); the
+   chips are stacked one per row at the top right, like a legend.
+
+   **Traces.** A run adds one trace per tile; a chart can hold more, all from
+   its study, each in its own colour. **Add trace** in the side bar lists the
+   study's probes the chart doesn't show yet. Each chip names its probe in the
+   trace's colour:
+
+   | On a chip | Effect |
+   |---|---|
+   | click | select the trace (outlined); Y cursors, Shift+wheel and the crosshair's horizontal line use it |
+   | eye button | hide or show the trace (a hidden trace is dimmed and left out of fitting, the readout and export) |
+   | &times; | remove the trace (the next one is selected; removing the last closes the chart) |
+   | drag onto another chart of the same study | copy the trace there (charts that can take it are outlined; Escape cancels) |
+
+   Voltages and currents in one chart get separate axes: the first trace's
+   unit on the left, the other on the right, e.g. `/out` in volts on the left
+   and `I(L1)` in amperes on the right. An axis whose traces are all hidden is
+   hidden. A trace the latest run didn't record draws no line and its chip
+   says so.
 
    | Gesture | Effect |
    |---|---|
    | wheel | zoom time around the pointer |
-   | Shift+wheel | zoom voltage around the pointer |
-   | drag | pan time (and voltage, once you have zoomed it) |
+   | Shift+wheel | zoom the selected trace's axis around the pointer |
+   | drag | pan time (and each value axis you have zoomed) |
    | drag a cursor's line or label | move that cursor |
-   | Ctrl/Cmd+drag | zoom to the box |
-   | double-click, or **Fit** | whole run; voltage fitted to the data |
+   | Ctrl/Cmd+drag | zoom time and every shown value axis to the box |
+   | double-click, or **Fit** | whole run; each value axis fitted to its traces |
 
    Re-running keeps the group's zoom. Long runs stay fast: the server sends at
    most about two samples per pixel column (the minimum and maximum of each),
@@ -594,32 +613,38 @@ In the UI:
 
    **Cursors and measurements.** Hovering over a plot shows a dashed crosshair:
    a vertical line at that time in every tile of its group, and in each tile a
-   horizontal line at the trace's value there; the time and value (for
-   example `400µs, 1.25V`) follow the probe in the plot label. The **X cursors**
+   horizontal line at the selected trace's value there. The label at the top
+   left shows that position, for example `400µs, 1.25V`, after a ring in the
+   selected trace's colour. The **X cursors**
    button in the side bar shows the group's time cursors X1 and X2 (in every
    tile of the group, starting at a third and two thirds of the visible
    range); the **Y cursors** button shows that tile's own value cursors Y1 and
-   Y2. Cursors are drawn dimmed with a label beside each line. Drag a cursor
+   Y2, on the selected trace's axis (selecting a trace on the other axis moves
+   them there). Cursors are drawn dimmed with a label beside each line. Drag a cursor
    anywhere along its line, or by its label, to move it; the cursor under the
    pointer is highlighted and the crosshair is hidden while it is. A readout
-   strip under the plot shows X1 and X2 with the probe's value at each, ΔX,
-   1/ΔX, Y1, Y2 and ΔY. X1–X2 is the measurement gate: the strip also shows
-   the probe's min, max, peak-to-peak, mean and RMS over it, computed by the
-   server from every sample (mean and RMS weighted by time). While you drag,
-   values come from the plotted data and are marked `≈`; they become exact
-   when you let go.
+   strip under the plot covers the selected trace. Its first line shows X1,
+   X2, ΔX, 1/ΔX, Y1, Y2 and ΔY; the second starts with the trace's name and
+   shows its values at X1 and X2. X1–X2 is the measurement gate: the second
+   line also shows the trace's min, max, peak-to-peak, mean and RMS over it,
+   computed by the server from every sample (mean and RMS weighted by time).
+   While you drag, values come from the plotted data and are marked `≈`; they
+   become exact when you let go. Select another trace to read it instead.
 
    **Export** in a tile's side bar saves a **PNG** of the plot as shown (always in
-   light colours, with its dimmed, labelled cursors and a title) or a **CSV** of every sample of
-   the probe over the visible range, the whole run, or X1–X2 (offered while
+   light colours, with its dimmed, labelled cursors, a title and, for several
+   traces, a key) or a **CSV** of every sample of
+   the visible traces (one column each) over the visible range, the whole run, or X1–X2 (offered while
    the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
    `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
    is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
-   is written on the server.
-8. The workspace layout (areas and their sizes, tiles, probes, x-groups,
-   order, heights) is kept by the browser for each project (never in the
-   config file) and restored when you reopen the project. A layout saved by an
-   earlier version opens as a single area. Results and zoom are not kept across reloads or
+   is written on the server. Several traces join their names:
+   `step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
+8. The workspace layout (areas and their sizes, tiles, their traces, which
+   are hidden and which is selected, x-groups, order, heights) is kept by the browser for each project (never in the
+   config file) and restored when you reopen the project. A
+   layout from before split areas opens as a single area, and one from before
+   charts held several traces opens with each tile's probe as its only trace. Results and zoom are not kept across reloads or
    server restarts: restored tiles say "Not run yet" until you run again, with
    their cursors off.
 

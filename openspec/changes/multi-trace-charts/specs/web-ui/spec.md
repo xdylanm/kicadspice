@@ -40,7 +40,7 @@ The UI SHALL save the workspace layout (how the workspace is split into areas an
 - **THEN** opening the project shows that tile with `/out` as its only trace, shown and selected
 
 ### Requirement: Waveform tile
-A waveform tile SHALL show one or more traces of one `tran` study (see "Chart traces"), each a probe of that study: a voltage or a current. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` study runs and the workspace has no waveform tile for that study, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the workspace already has a waveform tile for the study, running it SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The workspace's add-tile action SHALL also offer each probe of each `tran` study that no waveform tile shows as a trace, named by the study's name and type and the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
+A waveform tile SHALL show one or more traces of one `tran` study (see "Chart traces"), each a probe of that study: a voltage or a current. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. The plot's horizontal grid lines SHALL follow the left axis's ticks, or the right axis's while every trace on the left axis is hidden. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` study runs and the workspace has no waveform tile for that study, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the workspace already has a waveform tile for the study, running it SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The workspace's add-tile action SHALL also offer each probe of each `tran` study that no waveform tile shows as a trace, named by the study's name and type and the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
 
 #### Scenario: Run adds one tile per probe
 - **WHEN** the user runs `tran` study `tr` with probes `/in` and `/out` and the workspace has no tile for `tr`
@@ -118,7 +118,7 @@ In a waveform tile, turning the mouse wheel over the plot SHALL zoom the time ax
 - **THEN** the plot and its group pan, and X1 keeps its time
 
 ### Requirement: Hover crosshair
-While the pointer is over the plot of a waveform tile that is plotting a run, every tile in that tile's x-group SHALL show a crosshair: a vertical dashed line at the time under the pointer and a horizontal dashed line, in the same style, at its selected trace's value at that time (see "Chart traces"), interpolated from the data it is plotting, so that the two lines cross on that trace. Each of those tiles SHALL also show that time in its plot label, after its chips, and each visible trace's value at that time in the trace's chip, after its probe, with their units (for example `400µs` and `1.25V`); a value SHALL NOT carry an approximation mark (such as `≈`), even where the plotted data is decimated, and SHALL be shown as `—` when unavailable. A tile SHALL NOT draw the horizontal line when its selected trace is hidden, or its value at that time is unavailable or lies outside its axis's visible range; the vertical line is drawn regardless. While the pointer is over a cursor's line or label, no tile in the group SHALL draw the crosshair lines, and the time and values SHALL still be shown. The lines, the time and the values SHALL disappear when the pointer leaves the plot, leaving the study and the chips in the label. A tile with no run to plot SHALL show none of them.
+While the pointer is over the plot of a waveform tile that is plotting a run, every tile in that tile's x-group SHALL show a crosshair: a vertical dashed line at the time under the pointer and a horizontal dashed line, in the same style, at its selected trace's value at that time (see "Chart traces"), interpolated from the data it is plotting, so that the two lines cross on that trace. Each of those tiles SHALL also show that time and its selected trace's value at that time in its plot label's position field (see "Tile side bar and layout"), with their units (for example `400µs, 1.25V`); the value SHALL NOT carry an approximation mark (such as `≈`), even where the plotted data is decimated, and SHALL be shown as `—` when unavailable or when the selected trace is hidden. The chips SHALL NOT show values. A tile SHALL NOT draw the horizontal line when its selected trace is hidden, or its value at that time is unavailable or lies outside its axis's visible range; the vertical line is drawn regardless. While the pointer is over a cursor's line or label, no tile in the group SHALL draw the crosshair lines, and the time and value SHALL still be shown. The lines, the time and the value SHALL disappear when the pointer leaves the plot, leaving a long dash (`—`) in place of each of the time and the value, at their fixed widths. A tile with no run to plot SHALL show none of them.
 
 #### Scenario: Crosshair synced across the group
 - **WHEN** tiles for `/in` and `/out` are in one x-group, a tile for `/clk` is in another, and the pointer rests over `/in` at 0.4 ms
@@ -126,30 +126,30 @@ While the pointer is over the plot of a waveform tile that is plotting a run, ev
 
 #### Scenario: Label shows time and value
 - **WHEN** the pointer rests over a tile at 400 µs whose only trace `/out` has the plotted value 1.25 V there, whether or not the plotted data is decimated
-- **THEN** the tile's plot label shows `400µs`, and the `/out` chip shows `1.25V`
+- **THEN** the tile's position field shows `400µs, 1.25V`, and the `/out` chip shows no value
 
-#### Scenario: Values for each trace
+#### Scenario: Value of the selected trace
 - **WHEN** a tile has traces `/out` and `I(L1)` with `/out` selected, and the pointer rests at a time where they are 1.25 V and 2 mA
-- **THEN** the `/out` chip shows `1.25V`, the `I(L1)` chip shows `2mA`, and the horizontal line crosses `/out`
+- **THEN** the position field shows the time and `1.25V` after a ring in `/out`'s colour, and the horizontal line crosses `/out`; after the user selects `I(L1)`, it shows `2mA` after a ring in `I(L1)`'s colour
 
 #### Scenario: Value unavailable
 - **WHEN** the hovered time is outside the time range of a tile's run
-- **THEN** that tile shows the vertical line, no horizontal line, and `—` in each visible trace's chip
+- **THEN** that tile shows the vertical line, no horizontal line, and `—` as the value in its position field
 
 #### Scenario: Value outside the visible range
 - **WHEN** a tile's selected trace's value at the hovered time lies above or below its axis's visible range
-- **THEN** that tile shows the vertical line and the value in the chip, but no horizontal line
+- **THEN** that tile shows the vertical line and the value in its position field, but no horizontal line
 
 #### Scenario: Crosshair leaves with the pointer
 - **WHEN** the pointer leaves the plot
-- **THEN** no tile in the group shows the crosshair lines, and each plot label shows only the study and its chips, without values
+- **THEN** no tile in the group shows the crosshair lines, and each position field shows `—, —` at its fixed width
 
 #### Scenario: No crosshair over a cursor
 - **WHEN** X1 is shown and the pointer rests on X1's line at 0.4 ms
-- **THEN** no tile in the group draws the crosshair lines, and each plot label still shows the time 0.4 ms and its chips their values
+- **THEN** no tile in the group draws the crosshair lines, and each position field still shows the time 0.4 ms and its selected trace's value
 
 ### Requirement: X cursors
-Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be able to show and hide from the side bar of any waveform tile in the group. Showing them SHALL show them in every tile of the group. When shown for the first time in a group, X1 and X2 SHALL be placed at one third and two thirds of the group's visible time range. Hiding and showing them again SHALL keep their previous times. Each X cursor SHALL be drawn as a vertical line in every tile of the group, with its name as a text label beside the line near the bottom of the plotting area, on the line's right, or on its left where the label would not fit on the right. Pressing on the line anywhere along its height, or on its label, and dragging in any tile SHALL move it in all of them (see "Cursor lines"). A cursor SHALL keep its time when the group is zoomed or panned, and is not drawn while its time is outside the visible range. While X1 and X2 are shown, each tile in the group SHALL show a readout with the times of X1 and X2, ΔX (X2 − X1), 1/ΔX in hertz (shown as unavailable when ΔX is zero), and each visible trace's value at X1 and at X2 (see "Tile side bar and layout" for how the readout is arranged). In a tile with one visible trace, X1 and X2 SHALL each be shown as `<time>, <value>` (for example `X1 12.5ms, 1.2V`). In a tile with several visible traces, each trace's line SHALL show its values at X1 and at X2. A value SHALL be prefixed with `≈` while it is interpolated from the plotted data and shown as `—` when unavailable. While a cursor is being dragged, those values SHALL be interpolated from the data the tile is plotting. Once the cursor is released, they SHALL be replaced with the values from the server's full-resolution data (see "Gate measurements"). A cursor time outside the run's time range SHALL show its value as unavailable. A tile that moves into another x-group SHALL show that group's X cursors, if they are shown, and no longer those of its old group. Running a study SHALL NOT move its group's X cursors.
+Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be able to show and hide from the side bar of any waveform tile in the group. Showing them SHALL show them in every tile of the group. When shown for the first time in a group, X1 and X2 SHALL be placed at one third and two thirds of the group's visible time range. Hiding and showing them again SHALL keep their previous times. Each X cursor SHALL be drawn as a vertical line in every tile of the group, with its name as a text label beside the line near the bottom of the plotting area, on the line's right, or on its left where the label would not fit on the right. Pressing on the line anywhere along its height, or on its label, and dragging in any tile SHALL move it in all of them (see "Cursor lines"). A cursor SHALL keep its time when the group is zoomed or panned, and is not drawn while its time is outside the visible range. While X1 and X2 are shown, each tile in the group SHALL show a readout with the times of X1 and X2, ΔX (X2 − X1), 1/ΔX in hertz (shown as unavailable when ΔX is zero), and the selected trace's value at X1 and at X2 while that trace is drawn (see "Tile side bar and layout" for how the readout is arranged). The readout SHALL NOT show the values of the tile's other traces. A value SHALL be prefixed with `≈` while it is interpolated from the plotted data and shown as `—` when unavailable. While a cursor is being dragged, those values SHALL be interpolated from the data the tile is plotting. Once the cursor is released, they SHALL be replaced with the values from the server's full-resolution data (see "Gate measurements"). A cursor time outside the run's time range SHALL show its value as unavailable. A tile that moves into another x-group SHALL show that group's X cursors, if they are shown, and no longer those of its old group. Running a study SHALL NOT move its group's X cursors.
 
 #### Scenario: Show X cursors for a group
 - **WHEN** tiles for `/in` and `/out` share an x-group showing 0–1 ms and the user shows X cursors from the `/in` tile
@@ -180,15 +180,15 @@ Each x-group SHALL have two time cursors, X1 and X2, which the user SHALL be abl
 - **THEN** the label `X2` is drawn on the left of X2's line
 
 #### Scenario: X1 entry format
-- **WHEN** X1 is released at 12.5 ms where the probe's full-resolution value is 1.2 V
-- **THEN** the readout's X1 entry reads `12.5ms, 1.2V`
+- **WHEN** X1 is released at 12.5 ms where the selected trace's full-resolution value is 1.2 V
+- **THEN** the readout's first line shows X1 as `12.5ms`, and the trace's line shows X1 as `1.2V`
 
-#### Scenario: Values for each trace
-- **WHEN** X1 and X2 are shown in a group with a tile that has visible traces `/out` and `I(L1)`
-- **THEN** that tile's readout has a line for `/out` with its values at X1 and X2 in volts, and a line for `I(L1)` with its values at X1 and X2 in amperes
+#### Scenario: Values of the selected trace
+- **WHEN** X1 and X2 are shown in a group with a tile that has visible traces `/out` and `I(L1)`, with `I(L1)` selected
+- **THEN** that tile's readout has one trace line, for `I(L1)`, with its values at X1 and X2 in amperes, and none for `/out`
 
 ### Requirement: Y cursors
-Each waveform tile SHALL have two value cursors, Y1 and Y2, that the user SHALL be able to show and hide from that tile's side bar, independently of every other tile. They SHALL be measured on the value axis of the tile's selected trace (see "Chart traces"), and their readout SHALL use that axis's unit. When shown for the first time in a tile, Y1 and Y2 SHALL be placed at one third and two thirds of that axis's visible range. When the selected trace changes to a trace on the other value axis, Y1 and Y2 SHALL move to that axis and SHALL be placed at one third and two thirds of its visible range; when it changes to a trace on the same axis, they SHALL keep their values. Each Y cursor SHALL be drawn as a horizontal line, with its name as a text label beside the line near the right end of the plotting area, above the line, or below it where the label would not fit above. Pressing on the line anywhere along its width, or on its label, and dragging SHALL move it (see "Cursor lines"). A Y cursor SHALL keep its value when its axis is zoomed, panned or fitted. While Y1 and Y2 are shown, the tile's readout SHALL show Y1, Y2 and ΔY (Y2 − Y1).
+Each waveform tile SHALL have two value cursors, Y1 and Y2, that the user SHALL be able to show and hide from that tile's side bar, independently of every other tile. They SHALL be measured on the value axis of the tile's selected trace (see "Chart traces"), and their readout SHALL use that axis's unit. When shown for the first time in a tile, Y1 and Y2 SHALL be placed at one third and two thirds of that axis's visible range. When the selected trace changes to a trace on the other value axis, Y1 and Y2 SHALL move to that axis and SHALL be placed at one third and two thirds of its visible range; when it changes to a trace on the same axis, they SHALL keep their values. Each Y cursor SHALL be drawn as a horizontal line, with its name as a text label beside the line near the left end of the plotting area, clear of the legend, above the line, or below it where the label would not fit above. Pressing on the line anywhere along its width, or on its label, and dragging SHALL move it (see "Cursor lines"). A Y cursor SHALL keep its value when its axis is zoomed, panned or fitted. While Y1 and Y2 are shown, the tile's readout SHALL show Y1, Y2 and ΔY (Y2 − Y1).
 
 #### Scenario: Show Y cursors on one tile
 - **WHEN** tiles for `/in` and `/out` share an x-group and the user shows Y cursors on `/in`
@@ -208,14 +208,14 @@ Each waveform tile SHALL have two value cursors, Y1 and Y2, that the user SHALL 
 
 #### Scenario: Y label beside the line
 - **WHEN** Y1 is shown at a value in the middle of the visible range
-- **THEN** the label `Y1` is drawn just above Y1's line, near the right end of the plotting area, and no handle tab is drawn on the right edge
+- **THEN** the label `Y1` is drawn just above Y1's line, near the left end of the plotting area, and no handle tab is drawn on the right edge
 
 #### Scenario: Y label flips at the top edge
 - **WHEN** Y2 is shown so close to the top of the plotting area that its label would not fit above it
 - **THEN** the label `Y2` is drawn below Y2's line
 
 ### Requirement: Gate measurements
-While an x-group shows X1 and X2, the interval between them SHALL be the group's measurement gate, from the smaller of the two times to the larger. Each tile in the group SHALL show each visible trace's min, max, peak-to-peak (max − min), mean and RMS over the gate, in the trace's unit, computed by the server from the run's full-resolution samples, and SHALL update them when a cursor is released or the study runs again. The waveform SHALL be taken as the straight lines between consecutive samples. Values at the gate edges SHALL be interpolated, min and max SHALL include those edge values, and mean and RMS SHALL be the time-weighted average and root-mean-square of that line over the gate. When the gate has zero width or does not overlap the run's time range, the tile SHALL show the measurements as unavailable. A gate that only partly overlaps the run SHALL be measured over the overlapping part.
+While an x-group shows X1 and X2, the interval between them SHALL be the group's measurement gate, from the smaller of the two times to the larger. Each tile in the group SHALL show its selected trace's min, max, peak-to-peak (max − min), mean and RMS over the gate, while that trace is drawn, in the trace's unit, computed by the server from the run's full-resolution samples, and SHALL update them when a cursor is released or the study runs again. The waveform SHALL be taken as the straight lines between consecutive samples. Values at the gate edges SHALL be interpolated, min and max SHALL include those edge values, and mean and RMS SHALL be the time-weighted average and root-mean-square of that line over the gate. When the gate has zero width or does not overlap the run's time range, the tile SHALL show the measurements as unavailable. A gate that only partly overlaps the run SHALL be measured over the overlapping part.
 
 The server SHALL provide `POST /api/runs/<run_id>/measure` with a JSON body `{"probe", "kind", "times", "gate", "options"}`:
 - `probe` is a probed net, or a current probe entry, of that run.
@@ -259,9 +259,13 @@ An unknown or discarded run id, or a `probe` the run did not record as that `kin
 - **WHEN** a request has a gate with `t0` equal to `t1`, or an `options` key `edges` that the server does not support
 - **THEN** the server rejects it with an error that names the problem and returns no data
 
-#### Scenario: Measurements for each trace
-- **WHEN** X1 and X2 are shown in a group with a tile that has visible traces `/out` and `I(L1)` and hidden trace `/in`
-- **THEN** that tile shows gate measurements for `/out` in volts and for `I(L1)` in amperes, and none for `/in`
+#### Scenario: Measurements of the selected trace
+- **WHEN** X1 and X2 are shown in a group with a tile that has visible traces `/out` and `I(L1)`, with `/out` selected
+- **THEN** that tile shows gate measurements for `/out` in volts, and none for `I(L1)`; after the user selects `I(L1)`, it shows them for `I(L1)` in amperes
+
+#### Scenario: Selected trace hidden
+- **WHEN** X1 and X2 are shown and the user hides a tile's selected trace
+- **THEN** the tile's readout keeps its first line and shows no trace line
 
 ### Requirement: Waveform export
 Each waveform tile that is plotting a run SHALL offer an export menu, opened from its side bar, with **PNG**, **CSV (visible range)**, **CSV (whole run)** and, while its group shows X1 and X2, **CSV (X1–X2)**. A tile with no run to plot SHALL NOT offer export.
@@ -331,9 +335,9 @@ A waveform tile's plot SHALL fill the tile apart from the side bar and, while it
 
 Each of a plot's value axes SHALL be wide enough to show its longest tick label in full, and SHALL grow or shrink as its labels change (for example when the value axis is zoomed into a small range). All waveform tiles in the same area SHALL draw their left value axes at the same width, the widest that any of them needs, and likewise their right value axes, so that their plotting areas line up on both sides; while any tile in the area has a right axis, a tile without one SHALL leave that width empty on its right. Tiles in other areas SHALL NOT change those widths.
 
-The plot label SHALL be drawn over the top-left corner of the plotting area, on a translucent background so the trace stays visible beneath it. It SHALL show the study's name and type, then a chip for each of the tile's traces (see "Chart traces"), followed while the pointer is over the group by the hover time (see "Hover crosshair"). The chips SHALL wrap onto further lines of the label when they do not fit on one. The label SHALL NOT capture pointer input outside its chips: pressing, dragging or turning the wheel over it there SHALL act on the plot beneath.
+The plot label SHALL be drawn in two parts, each on a translucent background so the trace stays visible beneath it. The plot SHALL keep a band above its plotting area for the first part, which SHALL be aligned with the plotting area's left edge and SHALL show the study's name and type, then the position field: a `trip_origin` ring in the selected trace's colour, then the hover time and the selected trace's value (see "Hover crosshair"), each in a fixed width so the label does not shift as the pointer moves. The second part SHALL start at the plotting area's top-right corner and SHALL show a chip for each of the tile's traces (see "Chart traces") as a legend: one chip per row, in trace order from the top, each right-aligned to the plotting area's right edge, whether or not the chips would fit side by side. The first part SHALL stay on one line, and when the plot is narrow it SHALL be drawn over the legend rather than wrap; the position field SHALL NOT wrap, and only the study's name SHALL be shortened when the first part is wider than the tile. The legend SHALL NOT capture pointer input outside its chips: pressing, dragging or turning the wheel over it there SHALL act on the plot beneath. The band above the plotting area SHALL NOT pan or zoom the plot.
 
-The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run along the tile's bottom edge, below the time axis, in a smaller type than the body text, and SHALL scroll sideways when its entries do not fit the tile's width. In a tile with one visible trace it SHALL be a single line. In a tile with several visible traces it SHALL have a first line with the X cursor times, ΔX, 1/ΔX and the Y cursors, followed by one line per visible trace, in trace order, starting with the trace's probe in its colour and holding its values at X1 and X2 and its gate measurements; it SHALL show the first line and at most two trace lines at a time, and scroll vertically to reach the rest. Each time and each value in it SHALL take a fixed width, wide enough for any value it can show, so that entries do not shift sideways as the values change, including while a cursor is dragged. It SHALL be shown only while it has entries. A notice such as an export error SHALL be shown on its own line just above the readout position, and dismissing it SHALL return the space to the plot.
+The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run along the tile's bottom edge, below the time axis, in a smaller type than the body text, and SHALL scroll sideways when its entries do not fit the tile's width. It SHALL show the selected trace only, in at most two lines: a first line with the X cursor times, ΔX, 1/ΔX and the Y cursors, and, while the X cursors are shown and the selected trace is drawn, a second line starting with the trace's probe in its colour and holding its values at X1 and X2 and its gate measurements. Each label and each value SHALL have its own column, shared by both lines, with labels and values right-aligned, so that the two lines line up. Each time and each value SHALL take a fixed width, wide enough for any value it can show, so that entries do not shift sideways as the values change, including while a cursor is dragged. It SHALL be shown only while it has entries. A notice such as an export error SHALL be shown on its own line just above the readout position, and dismissing it SHALL return the space to the plot.
 
 #### Scenario: No header row
 - **WHEN** a waveform tile for `/out` of the `tran` study named `Step` is shown
@@ -348,7 +352,7 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 - **THEN** the tile joins `X1` and its badge shows `X1`
 
 #### Scenario: Label does not block the plot
-- **WHEN** the user starts a drag on the plot label, outside its chips
+- **WHEN** the user starts a drag on the legend, outside its chips
 - **THEN** the plot pans as if the drag had started on the plot
 
 #### Scenario: Readout only with entries
@@ -391,9 +395,9 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 - **WHEN** a tile with folded controls is made tall enough for all of them
 - **THEN** every control is back in the side bar and the overflow button is gone
 
-#### Scenario: Readout with several traces
-- **WHEN** X cursors are shown and a tile has three visible traces
-- **THEN** its readout shows the line with the cursor times and two trace lines, and scrolls vertically to reach the third
+#### Scenario: Readout lines up
+- **WHEN** X and Y cursors are shown in a tile whose selected trace is `/out`
+- **THEN** its readout shows two lines, the cursor times, ΔX, 1/ΔX and the Y cursors, then `/out` with its values at X1 and X2 and its gate measurements, with each label and value right-aligned in a column shared by both lines
 
 #### Scenario: Right axes line up
 - **WHEN** an area holds a tile with traces `/out` and `I(L1)` and a tile with only `/in`
@@ -422,6 +426,7 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Waveform tile side bar: Add trace | `vital_signs` |
 | Trace chip: show or hide the trace | `visibility` while shown, `visibility_off` while hidden |
 | Trace chip: remove the trace | `close` |
+| Plot label: position field, in the selected trace's colour | `trip_origin` |
 | Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
 
@@ -516,9 +521,9 @@ It SHALL return `{"run_id", "t0", "t1", "decimated", "points", "time", "traces"}
 ### Requirement: Chart traces
 A waveform tile SHALL hold one or more traces in order, all probes of its study, each probe and kind at most once. Each trace SHALL be drawn in its own colour, taken in trace order from a palette for the UI's theme whose colours are distinct from one another and from the plot's background, grid and cursors.
 
-The tile's plot label SHALL show a chip for each trace, in trace order, holding the trace's probe in its colour, a show/hide toggle and a remove button. Exactly one trace SHALL be **selected**, shown by its chip's selected style; a tile starts with its first trace selected. Clicking a chip outside its buttons SHALL select that trace. The selected trace SHALL set which value axis the Y cursors, Shift+wheel zoom and the crosshair's horizontal line use (see "Y cursors", "Plot navigation" and "Hover crosshair").
+The tile's plot label SHALL show a chip for each trace, in trace order, stacked one per row and right-aligned over the top-right corner of the plot, holding the trace's probe in its colour, a show/hide toggle and a remove button. Exactly one trace SHALL be **selected**, shown by its chip's selected style; a tile starts with its first trace selected. Clicking a chip outside its buttons SHALL select that trace. The selected trace SHALL set which value axis the Y cursors, Shift+wheel zoom and the crosshair's horizontal line use (see "Y cursors", "Plot navigation" and "Hover crosshair").
 
-The show/hide toggle SHALL hide or show its trace. A hidden trace SHALL draw no line, SHALL be left out of fitting, the hover values, the readout and export, and its chip SHALL be shown dimmed. A value axis whose traces are all hidden SHALL be hidden. A hidden trace SHALL stay selectable, and hiding the selected trace SHALL keep it selected.
+The show/hide toggle SHALL hide or show its trace. A hidden trace SHALL draw no line, SHALL be left out of fitting, the readout and export, and its chip SHALL be shown dimmed. A value axis whose traces are all hidden SHALL be hidden. A hidden trace SHALL stay selectable, and hiding the selected trace SHALL keep it selected.
 
 The remove button SHALL remove its trace from the tile. When the selected trace is removed, the next trace SHALL be selected, or the previous one when it was last. Removing a tile's last trace SHALL close the tile.
 

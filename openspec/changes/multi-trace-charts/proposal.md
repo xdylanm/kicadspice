@@ -14,7 +14,7 @@ Each waveform tile plots one probe, so comparing an input with an output, or a v
 - **Selected trace.** Exactly one trace is selected, at first the first one. Y cursors, Shift+wheel zoom and the crosshair's horizontal line use the selected trace and its axis.
 - **Add trace.** A side bar button (`vital_signs`) after the export button opens a menu of the study's probes that the chart doesn't show yet. It folds into the `…` menu like the other controls.
 - **Dragging a trace.** Dragging a chip copies its trace into another chart of the same study that doesn't have it yet. The original stays where it was. Traces can't be dropped anywhere else in this change.
-- **Readout.** With one visible trace the readout stays one line, as now. With more, a shared line holds the cursor times and the Y cursors, followed by one line per visible trace with its values at X1 and X2 and its gate measurements. The readout scrolls when it has more than two trace lines.
+- **Readout.** The readout covers the selected trace: a line with the cursor times and the Y cursors, then a line with the trace's values at X1 and X2 and its gate measurements, in columns that line up.
 - **Export.** PNG draws every visible trace, with a key. CSV has a time column and one column per visible trace, and the file name lists their probes.
 - **Server.** A new `POST /api/runs/<run_id>/waveforms` returns several probes windowed and decimated on one shared time array. `GET /api/runs/<run_id>/csv` accepts several probes. The single-probe waveform endpoint is unchanged.
 - **Saved layouts.** A waveform tile saves its list of traces, which ones are hidden, and which is selected. Layouts saved with one probe per tile load as charts with one trace.

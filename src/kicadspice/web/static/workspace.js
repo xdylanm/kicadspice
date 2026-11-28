@@ -5,8 +5,13 @@
 // node   = { type: "split", dir: "row" | "column", children: [node, ...], sizes: [weight, ...] }
 //        | { type: "area", id, tiles: [tile, ...], sizes: [weight, ...] }
 // tile   = { id, kind: "values", study }
-//        | { id, kind: "waveform", study, probe, probeKind, group }   (group: x-group id; tiles in one group share time)
-//          probeKind is "voltage" or "current"; layouts saved before current probes have none and read as voltage.
+//        | { id, kind: "waveform", study, group, traces: [trace, ...], selected }
+//          group: x-group id; tiles in one group share time. selected: the selected trace's key.
+// trace  = { probe, kind: "voltage" | "current", hidden }      key: "<kind>:<probe>"
+//
+// Layouts saved before charts held several traces have one probe per waveform tile ({ probe,
+// probeKind }); they load as one-trace tiles. Those saved before current probes have no probeKind
+// and read as voltage.
 //
 // A "row" split puts its children side by side, a "column" split stacks them; an area stacks its
 // tiles. `sizes` are flex weights, so parts keep their proportions when the window is resized.
@@ -14,8 +19,8 @@
 // alternates direction from level to level. Version 1 (a single column of tiles) loads as one area.
 import { nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
-import { PROBE_KINDS, UNIT, probeLabel } from "./probes.js";
+import { TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
+import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 
 export const LAYOUT_VERSION = 2;
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
@@ -31,7 +36,7 @@ const BAR_GRIP = 20;
 const BAR_STATUS = 20;
 const BAR_CONTROL = 24;
 // Each tile kind's side bar controls, top to bottom.
-const BAR = { waveform: ["group", "fit", "x", "y", "export", "up", "down", "close"], values: ["up", "down", "close"] };
+const BAR = { waveform: ["group", "fit", "x", "y", "export", "add", "up", "down", "close"], values: ["up", "down", "close"] };
 const FETCH_DEBOUNCE_MS = 60;
 // Dragging a tile: how far the pointer moves before a press becomes a drag, the width of the
 // workspace's edge bands, and the widest an area's side band may be (a quarter of its width otherwise).
@@ -121,15 +126,38 @@ export function shapeKey(node) {
   return `${node.dir}(${node.children.map(shapeKey).join(" ")})`;
 }
 
-// A tile in its stored form, or null when it cannot be read.
+export const traceKey = (trace) => `${trace.kind}:${trace.probe}`;
+const sameTrace = (trace, probe, kind) => trace.kind === kind && sameName(trace.probe, probe);
+// Whether a waveform tile shows probe `probe` of kind `kind` as a trace.
+export const tileHasTrace = (tile, probe, kind) => tile.kind === "waveform" && tile.traces.some((t) => sameTrace(t, probe, kind));
+export const newTrace = (probe, kind) => ({ probe, kind, hidden: false });
+// The selected trace of a waveform tile (its first when the stored key matches none).
+export const selectedTrace = (tile) => tile.traces.find((t) => traceKey(t) === tile.selected) || tile.traces[0];
+
+// A stored trace, or null when it cannot be read.
+function readTrace(trace) {
+  if (!trace || !isText(trace.probe)) return null;
+  return { probe: trace.probe, kind: trace.kind === "current" ? "current" : "voltage", hidden: trace.hidden === true };
+}
+
+// A tile in its stored form, or null when it cannot be read. A single-probe tile becomes a tile
+// with that probe as its only trace; traces that cannot be read, or repeat an earlier one, are
+// dropped, and a `selected` key that is not among the traces is reset to the first.
 function readTile(tile) {
   if (!tile || !isText(tile.id) || !isText(tile.study)) return null;
   if (tile.kind === "values") return { id: tile.id, kind: "values", study: tile.study };
-  if (tile.kind === "waveform" && isText(tile.probe) && isText(tile.group)) {
-    const probeKind = tile.probeKind === "current" ? "current" : "voltage";
-    return { id: tile.id, kind: "waveform", study: tile.study, probe: tile.probe, probeKind, group: tile.group };
+  if (tile.kind !== "waveform" || !isText(tile.group)) return null;
+  let stored = [];
+  if (Array.isArray(tile.traces)) stored = tile.traces;
+  else if (isText(tile.probe)) stored = [{ probe: tile.probe, kind: tile.probeKind, hidden: false }];
+  const traces = [];
+  for (const value of stored) {
+    const trace = readTrace(value);
+    if (trace && !traces.some((t) => sameTrace(t, trace.probe, trace.kind))) traces.push(trace);
   }
-  return null;
+  if (!traces.length) return null;
+  const selected = traces.some((t) => traceKey(t) === tile.selected) ? tile.selected : traceKey(traces[0]);
+  return { id: tile.id, kind: "waveform", study: tile.study, group: tile.group, traces, selected };
 }
 
 // Stored tiles and their weights as an area's lists: tiles that cannot be read are dropped, and
@@ -188,8 +216,9 @@ export function parseLayout(value) {
 // The values tile for a study (op results).
 export const findTile = (layout, study) => allTiles(layout.root).find((tile) => tile.kind === "values" && tile.study === study);
 export const hasWaveformTiles = (layout, study) => allTiles(layout.root).some((tile) => tile.kind === "waveform" && tile.study === study);
+// The first waveform tile of the study that shows the probe as a trace.
 export const findWaveformTile = (layout, study, probe, probeKind = "voltage") => allTiles(layout.root).find(
-  (tile) => tile.kind === "waveform" && tile.study === study && tile.probeKind === probeKind && sameName(tile.probe, probe));
+  (tile) => tile.kind === "waveform" && tile.study === study && tileHasTrace(tile, probe, probeKind));
 
 // Append a tile at the end of the bottom-right area, with an average share of its height; on an
 // empty workspace the tile starts a single area.
@@ -202,11 +231,31 @@ export function addTile(layout, study, kind = "values", fields = {}) {
   return tile;
 }
 
-// One waveform tile per probe ({ probe, kind }), in order, all in one new x-group.
+// One waveform tile per probe ({ probe, kind }), in order, each with that probe as its only trace,
+// all in one new x-group.
 export function addWaveformTiles(layout, study, items) {
   const group = newId();
-  return items.map(({ probe, kind }) => addTile(layout, study, "waveform", { probe, probeKind: kind, group }));
+  return items.map(({ probe, kind }) => addTile(layout, study, "waveform", { group, traces: [newTrace(probe, kind)], selected: traceKey({ probe, kind }) }));
 }
+
+// Append a shown trace to a waveform tile, unless it already has it; the selection is kept.
+export function addTrace(tile, probe, kind) {
+  if (tileHasTrace(tile, probe, kind)) return false;
+  tile.traces.push(newTrace(probe, kind));
+  return true;
+}
+
+// Remove trace `index` of a waveform tile. When it was selected, the next trace is selected, or
+// the previous one when it was last. Returns false when the tile has no trace left (close it).
+export function removeTrace(tile, index) {
+  const [gone] = tile.traces.splice(index, 1);
+  if (!tile.traces.length) return false;
+  if (gone && traceKey(gone) === tile.selected) tile.selected = traceKey(tile.traces[Math.min(index, tile.traces.length - 1)]);
+  return true;
+}
+
+// The study's probes ({ probe, kind }, voltages first) that the tile does not show yet.
+export const missingTraces = (tile, items) => items.filter(({ probe, kind }) => !tileHasTrace(tile, probe, kind));
 
 // Move a tile into x-group `group`, or into a new group of its own when `group` is null.
 export function setTileGroup(tile, group) { tile.group = group || newId(); }
@@ -342,8 +391,12 @@ export const sanitizeName = (name) => String(name).replace(/[^A-Za-z0-9._-]/g, "
 // Lower-case name with each run of other characters as one "-", trimmed; the id if nothing is left.
 // Keep in step with kebab_name in src/kicadspice/cli.py.
 export const kebabName = (name, fallback) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || sanitizeName(fallback);
-// <kebab-name>_<type>_<probe>.<ext>, the CLI's CSV name without its clash suffix.
-export const exportName = (study, probe, ext) => `${kebabName(study.name || "", study.id)}_${study.type}_${sanitizeName(probe)}.${ext}`;
+// <kebab-name>_<type>_<probe>.<ext>, the CLI's CSV name without its clash suffix. `probe` may be a
+// list of probe labels, which are joined with "_".
+export const exportName = (study, probe, ext) => {
+  const probes = Array.isArray(probe) ? probe : [probe];
+  return `${kebabName(study.name || "", study.id)}_${study.type}_${probes.map(sanitizeName).join("_")}.${ext}`;
+};
 
 function download(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -366,7 +419,9 @@ const runProbe = (result, probe, kind) => {
   const key = Object.keys(byName).find((name) => sameName(name, probe));
   return key === undefined ? null : key;
 };
-const tileLabel = (tile) => probeLabel(tile.probe, tile.probeKind);
+const traceLabel = (trace) => probeLabel(trace.probe, trace.kind);
+// A waveform tile's name in labels: its traces' probes, in order.
+const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
 
 // A button that opens a list of choices beside it. items: [[value, label, opts?], ...]; `selected`,
 // when given, marks the current value. opts: { checked (a check box item when given), disabled,
@@ -448,106 +503,159 @@ const Menu = {
     </span>`,
 };
 
-// The plot of one waveform tile. It owns the uPlot instance, its voltage-axis state and data
+// The most traces one /waveforms request may ask for (keep in step with the server).
+const MAX_FETCH_TRACES = 16;
+const GATE_STATS = [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mean"], ["rms", "rms"]];
+
+// The plot of one waveform tile. It owns the uPlot instance, its value-axis state and data
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
+// The tile's traces, their hidden flags and its selection belong to the tile; chip actions are
+// emitted (select-trace, toggle-trace, remove-trace with the trace's index, and chip-down with the
+// index and the pointer event, for dragging a trace).
 const WaveformPlot = {
-  // axisWidth: the value-axis width shared by the aligned tiles; the plot reports its own need through axis-width.
-  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Number },
-  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width"],
+  components: { Icon },
+  // axisWidth: { left, right }, the value-axis widths shared by the aligned tiles; the plot reports
+  // its own needs through axis-width.
+  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object },
+  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
-  data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0 }; },
+  data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
   computed: {
-    runId() { return runProbe(this.result, this.tile.probe, this.tile.probeKind) !== null ? this.result.run_id : null; },
-    unit() { return UNIT[this.tile.probeKind] || "V"; },
+    // The latest run, when it succeeded (whether or not it recorded the tile's probes).
+    runDone() { return Boolean(this.result && this.result.status === "ok" && this.result.run_id); },
+    // Each trace with what the plot and the chips need. colour: its palette index.
+    traceInfo() {
+      const selected = selectedTrace(this.tile);
+      return this.tile.traces.map((trace, i) => ({
+        i, key: traceKey(trace), probe: trace.probe, kind: trace.kind, label: traceLabel(trace), unit: UNIT[trace.kind] || "V",
+        colour: i % TRACE_COLOURS, hidden: Boolean(trace.hidden), selected: trace === selected,
+        present: this.runDone && runProbe(this.result, trace.probe, trace.kind) !== null,
+      }));
+    },
+    runId() { return this.traceInfo.some((t) => t.present) ? this.result.run_id : null; },
+    // The traces drawn, measured and exported: shown and in the latest run.
+    visible() { return this.traceInfo.filter((t) => t.present && !t.hidden); },
+    // The trace the readout measures: the selected one, while it is drawn.
+    measured() { const s = this.selected; return s && s.present && !s.hidden ? [s] : []; },
+    selected() { return this.traceInfo.find((t) => t.selected) || this.traceInfo[0]; },
+    selectedUnit() { return this.selected ? this.selected.unit : "V"; },
+    // What the plot needs to lay out its series and axes; a trace not in the run is drawn as hidden.
+    plotTraces() { return this.traceInfo.map((t) => ({ unit: t.unit, hidden: t.hidden || !t.present })); },
+    plotKey() { return JSON.stringify(this.plotTraces); },
+    // The traces fetched: every one in the run (hidden ones too, so showing one needs no fetch).
+    fetchList() { return this.traceInfo.filter((t) => t.present).slice(0, MAX_FETCH_TRACES).map(({ probe, kind, key }) => ({ probe, kind, key })); },
+    fetchKey() { return this.runId ? JSON.stringify([this.runId, this.fetchList.map((t) => t.key)]) : null; },
     xCursors() { const c = this.view.cursors; return c && c.shown ? c : null; },
     yCursors() { const c = this.ycursor; return c && c.shown && c.y1 !== null ? c : null; },
-    // Identifies the cursor times a measurement belongs to; null while a cursor is dragged.
-    cursorKey() { return this.runId && this.xCursors ? JSON.stringify([this.runId, this.xCursors.x1, this.xCursors.x2]) : null; },
+    yUnit() { return this.yCursors ? this.yCursors.unit || "V" : this.selectedUnit; },
+    // Y cursors that are shown but not yet placed on the selected trace's axis.
+    yToPlace() { const c = this.ycursor; return Boolean(c && c.shown && (c.y1 === null || (c.unit || "V") !== this.selectedUnit)); },
+    // Identifies the cursor times and traces a measurement belongs to; null while a cursor is dragged.
+    cursorKey() { return this.runId && this.xCursors ? JSON.stringify([this.runId, this.xCursors.x1, this.xCursors.x2, this.measured.map((t) => t.key)]) : null; },
     measureKey() { return this.view.dragging ? null : this.cursorKey; },
+    hovering() { const t = this.view.hover; return Boolean(this.runId) && t !== null && t !== undefined; },
     overlay() {
+      const s = this.selected;
+      const line = this.hovering && s && s.present && !s.hidden ? this.plotted(s.i, this.view.hover) : null;
       return {
         hover: this.runId ? this.view.hover : null,
-        hoverValue: this.runId && this.view.hover !== null && this.view.hover !== undefined ? this.plotted(this.view.hover) : null,
+        hoverValue: line,
+        hoverUnit: this.selectedUnit,
         x: this.xCursors ? { x1: this.xCursors.x1, x2: this.xCursors.x2 } : null,
-        y: this.yCursors ? { y1: this.yCursors.y1, y2: this.yCursors.y2 } : null,
+        y: this.yCursors ? { y1: this.yCursors.y1, y2: this.yCursors.y2, unit: this.yUnit } : null,
         hot: this.view.hot,
       };
     },
-    // The study's name and type, then the probe: the start of the plot label.
-    plotId() {
-      const parts = this.study ? [this.study.name || "Untitled", this.study.type] : [];
-      return [...parts, tileLabel(this.tile)].join(" · ");
+    // The study's name and type: the start of the plot label, before the chips.
+    plotId() { return this.study ? [this.study.name || "Untitled", this.study.type].join(" · ") : ""; },
+    // The pointer's position: the hover time and the selected trace's value there (where the
+    // crosshair lines cross), dashes while the pointer is not over the group.
+    position() {
+      if (!this.hovering) return { x: "—", y: "—" };
+      const v = this.overlay.hoverValue;
+      return { x: siFormat(this.view.hover, "s"), y: v === null || v === undefined ? "—" : siFormat(v, this.selectedUnit) };
     },
-    hoverText() {
-      const t = this.view.hover;
-      if (!this.runId || t === null || t === undefined) return "";
-      const value = this.plotted(t);
-      return `${siFormat(t, "s")}, ${value === null ? "—" : siFormat(value, this.unit)}`;
-    },
-    // The readout strip: X cursors with values and gate statistics, then Y cursors. Each item has one
-    // or more fields; `w` picks a fixed width (t: time, v: value; see .readout .f in app.css) so the
-    // line does not shift as values change.
+    // The readout, for the selected trace: { head, row, columns, error }. head holds the cursor
+    // times, ΔX and 1/ΔX (while the X cursors are shown) and the Y cursors; row, while the X cursors
+    // are shown and the selected trace is drawn, holds its values at X1 and X2 and its gate
+    // statistics. Each item is { label, text, w, cls }; `w` picks a fixed width (t: time, v: value;
+    // see .readout .f in app.css). The two lines form one grid, so labels and values line up.
     readout() {
-      const items = [];
-      const unit = this.unit;
-      const volts = (v) => (v === null || v === undefined ? "—" : siFormat(v, unit));
-      const time = (t) => ({ text: siFormat(t, "s"), w: "t" });
-      const val = (text) => ({ text, w: "v" });
-      const c = this.xCursors;
-      if (c && this.runId) {
+      const fmt = (v, unit) => (v === null || v === undefined ? "—" : siFormat(v, unit));
+      const c = this.xCursors && this.runId ? this.xCursors : null;
+      const trace = this.measured[0] || null;
+      const exact = c && this.exact && this.exact.key === this.cursorKey ? this.exact : null;
+      const m = exact && trace ? exact.byKey[trace.key] : null;
+      // The trace's value at cursor i (time t): exact once measured, interpolated from the plot while not.
+      const valueAt = (i, t) => {
+        if (exact) return fmt(m ? m.values[i] : null, trace.unit);
+        const v = this.plotted(trace.i, t);
+        return v === null ? "—" : `≈${siFormat(v, trace.unit)}`;
+      };
+      const head = [];
+      if (c) {
         const dx = c.x2 - c.x1;
-        const exact = this.exact && this.exact.key === this.cursorKey ? this.exact : null;
-        const value = (i, t) => {
-          if (exact) return volts(exact.values[i]);
-          const v = this.plotted(t);
-          return v === null ? "—" : `≈${siFormat(v, unit)}`;
-        };
-        items.push({ label: "X1", fields: [time(c.x1), val(value(0, c.x1))], cls: "xc" });
-        items.push({ label: "X2", fields: [time(c.x2), val(value(1, c.x2))], cls: "xc" });
-        items.push({ label: "ΔX", fields: [time(dx)] });
-        items.push({ label: "1/ΔX", fields: [{ text: dx === 0 ? "—" : siFormat(1 / dx, "Hz"), w: "t" }] });
-        const gate = exact ? exact.gate : null;
-        const stat = (key) => (exact ? volts(gate ? gate[key] : null) : "…");
-        for (const [key, label] of [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mean"], ["rms", "rms"]]) {
-          items.push({ label, fields: [val(stat(key))], cls: "gate" });
-        }
-        if (this.measureError) items.push({ label: "", fields: [{ text: this.measureError, w: "" }], cls: "errtext" });
+        head.push(
+          { label: "X1", text: siFormat(c.x1, "s"), w: "t", cls: "xc" },
+          { label: "X2", text: siFormat(c.x2, "s"), w: "t", cls: "xc" },
+          { label: "ΔX", text: siFormat(dx, "s"), w: "t" },
+          { label: "1/ΔX", text: dx === 0 ? "—" : siFormat(1 / dx, "Hz"), w: "t" },
+        );
       }
       const y = this.yCursors;
       if (y) {
-        items.push({ label: "Y1", fields: [val(volts(y.y1))], cls: "yc" });
-        items.push({ label: "Y2", fields: [val(volts(y.y2))], cls: "yc" });
-        items.push({ label: "ΔY", fields: [val(volts(y.y2 - y.y1))] });
+        head.push(
+          { label: "Y1", text: fmt(y.y1, this.yUnit), w: "v", cls: "yc" },
+          { label: "Y2", text: fmt(y.y2, this.yUnit), w: "v", cls: "yc" },
+          { label: "ΔY", text: fmt(y.y2 - y.y1, this.yUnit), w: "v" },
+        );
       }
-      return items;
+      if (!head.length) return null;
+      const row = c && trace ? {
+        trace,
+        items: [
+          { label: "X1", text: valueAt(0, c.x1), w: "v", cls: "xc" },
+          { label: "X2", text: valueAt(1, c.x2), w: "v", cls: "xc" },
+          ...GATE_STATS.map(([key, label]) => ({ label, text: exact ? fmt(m && m.gate ? m.gate[key] : null, trace.unit) : "…", w: "v", cls: "gate" })),
+        ],
+      } : null;
+      const columns = Math.max(head.length, row ? row.items.length : 0);
+      return { head, row, columns, error: c && this.measureError ? this.measureError : "" };
     },
   },
   watch: {
-    runId() { this.failure = ""; this.adoptRun(); this.schedule(); },
+    runId() { this.failure = ""; this.adoptRun(); },
+    fetchKey(key) { if (key) this.schedule(); },
+    plotKey() {
+      if (!this.plot) return;
+      this.plot.setTraces(this.plotTraces);
+      this.applyData();
+      this.fitAxes();
+    },
     "view.x"(range) { if (range) { this.x = range; this.plot.setX(...range); this.schedule(); } },
     // Moved into a new group: it keeps showing the range it had.
     view(next) { if (!next.x) { if (this.x) this.$emit("x-range", this.x); else this.adoptRun(); } },
     fitSignal() { this.fit(); },
     overlay: { deep: true, handler(next) { if (this.plot) this.plot.setOverlay(next); } },
     measureKey(key) { if (key) this.measure(); },
-    axisWidth(px) { if (this.plot) this.plot.setAxisMin(px || 0); },
-    // First shown: Y1 and Y2 start at one third and two thirds of the visible voltage range.
-    ycursor: {
-      deep: true,
-      handler(c) { if (c && c.shown && c.y1 === null && this.plot) { const [y1, y2] = thirds(this.plot.yRange); this.$emit("y-cursor", { y1, y2 }); } },
-    },
+    axisWidth: { deep: true, handler(px) { if (this.plot) this.plot.setAxisMin(px || {}); } },
+    // Shown for the first time, or the selection moved to the other axis: Y1 and Y2 are placed at
+    // one third and two thirds of the selected trace's axis.
+    yToPlace(place) { if (place) this.placeY(); },
   },
   mounted() {
-    this.y = { manual: false };
+    this.y = { V: false, A: false }; // value axes the user has zoomed or panned
     this.timer = 0;
     this.controller = null;
     this.lastWidth = 0;
+    this.fetched = null; // { time, byKey: { trace key: values } } from the last fetch
     this.x = this.view.x;
     this.plot = createWaveformPlot(this.$refs.plot, {
       onXRange: (min, max) => { if (max > min) this.$emit("x-range", [min, max]); },
-      onYRange: (min, max) => { if (max > min) { this.y.manual = true; this.plot.setY(min, max); } },
+      onYRange: (unit, min, max) => { if (max > min) { this.y[unit] = true; this.plot.setY(unit, min, max); } },
       onFit: () => this.fit(),
-      yPannable: () => this.y.manual,
+      yPannable: (unit) => Boolean(this.y[unit]),
+      selectedUnit: () => this.selectedUnit,
       onHover: (t) => this.$emit("hover", t),
       onHot: (name) => this.$emit("hot", name),
       onCursorDrag: (name, value) => {
@@ -555,17 +663,21 @@ const WaveformPlot = {
         else this.$emit("y-cursor", { [name]: value });
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
-      onAxisWidth: (px) => this.$emit("axis-width", px),
-      // The label follows the plotting area's left edge; a narrower plotting area needs fewer samples.
-      onLayout: (left, width) => {
+      onAxisWidth: (needs) => this.$emit("axis-width", needs),
+      // The labels follow the plotting area's edges; a narrower plotting area needs fewer samples.
+      onLayout: (left, width, top) => {
         this.labelLeft = left;
+        this.labelTop = top;
+        this.labelRight = Math.max(0, this.$refs.plot.clientWidth - left - width);
         if (width > 0 && width !== this.lastWidth) { this.lastWidth = width; if (this.plot) this.schedule(); }
       },
-    }, this.unit);
+    }, this.plotTraces);
     if (this.axisWidth) this.plot.setAxisMin(this.axisWidth);
     this.plot.setOverlay(this.overlay);
     this.measureController = null;
     this.labelLeft = this.plot.plotLeft;
+    this.labelTop = this.plot.plotTop;
+    this.labelRight = Math.max(0, this.$refs.plot.clientWidth - this.plot.plotLeft - this.plot.plotWidth);
     this.resize = new ResizeObserver(() => {
       const width = this.plot.plotWidth;
       if (width > 0 && width !== this.lastWidth) { this.lastWidth = width; this.schedule(); }
@@ -575,6 +687,7 @@ const WaveformPlot = {
     this.adoptRun();
     this.schedule();
     if (this.measureKey) this.measure();
+    if (this.yToPlace) this.placeY();
   },
   beforeUnmount() {
     clearTimeout(this.timer);
@@ -588,76 +701,144 @@ const WaveformPlot = {
     adoptRun() {
       if (this.runId && !this.view.x) this.$emit("x-range", [this.result.t0, this.result.t1]);
     },
-    fit() { this.y.manual = false; this.$emit("fit"); this.schedule(); },
+    fit() { this.y.V = false; this.y.A = false; this.$emit("fit"); this.fitAxes(); this.schedule(); },
+    placeY() {
+      if (!this.plot) return;
+      const unit = this.selectedUnit;
+      const [y1, y2] = thirds(this.plot.yRange(unit));
+      this.$emit("y-cursor", { y1, y2, unit });
+    },
     schedule() {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.load(), FETCH_DEBOUNCE_MS);
+    },
+    // Hand the fetched data to the plot, one array per trace in the tile's order (none for a trace
+    // that was not fetched, so it draws no line).
+    applyData() {
+      if (!this.plot) return;
+      const fetched = this.fetched || { time: [], byKey: {} };
+      this.plot.setData(fetched.time, this.traceInfo.map((t) => (t.present ? fetched.byKey[t.key] || null : null)));
+      this.dataVersion += 1;
+    },
+    // Fit each value axis the user has not zoomed to its visible traces over the visible time range.
+    fitAxes() {
+      const fetched = this.fetched;
+      const range = this.view.x;
+      if (!fetched || !this.plot) return;
+      for (const unit of ["V", "A"]) {
+        if (this.y[unit]) continue;
+        const traces = this.visible.filter((t) => t.unit === unit && fetched.byKey[t.key]);
+        if (!traces.length) continue;
+        const all = [];
+        const inside = [];
+        for (const t of traces) {
+          fetched.byKey[t.key].forEach((v, i) => {
+            all.push(v);
+            if (range && fetched.time[i] >= range[0] && fetched.time[i] <= range[1]) inside.push(v);
+          });
+        }
+        this.plot.setY(unit, ...fitRange(inside.length ? inside : all));
+      }
     },
     async load() {
       const runId = this.runId;
       const range = this.view.x;
       const width = this.plot.plotWidth;
-      if (!runId || !range || !(width > 0)) return;
+      const traces = this.fetchList;
+      if (!runId || !range || !(width > 0) || !traces.length) return;
       if (this.controller) this.controller.abort();
       const controller = new AbortController();
       this.controller = controller;
-      const params = new URLSearchParams({ probe: this.tile.probe, kind: this.tile.probeKind, t0: String(range[0]), t1: String(range[1]), width: String(width) });
+      const body = { traces: traces.map(({ probe, kind }) => ({ probe, kind })), t0: range[0], t1: range[1], width };
       try {
-        const response = await fetch(`/api/runs/${runId}/waveform?${params}`, { signal: controller.signal });
+        const response = await fetch(`/api/runs/${runId}/waveforms`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
+        });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) { this.failure = response.status === 404 ? "gone" : (data.error || response.statusText); return; }
         this.failure = "";
-        this.plot.setData(data.time, data.values);
-        this.dataVersion += 1;
-        if (!this.y.manual) {
-          const inside = data.values.filter((_, i) => data.time[i] >= range[0] && data.time[i] <= range[1]);
-          this.plot.setY(...fitRange(inside.length ? inside : data.values));
-        }
+        const byKey = {};
+        traces.forEach((t, i) => { byKey[t.key] = data.traces[i].values; });
+        this.fetched = { time: data.time, byKey };
+        this.applyData();
+        this.fitAxes();
       } catch (error) {
         if (error.name !== "AbortError") this.failure = error.message;
       } finally {
         if (this.controller === controller) this.controller = null;
       }
     },
-    // The probe's value at t on the plotted data (approximate where the data is decimated).
-    plotted(t) {
+    // Trace i's value at t on the plotted data (approximate where the data is decimated).
+    plotted(i, t) {
       void this.dataVersion;
-      const [time, values] = this.plot ? this.plot.data : [[], []];
-      return interpolate(time, values, t);
+      const data = this.plot ? this.plot.data : [[]];
+      const values = data[i + 1];
+      return values ? interpolate(data[0], values, t) : null;
     },
-    // Exact values at X1 and X2 and the gate statistics, from the server's full-resolution data.
+    // Exact values at X1 and X2 and the gate statistics of each visible trace, from the server's
+    // full-resolution data: one request per trace, in parallel, under one abort controller.
     async measure() {
       const key = this.measureKey;
       const c = this.xCursors;
+      const traces = this.measured;
       if (!key || !c) return;
       if (this.measureController) this.measureController.abort();
       const controller = new AbortController();
       this.measureController = controller;
       const lo = Math.min(c.x1, c.x2);
       const hi = Math.max(c.x1, c.x2);
-      const body = { probe: this.tile.probe, kind: this.tile.probeKind, times: [c.x1, c.x2], gate: lo < hi ? { t0: lo, t1: hi } : null, options: {} };
-      try {
+      const one = async (trace) => {
+        const body = { probe: trace.probe, kind: trace.kind, times: [c.x1, c.x2], gate: lo < hi ? { t0: lo, t1: hi } : null, options: {} };
         const response = await fetch(`/api/runs/${this.runId}/measure`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) { this.measureError = data.error || response.statusText; return; }
+        if (!response.ok) throw new Error(data.error || response.statusText);
+        return [trace.key, { values: data.values.map((entry) => entry.value), gate: data.gate }];
+      };
+      try {
+        const results = await Promise.all(traces.map(one));
         this.measureError = "";
-        this.exact = { key, values: data.values.map((entry) => entry.value), gate: data.gate };
+        this.exact = { key, byKey: Object.fromEntries(results) };
       } catch (error) {
         if (error.name !== "AbortError") this.measureError = error.message;
       } finally {
         if (this.measureController === controller) this.measureController = null;
       }
     },
-    png(title) { return this.plot.toPng({ title }); },
+    png(title) { return this.plot.toPng({ title, labels: this.traceInfo.map((t) => t.label) }); },
+    chipTitle(t) { return `${t.label}: click to select, drag onto another chart of this study to copy it there`; },
   },
   template: `
     <div class="plot" ref="plot"></div>
-    <div class="plot-label" :style="{ left: labelLeft + 'px' }"><span class="id">{{ plotId }}</span><span v-if="hoverText" class="hover">{{ hoverText }}</span></div>
+    <div class="plot-label head" :style="{ left: labelLeft + 'px', maxWidth: 'calc(100% - ' + (labelLeft + 8) + 'px)' }">
+      <span class="id">{{ plotId }}</span>
+      <span v-if="selected" class="pos" :class="['tc' + selected.colour, { blank: !hovering }]" :title="'Pointer position on ' + selected.label">
+        <Icon name="trip_origin" class="ring"/><span class="f t">{{ position.x }}</span>,<span class="f v">{{ position.y }}</span>
+      </span>
+    </div>
+    <div class="plot-label chips" :style="{ right: labelRight + 'px', top: labelTop + 'px' }">
+      <span v-for="t in traceInfo" :key="t.key" class="trace-chip" :class="['tc' + t.colour, { selected: t.selected, hidden: t.hidden, absent: runDone && !t.present }]"
+            role="button" tabindex="0" :aria-pressed="String(t.selected)" :aria-label="'Select trace ' + t.label" :title="chipTitle(t)"
+            :data-trace="t.key" @pointerdown="$emit('chip-down', t.i, $event)" @keydown.enter.self.prevent="$emit('select-trace', t.i)" @keydown.space.self.prevent="$emit('select-trace', t.i)">
+        <span class="name">{{ t.label }}</span>
+        <span v-if="runDone && !t.present" class="note">not in the latest run</span>
+        <button type="button" class="chip-btn" @click="$emit('toggle-trace', t.i)" :title="(t.hidden ? 'Show ' : 'Hide ') + t.label" :aria-label="(t.hidden ? 'Show trace ' : 'Hide trace ') + t.label"
+                :aria-pressed="String(!t.hidden)"><Icon :name="t.hidden ? 'visibility_off' : 'visibility'"/></button>
+        <button type="button" class="chip-btn" @click="$emit('remove-trace', t.i)" :title="'Remove ' + t.label" :aria-label="'Remove trace ' + t.label"><Icon name="close"/></button>
+      </span>
+    </div>
     <slot name="notice"></slot>
-    <div v-if="readout.length" class="readout">
-      <span v-for="(item, i) in readout" :key="i" :class="item.cls"><b v-if="item.label">{{ item.label }}</b><template v-for="(f, j) in item.fields" :key="j"><template v-if="j">,</template><span class="f" :class="f.w">{{ f.text }}</span></template></span>
+    <div v-if="readout" class="readout" :style="{ gridTemplateColumns: 'max-content repeat(' + readout.columns + ', max-content max-content)' }">
+      <span class="tname"></span>
+      <template v-for="(item, i) in readout.head" :key="'h' + i"><b :class="item.cls">{{ item.label }}</b><span class="f" :class="item.w">{{ item.text }}</span></template>
+      <template v-for="k in readout.columns - readout.head.length" :key="'hp' + k"><span></span><span></span></template>
+      <template v-if="readout.row">
+        <span class="tname" :class="'tc' + readout.row.trace.colour">{{ readout.row.trace.label }}</span>
+        <template v-for="(item, i) in readout.row.items" :key="'r' + i"><b :class="item.cls">{{ item.label }}</b><span class="f" :class="item.w">{{ item.text }}</span></template>
+        <template v-for="k in readout.columns - readout.row.items.length" :key="'rp' + k"><span></span><span></span></template>
+      </template>
+      <span v-if="readout.error" class="errtext full">{{ readout.error }}</span>
     </div>
     <div v-if="failure === 'gone'" class="state muted">The run is no longer on the server; run the study again.</div>
     <div v-else-if="failure" class="state errtext">{{ failure }}</div>`,
@@ -694,7 +875,7 @@ const SplitView = {
         <div v-if="ws.gapAt(node, i)" class="drop-gap"></div>
         <div v-if="i > 0" class="tile-divider" :class="{ drag: ws.resizing === node.id + ':' + (i - 1) }"
              @pointerdown.prevent="ws.startResize(node.sizes, i - 1, $event, 'column', node.id + ':' + (i - 1))"></div>
-        <article class="tile" :class="{ moving: ws.isMoving(tile) }" :data-tile="tile.id" :style="{ flex: node.sizes[i] + ' 1 0px' }">
+        <article class="tile" :class="[{ moving: ws.isMoving(tile) }, ws.traceTargetClass(tile)]" :data-tile="tile.id" :style="{ flex: node.sizes[i] + ' 1 0px' }">
           <slot name="tile" :tile="tile" :area="node" :index="i"></slot>
         </article>
       </template>
@@ -716,16 +897,20 @@ export const Workspace = {
   // None of this is saved, so a reload starts each group unset with its cursors off.
   // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
   //        pointer in any tile of the group), cursors: { shown, x1, x2 } | null, dragging: "x1" | "x2" | null }.
-  // ycursors: tile id -> { shown, y1, y2 } (y1 and y2 are null until the plot places them).
   // fits: tile id -> count of Fit button presses, passed down so the tile also refits its voltage axis.
   // notices: tile id -> an export error to show in the tile.
-  // axisNeeds: tile id -> the width in px its value-axis labels need.
   // barHeights: tile id -> the height of its side bar, to fold the controls that do not fit into "…".
+  // axisNeeds: tile id -> { left, right }, the widths in px its value-axis labels need (0: no axis on that side).
   // resizing: the key of the divider being dragged ("<node key>:<index>"), or "".
   // drag: the tile being dragged, or null: { tileId, label, active (moved far enough), x, y (pointer),
   //       place (the offered place under the pointer, or null), overlay ({ left, top, width, height } in
   //       px within the workspace body, where a new area would go, or null) }.
-  data() { return { resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null }; },
+  // traceDrag: the trace chip being dragged, or null: { tileId, study, probe, kind, label, colour,
+  //       active (moved far enough), x, y (pointer), targets (ids of the tiles that accept it), over
+  //       (the target under the pointer, or null) }.
+  // ycursors: tile id -> { shown, y1, y2, unit } (y1 and y2 are null until the plot places them on
+  //       the selected trace's axis, whose unit is `unit`).
+  data() { return { resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null }; },
   computed: {
     tiles() { return allTiles(this.layout.root); },
     labels() { return groupLabels(this.layout); },
@@ -748,7 +933,7 @@ export const Workspace = {
       for (const entry of entries) this.barHeights[entry.target.dataset.tile] = entry.target.clientHeight;
     });
   },
-  beforeUnmount() { this.barObserver.disconnect(); this.endDrag(); },
+  beforeUnmount() { this.barObserver.disconnect(); this.endDrag(); this.endTraceDrag(); },
   methods: {
     studyOf(tile) { return this.studies.find((s) => s.id === tile.study); },
     tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
@@ -765,10 +950,25 @@ export const Workspace = {
       if (entry.probe === undefined) { if (!findTile(this.layout, entry.study)) addTile(this.layout, entry.study); }
       else if (!findWaveformTile(this.layout, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
     },
-    // Every waveform tile in an area draws its value axis as wide as the widest one there, so the
-    // plots in the area line up; other areas keep their own width.
+    // Every waveform tile in an area draws its left value axis as wide as the widest left axis there,
+    // and likewise its right axis (or an empty space that wide), so the plots in the area line up;
+    // other areas keep their own widths.
     axisWidthOf(area) {
-      return Math.max(0, ...area.tiles.filter((tile) => tile.kind === "waveform").map((tile) => this.axisNeeds[tile.id] || 0));
+      const needs = area.tiles.filter((tile) => tile.kind === "waveform").map((tile) => this.axisNeeds[tile.id] || {});
+      return { left: Math.max(0, ...needs.map((n) => n.left || 0)), right: Math.max(0, ...needs.map((n) => n.right || 0)) };
+    },
+    // Chart traces: select, show or hide, remove (closing the tile with its last trace) and add.
+    selectTrace(tile, index) { const trace = tile.traces[index]; if (trace) tile.selected = traceKey(trace); },
+    toggleTrace(tile, index) { const trace = tile.traces[index]; if (trace) trace.hidden = !trace.hidden; },
+    removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(area, areaIndex); },
+    // The study's probes the tile does not show yet, as menu items: [["<kind>:<probe>", label], ...].
+    addChoices(tile) {
+      const study = this.studyOf(tile);
+      return study ? missingTraces(tile, probeItems(study)).map(({ probe, kind }) => [`${kind}:${probe}`, probeLabel(probe, kind)]) : [];
+    },
+    addTraceTo(tile, value) {
+      const [kind, probe] = String(value).split(/:(.*)/s);
+      if (probe !== undefined && probe !== "") addTrace(tile, probe, kind === "current" ? "current" : "voltage");
     },
     setX(group, range) { if (this.views[group]) this.views[group].x = range; },
     pressFit(tile) { this.fits[tile.id] = (this.fits[tile.id] || 0) + 1; },
@@ -804,7 +1004,7 @@ export const Workspace = {
     toggleY(tile) {
       const c = this.ycursors[tile.id];
       if (c) c.shown = !c.shown;
-      else this.ycursors[tile.id] = { shown: true, y1: null, y2: null };
+      else this.ycursors[tile.id] = { shown: true, y1: null, y2: null, unit: null };
     },
     moveY(tile, values) { const c = this.ycursors[tile.id]; if (c) Object.assign(c, values); },
     exportChoices(tile) {
@@ -812,19 +1012,29 @@ export const Workspace = {
       if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
       return choices;
     },
+    // The traces an export holds: shown, and recorded by the latest run.
+    exportTraces(tile) {
+      const result = this.resultOf(tile);
+      return tile.traces.filter((t) => !t.hidden && runProbe(result, t.probe, t.kind) !== null);
+    },
     async exportTile(tile, kind) {
       const result = this.resultOf(tile);
       const plot = this.plots[tile.id];
-      if (!kind || !result || !result.run_id || !plot || !this.studyOf(tile)) return;
+      const traces = this.exportTraces(tile);
+      if (!kind || !result || !result.run_id || !plot || !this.studyOf(tile) || !traces.length) return;
       delete this.notices[tile.id];
+      const labels = traces.map(traceLabel);
       try {
         if (kind === "png") {
           const study = this.studyOf(tile);
-          const title = `${study.name || "Untitled"} (${study.type}) — ${tileLabel(tile)}`;
-          download(await plot.png(title), exportName(study, tileLabel(tile), "png"));
+          const title = `${study.name || "Untitled"} (${study.type}) — ${labels.join(", ")}`;
+          download(await plot.png(title), exportName(study, labels, "png"));
           return;
         }
-        const params = new URLSearchParams({ probe: tile.probe, kind: tile.probeKind });
+        const params = new URLSearchParams();
+        for (const t of traces) params.append("probe", t.probe);
+        if (traces.some((t) => t.kind !== traces[0].kind)) for (const t of traces) params.append("kind", t.kind);
+        else params.set("kind", traces[0].kind);
         const view = this.views[tile.group];
         let range = null;
         if (kind === "csv-visible") range = view.x;
@@ -835,7 +1045,7 @@ export const Workspace = {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || response.statusText);
         }
-        download(await response.blob(), exportName(this.studyOf(tile), tileLabel(tile), "csv"));
+        download(await response.blob(), exportName(this.studyOf(tile), labels, "csv"));
       } catch (error) {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
@@ -883,7 +1093,12 @@ export const Workspace = {
         fit: () => [["fit", "Fit", { sep: true }]],
         x: () => [["x", "X cursors", { checked: this.xShown(tile), disabled: !view || !view.x }]],
         y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
-        export: () => this.exportChoices(tile).map(([kind, label], j) => [`export:${kind}`, `Export ${label}`, { disabled: !ok, sep: j === 0 }]),
+        export: () => this.exportChoices(tile).map(([kind, label], j) => [`export:${kind}`, `Export ${label}`, { disabled: !this.canExport(tile), sep: j === 0 }]),
+        add: () => {
+          const choices = this.addChoices(tile);
+          if (!choices.length) return [["add:", "Add trace", { disabled: true, sep: true }]];
+          return choices.map(([value, label], j) => [`add:${value}`, `Add ${label}`, { sep: j === 0 }]);
+        },
         up: () => [["up", "Move up", { disabled: i === 0, sep: true }]],
         down: () => [["down", "Move down", { disabled: i === area.tiles.length - 1 }]],
         close: () => [["close", "Close"]],
@@ -899,6 +1114,7 @@ export const Workspace = {
       else if (action === "x") this.toggleX(tile.group);
       else if (action === "y") this.toggleY(tile);
       else if (action === "export") this.exportTile(tile, arg);
+      else if (action === "add") this.addTraceTo(tile, arg);
       else if (action === "up") this.move(area, i, -1);
       else if (action === "down") this.move(area, i, 1);
       else if (action === "close") this.close(area, i);
@@ -912,8 +1128,9 @@ export const Workspace = {
       if (status === "running") return "running";
       if (!result) return "idle";
       if (result.status !== "ok") return "error";
-      return runProbe(result, tile.probe, tile.probeKind) === null ? "absent" : "ok";
+      return tile.traces.some((t) => runProbe(result, t.probe, t.kind) !== null) ? "ok" : "absent";
     },
+    canExport(tile) { return this.waveState(tile) === "ok" && this.exportTraces(tile).length > 0; },
     // Drag the divider after part `index` of a weights array (a split's children or an area's
     // tiles): pixels convert to weight using the parts' current sizes along `dir`.
     startResize(sizes, index, event, dir, key) {
@@ -1066,6 +1283,83 @@ export const Workspace = {
       this.drag = null;
     },
     isMoving(tile) { return Boolean(this.drag && this.drag.active && this.drag.tileId === tile.id); },
+    // Dragging a trace chip copies the trace into another chart of the same study. A press on a chip
+    // (not on its buttons) is pending until the pointer moves DRAG_START_PX; released before that,
+    // it selects the trace. The target tiles and their rectangles are taken when the drag starts.
+    pressChip(tile, index, event) {
+      if (event.button !== 0 || this.drag || this.traceDrag || event.target.closest("button")) return;
+      const trace = tile.traces[index];
+      if (!trace) return;
+      event.preventDefault();
+      capture(event.currentTarget, event.pointerId);
+      this.traceStart = { x: event.clientX, y: event.clientY };
+      this.traceDrag = {
+        tileId: tile.id, study: tile.study, probe: trace.probe, kind: trace.kind, label: traceLabel(trace), colour: index % TRACE_COLOURS,
+        active: false, x: event.clientX, y: event.clientY, targets: [], over: null,
+      };
+      window.addEventListener("pointermove", this.onTraceMove);
+      window.addEventListener("pointerup", this.onTraceUp);
+      window.addEventListener("pointercancel", this.endTraceDrag);
+      window.addEventListener("keydown", this.onTraceKey, true);
+    },
+    beginTraceDrag() {
+      const drag = this.traceDrag;
+      const body = this.$refs.body;
+      const targets = this.tiles.filter((t) => t.kind === "waveform" && t.id !== drag.tileId && t.study === drag.study && !tileHasTrace(t, drag.probe, drag.kind));
+      this.traceRects = targets.map((t) => {
+        const el = body && body.querySelector(`article.tile[data-tile="${CSS.escape(t.id)}"]`);
+        return { id: t.id, rect: el ? el.getBoundingClientRect() : null };
+      }).filter((t) => t.rect);
+      drag.targets = this.traceRects.map((t) => t.id);
+      drag.active = true;
+    },
+    onTraceMove(event) {
+      const drag = this.traceDrag;
+      if (!drag) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - this.traceStart.x, event.clientY - this.traceStart.y) < DRAG_START_PX) return;
+        this.beginTraceDrag();
+      }
+      const x = event.clientX;
+      const y = event.clientY;
+      const hit = this.traceRects.find(({ rect }) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+      drag.over = hit ? hit.id : null;
+    },
+    onTraceUp() {
+      const drag = this.traceDrag;
+      if (drag && drag.active && drag.over) {
+        const target = this.tiles.find((t) => t.id === drag.over);
+        if (target) addTrace(target, drag.probe, drag.kind);
+      } else if (drag && !drag.active) {
+        const tile = this.tiles.find((t) => t.id === drag.tileId);
+        const index = tile ? tile.traces.findIndex((t) => sameTrace(t, drag.probe, drag.kind)) : -1;
+        if (index >= 0) this.selectTrace(tile, index);
+      }
+      this.endTraceDrag();
+    },
+    onTraceKey(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.endTraceDrag();
+    },
+    endTraceDrag() {
+      window.removeEventListener("pointermove", this.onTraceMove);
+      window.removeEventListener("pointerup", this.onTraceUp);
+      window.removeEventListener("pointercancel", this.endTraceDrag);
+      window.removeEventListener("keydown", this.onTraceKey, true);
+      this.traceRects = [];
+      this.traceDrag = null;
+    },
+    // The classes a tile takes while a trace is dragged: trace-target when it accepts the trace,
+    // trace-over as well when the pointer is over it.
+    traceTargetClass(tile) {
+      const drag = this.traceDrag;
+      if (!drag || !drag.active || !drag.targets.includes(tile.id)) return null;
+      return drag.over === tile.id ? ["trace-target", "trace-over"] : "trace-target";
+    },
     // Whether the drop gap shows before tile `index` of `area` (or after its last tile).
     gapAt(area, index) {
       const place = this.drag && this.drag.active ? this.drag.place : null;
@@ -1081,7 +1375,7 @@ export const Workspace = {
     siFormat,
   },
   template: `
-    <section class="workspace" :class="{ dragging: drag && drag.active }">
+    <section class="workspace" :class="{ dragging: (drag && drag.active) || (traceDrag && traceDrag.active) }">
       <div class="panel-head ws-head">
         <span>Workspace</span>
         <span class="spacer"></span>
@@ -1098,13 +1392,15 @@ export const Workspace = {
               <span class="grip" role="img" :title="'Move ' + tileName(tile) + ': drag to another place'" :aria-label="'Move ' + tileName(tile)"><Icon name="drag_indicator"/></span>
               <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
               <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices()" :selected="tile.group" title="X-group: tiles in a group share the time axis"
-                    :label="'X-group of ' + tile.probe" @select="regroup(tile, $event)" />
+                    :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
               <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
               <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
-                      :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tile.probe"><Icon name="width"/></button>
+                      :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
               <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
-                      :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tile.probe"><Icon name="height"/></button>
-              <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="waveState(tile) !== 'ok'" title="Export" :label="'Export ' + tile.probe" @select="exportTile(tile, $event)" />
+                      :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
+              <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
+              <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
+                    :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
               <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
               <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
               <button v-if="shows(tile, 'close')" @click="close(area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
@@ -1128,6 +1424,7 @@ export const Workspace = {
             <div v-else class="tile-body wave">
               <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)"
                             :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                            @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
                             @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
                             @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
                 <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
@@ -1135,13 +1432,14 @@ export const Workspace = {
               <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
               <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
               <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
-              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} is not in the latest run of {{ tileTitle(tile) }}.</div>
+              <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
             </div>
           </template>
         </SplitView>
         <div v-if="drag && drag.overlay" class="drop-overlay" :style="{ left: drag.overlay.left + 'px', top: drag.overlay.top + 'px', width: drag.overlay.width + 'px', height: drag.overlay.height + 'px' }"></div>
       </div>
       <div v-if="drag && drag.active" class="drag-ghost" :style="{ left: drag.x + 12 + 'px', top: drag.y + 12 + 'px' }">{{ drag.label }}</div>
+      <div v-if="traceDrag && traceDrag.active" class="drag-ghost trace-ghost" :class="'tc' + traceDrag.colour" :style="{ left: traceDrag.x + 12 + 'px', top: traceDrag.y + 12 + 'px' }">{{ traceDrag.label }}</div>
     </section>`,
   setup() { return { STATUS_ICON, PROBE_KINDS, UNIT }; },
 };

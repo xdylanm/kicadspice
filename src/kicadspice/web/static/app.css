@@ -5,6 +5,9 @@
   /* Light plot colours: keep in sync with LIGHT_TOKENS in plot.js (used for PNG export). */
   --plot-bg: #ffffff; --plot-grid: #e6e9ee; --plot-axis: #9aa3b2; --plot-text: #4b5563; --plot-trace: #1d4ed8;
   --plot-cursor: #c2410c; --plot-ycursor: #047857; --plot-crosshair: #6b7280;
+  /* Trace palette, in trace order; the first is --plot-trace. Keep in sync with LIGHT_TOKENS.traces. */
+  --plot-trace-0: #1d4ed8; --plot-trace-1: #db2777; --plot-trace-2: #ca8a04; --plot-trace-3: #7c3aed;
+  --plot-trace-4: #111827; --plot-trace-5: #65a30d; --plot-trace-6: #a21caf; --plot-trace-7: #0891b2;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -13,6 +16,8 @@
     --row-hover: #262c36; --row-selected: #26354f; --chip: #2a303b;
     --plot-bg: #11141a; --plot-grid: #232933; --plot-axis: #4b5563; --plot-text: #aab3c2; --plot-trace: #60a5fa;
     --plot-cursor: #fb923c; --plot-ycursor: #34d399; --plot-crosshair: #8b95a5;
+    --plot-trace-0: #60a5fa; --plot-trace-1: #f472b6; --plot-trace-2: #facc15; --plot-trace-3: #a78bfa;
+    --plot-trace-4: #e5e7eb; --plot-trace-5: #a3e635; --plot-trace-6: #e879f9; --plot-trace-7: #22d3ee;
   }
 }
 * { box-sizing: border-box; }
@@ -197,20 +202,54 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .menu-list li.sep { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; }
 .menu-list button[role=menuitemcheckbox] { padding-left: 24px; position: relative; }
 .menu-list button.checked::before { content: "\2713"; position: absolute; left: 8px; }
-.wave .plot-label { position: absolute; top: 4px; margin-left: 4px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; padding: 1px 6px;
-  border-radius: 3px; font: 11px ui-monospace, monospace; background: color-mix(in srgb, var(--plot-bg) 75%, transparent); color: var(--text);
-  pointer-events: none; white-space: nowrap; }
-.wave .plot-label .hover { margin-left: 10px; }
-.wave .readout { flex: none; display: flex; gap: 10px; padding: 1px 6px; border-top: 1px solid var(--border); background: var(--panel);
-  font: 11px ui-monospace, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
-.wave .readout b { font-weight: 600; color: var(--muted); margin-right: 4px; }
+/* The plot label: the study and the pointer position in the band above the plotting area (see
+   LABEL_BAND in plot.js), and the chips as a legend from the plotting area's top-right corner, one
+   per row, right-aligned. The head stays on one line and rides over the legend when the plot is
+   narrow. Both pass pointer input to the plot beneath, except on the chips. */
+.wave .plot-label { position: absolute; margin: 0 4px; overflow: hidden; padding: 1px 6px; border-radius: 3px; font: 11px ui-monospace, monospace;
+  background: color-mix(in srgb, var(--plot-bg) 75%, transparent); color: var(--text); pointer-events: none;
+  display: flex; align-items: center; column-gap: 8px; }
+.wave .plot-label.head { top: 2px; z-index: 2; white-space: nowrap; }
+.wave .plot-label.chips { z-index: 1; flex-direction: column; align-items: flex-end; row-gap: 1px; max-width: calc(100% - 12px); }
+.wave .plot-label .id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Fixed-width fields (see .readout .f) so the label does not shift as the pointer moves. */
+.wave .plot-label .pos { flex: none; display: inline-flex; align-items: center; white-space: nowrap; }
+.wave .plot-label .pos .ring { color: var(--trace); margin-right: 4px; }
+.wave .plot-label .pos .f { display: inline-block; text-align: right; }
+.wave .plot-label .pos .f.t { min-width: 8ch; }
+.wave .plot-label .pos .f.v { min-width: 9ch; }
+.wave .plot-label .pos.blank .f { text-align: center; }
+/* Trace colours by palette index, for chips, readout names and the drag ghost. */
+.tc0 { --trace: var(--plot-trace-0); } .tc1 { --trace: var(--plot-trace-1); } .tc2 { --trace: var(--plot-trace-2); } .tc3 { --trace: var(--plot-trace-3); }
+.tc4 { --trace: var(--plot-trace-4); } .tc5 { --trace: var(--plot-trace-5); } .tc6 { --trace: var(--plot-trace-6); } .tc7 { --trace: var(--plot-trace-7); }
+.trace-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 2px; padding: 0 1px 0 4px; border-radius: 3px; white-space: nowrap;
+  border: 1px solid transparent; cursor: grab; touch-action: none; user-select: none; }
+.trace-chip .name { color: var(--trace); font-weight: 600; }
+.trace-chip .note { margin-left: 4px; color: var(--muted); font-style: italic; }
+.trace-chip.selected { border-color: var(--trace); }
+.trace-chip.hidden { opacity: .5; }
+.trace-chip.absent .name { text-decoration: line-through; }
+.trace-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.trace-chip .chip-btn { display: inline-flex; align-items: center; padding: 0 1px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
+.trace-chip .chip-btn:hover:not(:disabled) { background: transparent; color: var(--text); }
+/* Dragging a trace: tiles that accept it are outlined, the one under the pointer more strongly. */
+.tile.trace-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.tile.trace-target.trace-over { outline-style: solid; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.drag-ghost.trace-ghost { color: var(--trace); border-color: var(--trace); font-weight: 600; }
+/* The readout: a grid of the cursor line and, while the X cursors are shown, the selected trace's
+   line; each label and each value has its own column, right-aligned, so both lines line up. */
+.wave .readout { flex: none; display: grid; justify-items: end; align-items: baseline; padding: 1px 6px 1px 0; border-top: 1px solid var(--border);
+  background: var(--panel); font: 11px ui-monospace, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; line-height: 1.4; }
+.wave .readout b { font-weight: 600; color: var(--muted); padding: 0 4px 0 10px; }
 /* Fixed-width fields (monospace ch) so the line does not shift as values change: siFormat gives at
    most 4 significant digits, so a time is at most 8 characters (-999.9ms) and a value at most 9 (≈-999.9mV). */
-.wave .readout .f { display: inline-block; text-align: right; }
+.wave .readout .f { text-align: right; }
 .wave .readout .f.t { min-width: 8ch; }
 .wave .readout .f.v { min-width: 9ch; }
-.wave .readout .xc b { color: var(--plot-cursor); }
-.wave .readout .yc b { color: var(--plot-ycursor); }
+.wave .readout b.xc { color: var(--plot-cursor); }
+.wave .readout b.yc { color: var(--plot-ycursor); }
+.wave .readout .tname { justify-self: start; padding-left: 6px; color: var(--trace); font-weight: 600; }
+.wave .readout .full { grid-column: 1 / -1; justify-self: start; padding-left: 6px; }
 .wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }
 .wave .notice button { padding: 0 6px; margin-left: auto; }
 

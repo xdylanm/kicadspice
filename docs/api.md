@@ -20,8 +20,9 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
 | `GET /api/runs/{run_id}/waveform?probe=&kind=&width=&t0=&t1=` | one probe's samples in a time window (below) |
+| `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below) |
 | `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below) |
-| `GET /api/runs/{run_id}/csv?probe=&kind=&t0=&t1=` | one probe's full-resolution samples as a CSV download (below) |
+| `GET /api/runs/{run_id}/csv?probe=&kind=&t0=&t1=` | full-resolution samples of one or more probes as a CSV download (below) |
 | `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
 | `GET /api/simulator` | `{"compatibility": {"dialects": [{"flag", "label"}], "whole": "a"}}`: the compatibility choices for the settings editor |
 | `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
@@ -79,6 +80,22 @@ otherwise each pixel column's minimum and maximum sample, in time order
 reaches the edges. An unknown or replaced `run_id`, or a probe the run did not
 record, is a `404`.
 
+`waveforms` does the same for 1 to 16 `traces` `{"probe", "kind"?}` at once and
+returns `{"run_id", "t0", "t1", "decimated", "points", "time", "traces":
+[{"probe", "kind", "values"}]}`, one `values` array per trace in request order,
+each as long as `time`. When decimating, it keeps every trace's minimum and
+maximum per column, so `time` holds at most `2 × width` samples per trace (plus
+the two edges), and every value is a recorded sample. A probe the run did not
+record is a `404` naming it; an empty list, more than 16 traces or a missing
+`width` is a `422`.
+
+```json
+{"run_id": "4bc2…", "t0": 0, "t1": 2e-06, "decimated": false, "points": 283,
+ "time": [0.0, 2e-09, …],
+ "traces": [{"probe": "/Vout", "kind": "voltage", "values": [5.0, 5.0, …]},
+            {"probe": "Q1:c", "kind": "current", "values": [5e-12, 5e-12, …]}]}
+```
+
 `measure` works on the full-resolution samples, joined by straight lines. For
 each of `times` (at most 16) it returns the interpolated value, or `null`
 outside the run. With a `gate` `{"t0", "t1"}` (`t0 < t1`) it returns the
@@ -101,7 +118,11 @@ is always `[]`. Nothing is written.
 `text/csv` with a `time,<probe>` header, the same format and file name
 (`Content-Disposition: attachment; filename="<kebab-name>_<type>_<probe>.csv"`, unsafe
 probe characters replaced by `_`; the study name as it was when the study ran) as `kicadspice run`. A window with no samples gives
-only the header. Nothing is written on the server.
+only the header. Nothing is written on the server. Repeat `probe` for several
+columns, in order; `kind` is given once for all of them or once per probe (any
+other count is a `400`). The file name then joins the probes with `_`:
+`?probe=/Vin&probe=Q1:c&kind=voltage&kind=current` gives `time,/Vin,I(Q1:c)` in
+`transient-analysis_tran__Vin_I_Q1_c_.csv`.
 
 `stimulus/functions` lists each function in SPICE order, as the UI's editor
 uses it: `{"name", "points", "random", "params": [{"name", "label",
@@ -137,10 +158,14 @@ curl -s -X POST http://127.0.0.1:8000/api/projects/run \
   -H 'Content-Type: application/json' \
   -d '{"path": "basic_R_divider/basic_R_divider.kicad_sch", "study_id": "op"}'
 curl -s 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveform?probe=/Vout&width=800&t0=0&t1=1e-6'
+curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveforms \
+  -H 'Content-Type: application/json' \
+  -d '{"traces": [{"probe": "/Vout"}, {"probe": "Q1:c", "kind": "current"}], "width": 800}'
 curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/measure \
   -H 'Content-Type: application/json' \
   -d '{"probe": "/Vout", "times": [5e-7, 3e-6], "gate": {"t0": 2e-7, "t1": 1.2e-6}}'
 curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vout'   # saves transient-analysis_tran__Vout.csv
+curl -s -OJ 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/csv?probe=/Vin&probe=/Vout'   # saves transient-analysis_tran__Vin__Vout.csv
 curl -s http://127.0.0.1:8000/api/simulator
 curl -s http://127.0.0.1:8000/api/stimulus/functions
 curl -s -X POST http://127.0.0.1:8000/api/stimulus/preview \
