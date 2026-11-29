@@ -530,18 +530,55 @@ In the UI:
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-8. Results appear in the **workspace** as tiles, in a **tab per study**. The
-   tab strip along its top shows each study as `Bias · op`, with its run
+8. Results appear in the **workspace** as tiles, in a **tab per study**. A
+   tab strip shows each study as `Bias · op`, with its run
    status (spinning while it runs, a check after a successful run, an error
-   mark after a failed one). Tabs can't be closed; a study added in the UI
-   gets a tab at the end. When the tabs don't fit, the strip scrolls sideways.
-   The tabs and the study list are linked: selecting a study in the list
-   shows its tab, and clicking a tab selects its study (unsaved edits are
-   kept). Running a study brings its tab forward as the run starts; **Run
-   selected** and **Run all** bring the first study's tab forward and then
-   leave the tabs alone, so you can look at another tab during the batch.
-   Drag a tab along the strip to reorder the tabs (Escape, or letting go away
-   from the strip, cancels); this doesn't change the study list or the config.
+   mark after a failed one). Tabs can't be closed. When the tabs don't fit,
+   the strip scrolls sideways.
+
+   **Panes.** The workspace can be split into **panes**, side by side or
+   stacked, like editor groups in VS Code, so you can look at two studies at
+   once. Each pane has its own tab strip, shows its own active tab below it,
+   and has its own **+ Add tile…** and split menu. Every study's tab is in
+   exactly one pane. Drag the line between two panes to resize them; panes
+   keep their proportions when the window is resized. The workspace is at
+   most 3 × 3 panes (counted separately from each tab's areas).
+
+   One pane is **active**: the one you last pressed (anywhere in it: a tab, a
+   tile control or a chart, which still does what it does), or the one whose
+   tab was last activated. Its strip has an accent line along its top. The
+   active pane's active tab is the study selected in the list: pressing a
+   pane, or clicking a tab, selects its study (unsaved edits are kept), and
+   selecting a study in the list activates its tab in whichever pane holds it
+   and makes that pane active. A study added in the UI gets its tab at the end
+   of the active pane's strip. Running a study brings its tab forward, in its
+   pane, as the run starts; **Run selected** and **Run all** bring the first
+   study's tab forward and then leave the tabs alone, so you can look at
+   another tab during the batch.
+
+   **Moving tabs.** Drag a tab to reorder its strip or to move it to another
+   pane. While you drag, the place it would go is highlighted:
+
+   | Drop on | Result |
+   |---|---|
+   | a pane's strip (a bar marks the spot) | the tab goes there among that pane's tabs |
+   | a pane's body (the whole pane lights up) | the tab goes to the end of that pane's strip |
+   | the left, right, top or bottom edge of a pane's body (half the pane lights up) | the pane splits in two, with the tab in a new pane on that side |
+   | the left, right, top or bottom edge of the workspace | the tab goes into a new pane along that whole edge |
+
+   The moved tab becomes active in its pane, and that pane becomes active. A
+   new pane takes an equal share of the split it joins. A pane disappears when
+   its last tab moves out (unless it is the only pane), and the others take
+   its space. Places that would change nothing (a pane's only tab onto its own
+   pane, say) or break 3 × 3 aren't offered. Escape, or letting go where
+   nothing is highlighted, cancels. A moved tab keeps its tiles, zoom, cursors
+   and selected traces. Moving or reordering tabs doesn't change the study
+   list or the config.
+
+   The **split menu** (the split-screen icon at the right end of each strip)
+   offers **Split right** and **Split down**, which move the pane's active tab
+   into a new pane beside or below it. They're disabled while the pane has one
+   tab, or when the split would break 3 × 3.
 
    Running an `op` study whose tab has no tile adds a values tile at the end
    of the tab's bottom-right area (see below): a table of each probed net's
@@ -553,8 +590,8 @@ In the UI:
    be run from the UI. Each tile has a side bar on its left edge
    with its run status and its controls: use the up and down arrows to reorder,
    &times; to close, and drag the gap between tiles to resize. **+ Add tile…** at
-   the right of the tab strip brings back a closed tile of the active tab's
-   study: its values tile for an `op` study, or, for a `tran` study, any probe
+   the right of each pane's tab strip brings back a closed tile of that pane's
+   active tab's study: its values tile for an `op` study, or, for a `tran` study, any probe
    no chart in the tab shows (one at a time); it is disabled when every tile
    is shown. When a tile is too
    short for all its controls, the ones that don't fit move into the **…** menu
@@ -566,7 +603,7 @@ In the UI:
    like editor groups in VS Code. Each area stacks its tiles; the up and down
    arrows reorder tiles within their area. To move a tile elsewhere, drag it by
    the grip (⠿) at the top of its side bar, or by any empty part of the bar.
-   A tile stays in its own tab. While you drag, the place it would go is highlighted:
+   A tile stays in its own tab (no other tab or pane accepts it). While you drag, the place it would go is highlighted:
 
    | Drop on | Result |
    |---|---|
@@ -580,7 +617,7 @@ In the UI:
    a row beneath both. A new area takes an equal share. Each tab is at
    most 3 × 3: no line across it, either way, crosses more than 3 areas, so
    places that would break this aren't offered. Escape, or letting go where
-   nothing is highlighted (the tab strip included), cancels. Drag the gaps between areas to resize
+   nothing is highlighted (a tab strip or another pane included), cancels. Drag the gaps between areas to resize
    them. An area disappears when its last tile is moved out or closed. Tiles
    added by a run or by **+ Add tile…** go at the end of the bottom-right
    area of the study's tab. Waveform tiles in an area line up their value axes; other areas keep
@@ -658,11 +695,15 @@ In the UI:
    is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
    is written on the server. Several traces join their names:
    `step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
-8. The workspace layout (the tab order and the active tab, and in each tab
+8. The workspace layout (the panes and their sizes, which pane is active,
+   each pane's tabs in order and its active tab, and in each tab
    the areas and their sizes, tiles, their traces, which
    are hidden and which is selected, x-groups, order, heights) is kept by the browser for each project (never in the
    config file) and restored when you reopen the project. Studies added to
-   the config outside the UI get empty tabs at the end. A layout from before
+   the config outside the UI get empty tabs at the end of the active pane's
+   strip; tabs of studies removed outside the UI are dropped, along with any
+   pane left empty. A layout from before panes opens as a single pane with
+   its tabs in their order. A layout from before
    study tabs opens as one tab per study, in config order, each holding its
    study's tiles in the arrangement they had (an x-group shared by several
    studies becomes one group per study). A

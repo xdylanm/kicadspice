@@ -1,10 +1,12 @@
 // The results workspace: a layout model of tiles (plain functions, no DOM) and the components
-// that render it. Each study has a tab of its own holding its tiles in a split tree of areas.
+// that render it. Each study has a tab of its own holding its tiles in a split tree of areas, and
+// the tabs sit in the tab strips of panes, which split the workspace as areas split a tab.
 //
-// layout = { version: 3, panes, trees }
-// panes  = { type: "pane", id, tabs: [studyId, ...], active: studyId | null }
-//          the tab strip: its order and its active tab (one pane for now; panes side by side will
-//          make this a split tree whose leaves are panes, so the trees are kept apart from it)
+// layout = { version: 4, panes: pnode, activePane: paneId, trees }
+// pnode  = { type: "split", dir: "row" | "column", children: [pnode, ...], sizes: [weight, ...] }
+//        | { type: "pane", id, tabs: [studyId, ...], active: studyId | null }
+//          the pane tree: each pane's tab strip (its order and its active tab). activePane names the
+//          pane whose strip shows the accent; its active tab is the study selected in the list.
 // trees  = { [studyId]: node | null }                   each tab's split tree (null: an empty tab)
 // node   = { type: "split", dir: "row" | "column", children: [node, ...], sizes: [weight, ...] }
 //        | { type: "area", id, tiles: [tile, ...], sizes: [weight, ...] }
@@ -20,26 +22,34 @@
 // A "row" split puts its children side by side, a "column" split stacks them; an area stacks its
 // tiles. `sizes` are flex weights, so parts keep their proportions when the window is resized.
 // Every edit ends with normalise(), so the tree has no empty areas, no split with one child, and
-// alternates direction from level to level. The tree functions below take one tab's tree root.
-// Every tile is in its own study's tree, tile ids are unique across the layout, and an x-group's
-// tiles all belong to one study.
+// alternates direction from level to level. The tree functions below take one tree's root, and
+// treat any node that is not a split as a leaf, so they serve a tab's areas and the panes alike
+// (normalisePanes removes empty panes rather than empty areas). Every tile is in its own study's
+// tree, tile ids are unique across the layout, and an x-group's tiles all belong to one study.
+// Every study's tab is in exactly one pane, and no pane is empty unless it is the only one.
+// Moving a tab between panes edits two panes' `tabs` and nothing else: `trees` is kept apart.
 //
-// Version 2 (one tree for every study's tiles) loads as one tab per study, each keeping its tiles'
-// arrangement; version 1 (a single column of tiles) loads as one area of version 2.
-import { nextTick } from "./vendor/vue.esm-browser.prod.js";
+// Version 3 (one pane, as the root of `panes`) loads as that single pane. Version 2 (one tree for
+// every study's tiles) loads as one tab per study, each keeping its tiles' arrangement; version 1
+// (a single column of tiles) loads as one area of version 2.
+import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, siFormat } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 
-export const LAYOUT_VERSION = 3;
+export const LAYOUT_VERSION = 4;
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 // Study types the UI can run.
 export const RUNNABLE_TYPES = ["op", "tran"];
-// The most areas a straight line across a tab may cross, across and down.
+// The most areas a straight line across a tab may cross, across and down; and likewise the most
+// panes a line across the workspace may cross (the two are counted separately).
 export const CAP = 3;
 // The smallest a part may be resized to: across (width) and down (height), in CSS px.
 const MIN_ACROSS_PX = 120;
 const MIN_DOWN_PX = 80;
+// The smallest a pane may be resized to, across and down, in CSS px.
+const MIN_PANE_ACROSS_PX = 200;
+const MIN_PANE_DOWN_PX = 140;
 // Side bar geometry, in CSS px (keep in step with .tile-bar in app.css): its vertical padding, the
 // grip and the status slots (each with its gap) and each control (with its gap).
 const BAR_PAD = 6;
@@ -59,6 +69,9 @@ const AREA_BAND_PX = 80;
 const TAB_SLACK_PX = 16;
 const TAB_EDGE_PX = 32;
 const TAB_SCROLL_PX = 12;
+// Dragging a tab onto a pane's body: the widest the band along each of its edges may be (a third of
+// the pane's width or height otherwise); in that band the tab splits the pane.
+const PANE_BAND_PX = 120;
 
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `t${Date.now()}${Math.random().toString(16).slice(2)}`);
 const isText = (v) => typeof v === "string";
@@ -67,42 +80,94 @@ const sum = (values) => values.reduce((a, b) => a + b, 0);
 const mean = (values) => (values.length ? sum(values) / values.length : 1);
 const goodWeight = (w) => typeof w === "number" && Number.isFinite(w) && w > 0;
 
+export const newPane = (tabs = [], active = tabs.length ? tabs[0] : null) => ({ type: "pane", id: newId(), tabs, active });
+
 export function emptyLayout() {
-  return { version: LAYOUT_VERSION, panes: { type: "pane", id: newId(), tabs: [], active: null }, trees: {} };
+  const pane = newPane();
+  return { version: LAYOUT_VERSION, panes: pane, activePane: pane.id, trees: {} };
 }
 
-// Reconcile the tabs with the config's studies (in place; returns the layout): a study with no tab
-// gets an empty one at the end of the strip, a tab whose study is gone is dropped with its tree,
-// and an active tab that is gone falls back to the tab at the same place, else the last.
+// Every leaf of a tree, in order (depth first: left to right, top to bottom): its areas for a tab's
+// tree, its panes for the pane tree.
+function leaves(root) {
+  if (!root) return [];
+  return root.type !== "split" ? [root] : root.children.flatMap(leaves);
+}
+
+// Every pane, in tree order, and lookups: the pane holding a study's tab, and a pane by its id.
+export const allPanes = (root) => leaves(root);
+export const paneOf = (layout, studyId) => allPanes(layout.panes).find((pane) => pane.tabs.includes(studyId)) || null;
+export const findPane = (layout, paneId) => allPanes(layout.panes).find((pane) => pane.id === paneId) || null;
+// The active pane (the first pane when activePane names none) and its active tab.
+export const activePaneOf = (layout) => findPane(layout, layout.activePane) || allPanes(layout.panes)[0] || null;
+export function activeTabOf(layout) {
+  const pane = activePaneOf(layout);
+  return pane && pane.tabs.includes(pane.active) ? pane.active : null;
+}
+// Make study `studyId`'s tab the active tab of its pane, and that pane the active one (in place).
+// Returns the pane, or null when the study has no tab.
+export function showTab(layout, studyId) {
+  const pane = paneOf(layout, studyId);
+  if (!pane) return null;
+  if (pane.active !== studyId) pane.active = studyId;
+  if (layout.activePane !== pane.id) layout.activePane = pane.id;
+  return pane;
+}
+
+// Tidy the pane tree in place and return its new root: empty panes are removed as normalise()
+// removes empty areas, unless that leaves none, when the first pane is kept (empty).
+export function normalisePanes(root) {
+  const first = leaves(root)[0];
+  return normalise(root, (pane) => !pane.tabs.length) || first;
+}
+
+// Reconcile the tabs with the config's studies (in place; returns the layout):
+// - a tab whose study is gone (or that repeats an earlier tab) is dropped with its tree, and a pane
+//   left empty is removed (see normalisePanes);
+// - an activePane that names no pane falls back to the first pane in tree order;
+// - a study with no tab gets an empty one at the end of the active pane's strip;
+// - each pane's active tab, when it is gone, falls back to the tab at the same place, else the last.
 export function syncTabs(layout, studies) {
   const ids = studies.map((s) => s.id);
   const known = new Set(ids);
-  const pane = layout.panes;
-  const before = pane.tabs;
-  const tabs = before.filter((id, i) => known.has(id) && before.indexOf(id) === i);
-  for (const id of ids) if (!tabs.includes(id)) tabs.push(id);
+  const seen = new Set();
+  const before = new Map();
+  for (const pane of allPanes(layout.panes)) {
+    before.set(pane, pane.tabs);
+    const tabs = pane.tabs.filter((id) => known.has(id) && !seen.has(id) && seen.add(id));
+    if (tabs.length !== pane.tabs.length) pane.tabs = tabs;
+  }
+  const panes = normalisePanes(layout.panes);
+  if (panes !== layout.panes) layout.panes = panes;
+  const active = activePaneOf(layout);
+  if (layout.activePane !== active.id) layout.activePane = active.id;
+  const added = ids.filter((id) => !seen.has(id));
+  if (added.length) active.tabs = [...active.tabs, ...added];
   for (const id of Object.keys(layout.trees)) if (!known.has(id)) delete layout.trees[id];
-  for (const id of tabs) if (!(id in layout.trees)) layout.trees[id] = null;
-  if (!tabs.includes(pane.active)) {
-    const at = Math.max(0, before.indexOf(pane.active));
+  for (const id of ids) if (!(id in layout.trees)) layout.trees[id] = null;
+  for (const pane of allPanes(layout.panes)) {
+    const { tabs } = pane;
+    if (tabs.includes(pane.active)) continue;
+    const old = before.get(pane) || tabs;
+    const at = Math.max(0, old.indexOf(pane.active));
     pane.active = tabs.length ? tabs[Math.min(at, tabs.length - 1)] : null;
   }
-  if (tabs.join("\u0000") !== before.join("\u0000")) pane.tabs = tabs;
   return layout;
 }
 
 export const newArea = (tiles = [], sizes = tiles.map(() => 1)) => ({ type: "area", id: newId(), tiles, sizes });
 
-// Tidy a tree in place and return its new root (null when no tile is left): empty areas are removed,
-// a split with one child is replaced by that child, and a split inside a split of the same direction
-// is merged into it, its weights scaled to fill the slot it had.
-export function normalise(node) {
+// Tidy a tree in place and return its new root (null when every leaf is empty): empty leaves are
+// removed (`isEmpty`: by default an area with no tiles), a split with one child is replaced by that
+// child, and a split inside a split of the same direction is merged into it, its weights scaled to
+// fill the slot it had.
+export function normalise(node, isEmpty = (leaf) => !leaf.tiles.length) {
   if (!node) return null;
-  if (node.type === "area") return node.tiles.length ? node : null;
+  if (node.type !== "split") return isEmpty(node) ? null : node;
   const children = [];
   const sizes = [];
   node.children.forEach((child, i) => {
-    const kept = normalise(child);
+    const kept = normalise(child, isEmpty);
     if (!kept) return;
     const weight = node.sizes[i];
     if (kept.type === "split" && kept.dir === node.dir) {
@@ -121,10 +186,7 @@ export function normalise(node) {
 }
 
 // Every area, in order (depth first: left to right, top to bottom).
-export function allAreas(root) {
-  if (!root) return [];
-  return root.type === "area" ? [root] : root.children.flatMap(allAreas);
-}
+export const allAreas = (root) => leaves(root);
 export const allTiles = (root) => allAreas(root).flatMap((area) => area.tiles);
 export const areaOf = (root, tileId) => allAreas(root).find((area) => area.tiles.some((tile) => tile.id === tileId)) || null;
 export const findArea = (root, areaId) => allAreas(root).find((area) => area.id === areaId) || null;
@@ -142,14 +204,14 @@ function parentOf(root, node) {
   return null;
 }
 
-// How many areas a line across (left to right) or down (top to bottom) the node crosses at most.
+// How many leaves (areas or panes) a line across (left to right) or down (top to bottom) the node crosses at most.
 export function across(node) {
-  if (node.type === "area") return 1;
+  if (node.type !== "split") return 1;
   const counts = node.children.map(across);
   return node.dir === "row" ? sum(counts) : Math.max(...counts);
 }
 export function down(node) {
-  if (node.type === "area") return 1;
+  if (node.type !== "split") return 1;
   const counts = node.children.map(down);
   return node.dir === "column" ? sum(counts) : Math.max(...counts);
 }
@@ -160,6 +222,13 @@ export function shapeKey(node) {
   if (!node) return "";
   if (node.type === "area") return `[${node.tiles.map((tile) => tile.id).join(",")}]`;
   return `${node.dir}(${node.children.map(shapeKey).join(" ")})`;
+}
+// Likewise for the pane tree: the panes' arrangement and each pane's tabs in order, ignoring pane
+// ids, sizes and active tabs.
+export function paneShapeKey(node) {
+  if (!node) return "";
+  if (node.type === "pane") return `[${node.tabs.join(",")}]`;
+  return `${node.dir}(${node.children.map(paneShapeKey).join(" ")})`;
 }
 
 export const traceKey = (trace) => `${trace.kind}:${trace.probe}`;
@@ -289,40 +358,79 @@ function readShared(value) {
   return root;
 }
 
-// A stored version 3 layout's pane and trees. A tree that exceeds the cap becomes an empty tab, and
-// tiles kept under another study's tree are dropped.
-function readTabs(value) {
-  const pane = value.panes;
-  if (!pane || pane.type !== "pane" || !Array.isArray(pane.tabs) || !value.trees || typeof value.trees !== "object") throw new Malformed();
+// A stored pane tree, read strictly as readNode reads a tab's tree: a pane needs a unique id and a
+// list of tabs; tabs that are not ids are dropped, and an active tab that is not an id reads as null.
+function readPanes(node, ids) {
+  if (!node || typeof node !== "object") throw new Malformed();
+  if (node.type === "pane") {
+    if (!isText(node.id) || ids.has(node.id) || !Array.isArray(node.tabs)) throw new Malformed();
+    ids.add(node.id);
+    return { type: "pane", id: node.id, tabs: node.tabs.filter(isText), active: isText(node.active) ? node.active : null };
+  }
+  if (node.type !== "split" || (node.dir !== "row" && node.dir !== "column") || !Array.isArray(node.children) || !node.children.length) throw new Malformed();
+  const children = node.children.map((child) => readPanes(child, ids));
+  const sizesOk = Array.isArray(node.sizes) && node.sizes.length === children.length && node.sizes.every(goodWeight);
+  return { type: "split", dir: node.dir, children, sizes: sizesOk ? [...node.sizes] : children.map(() => 1) };
+}
+
+// A stored layout's trees, read for version 3 and 4 alike. A tree that exceeds the cap becomes an
+// empty tab, and tiles kept under another study's tree are dropped. `order` (the tabs, pane by
+// pane) decides which study keeps a shared x-group's id.
+function readTrees(stored, order) {
+  if (!stored || typeof stored !== "object") throw new Malformed();
   const ids = new Set();
   const trees = {};
-  for (const [study, node] of Object.entries(value.trees)) {
+  for (const [study, node] of Object.entries(stored)) {
     if (node === null) { trees[study] = null; continue; }
     const tree = readNode(node, ids);
     keepTiles(tree, (tile) => tile.study === study);
     const root = normalise(tree);
     trees[study] = withinCap(root) ? root : null;
   }
-  const tabs = pane.tabs.filter(isText);
-  splitGroups(trees, [...tabs, ...Object.keys(trees).filter((id) => !tabs.includes(id))]);
-  return { panes: { type: "pane", id: isText(pane.id) ? pane.id : newId(), tabs, active: isText(pane.active) ? pane.active : null }, trees };
+  splitGroups(trees, [...order, ...Object.keys(trees).filter((id) => !order.includes(id))]);
+  return trees;
 }
 
-// A stored layout, reconciled with the config's studies (see syncTabs); empty tabs when it is
-// missing, from an unknown version, or malformed. Versions 1 and 2 become one tab per study in
-// config order (see splitShared). An active tab whose study is not in the config is replaced by
-// the first tab.
+// A stored version 3 or 4 layout's panes, active pane and trees. Version 3's single pane becomes
+// the root of the pane tree, and the active pane. A version 4 pane tree that exceeds the cap
+// becomes a single pane holding its tabs in tree order, with the active pane's active tab.
+function readTabs(value) {
+  let panes;
+  let activePane;
+  if (value.version === 3) {
+    const pane = value.panes;
+    if (!pane || pane.type !== "pane" || !Array.isArray(pane.tabs)) throw new Malformed();
+    panes = { type: "pane", id: isText(pane.id) ? pane.id : newId(), tabs: pane.tabs.filter(isText), active: isText(pane.active) ? pane.active : null };
+    activePane = panes.id;
+  } else {
+    panes = normalise(readPanes(value.panes, new Set()), () => false);
+    activePane = isText(value.activePane) ? value.activePane : null;
+    if (!withinCap(panes)) {
+      const all = allPanes(panes);
+      const active = all.find((pane) => pane.id === activePane) || all[0];
+      panes = newPane(all.flatMap((pane) => pane.tabs), active.active);
+      activePane = panes.id;
+    }
+  }
+  const trees = readTrees(value.trees, allPanes(panes).flatMap((pane) => pane.tabs));
+  return { panes, activePane, trees };
+}
+
+// A stored layout, reconciled with the config's studies (see syncTabs); a single pane of empty
+// tabs when it is missing, from an unknown version, or malformed. Versions 1 and 2 become one tab
+// per study in config order (see splitShared); version 3 becomes a single pane. A pane's active
+// tab whose study is not in the config is replaced by that pane's first tab.
 export function parseLayout(value, studies = []) {
-  const layout = emptyLayout();
+  let layout = emptyLayout();
   if (value && typeof value === "object") {
     try {
       if (value.version === 1 || value.version === 2) layout.trees = splitShared(readShared(value), studies);
-      else if (value.version === LAYOUT_VERSION) Object.assign(layout, readTabs(value));
+      else if (value.version === 3 || value.version === LAYOUT_VERSION) layout = { ...layout, ...readTabs(value) };
     } catch (error) {
       if (!(error instanceof Malformed)) throw error;
     }
   }
-  if (!studies.some((s) => s.id === layout.panes.active)) layout.panes.active = null;
+  for (const pane of allPanes(layout.panes)) if (!studies.some((s) => s.id === pane.active)) pane.active = null;
   return syncTabs(layout, studies);
 }
 
@@ -507,6 +615,102 @@ export function dropCandidates(root, tileId) {
 // The candidates that are offered as themselves.
 export const offeredPlaces = (root, tileId) => dropCandidates(root, tileId).filter((c) => c.offer === c.place).map((c) => c.place);
 
+// Dropping a dragged tab. A place is one of
+//   { kind: "strip", pane, index }  insert into pane `pane`'s (an id) tabs before its tab `index`
+//                                   (counted before the dragged tab is taken out), or after its last;
+//   { kind: "body", pane }          append to pane `pane`'s tabs;
+//   { kind: "split", pane, side }   split pane `pane` and put the tab in a new pane on its "left",
+//                                   "right", "top" or "bottom";
+//   { kind: "edge", side }          a new pane along the workspace's "left", "right", "top" or
+//                                   "bottom" edge, spanning it.
+
+// Put `fresh` beside `node` on `side` in the tree `root` (changed in place) and return the new
+// root: it joins `node`'s parent with an equal share when that split runs the same way, else `node`
+// becomes a split of two equal parts in the slot it had. Without a node, beside the whole root.
+function besideNode(root, node, fresh, side) {
+  const dir = side === "left" || side === "right" ? "row" : "column";
+  const first = side === "left" || side === "top";
+  const parent = node ? parentOf(root, node) : null;
+  const target = node || root;
+  const holder = node ? parent : root.type === "split" ? root : null;
+  if (holder && holder.dir === dir) {
+    const at = node ? holder.children.indexOf(node) + (first ? 0 : 1) : first ? 0 : holder.children.length;
+    holder.sizes.splice(at, 0, mean(holder.sizes));
+    holder.children.splice(at, 0, fresh);
+    return root;
+  }
+  const split = { type: "split", dir, children: first ? [fresh, target] : [target, fresh], sizes: [1, 1] };
+  if (!parent) return split;
+  parent.children.splice(parent.children.indexOf(target), 1, split);
+  return root;
+}
+
+// Move tab `tabId` to `place` and return a new layout (its pane tree a copy, its trees shared),
+// normalised, with the tab active in the pane it lands in and that pane active; null when the tab
+// or the place's pane does not exist. The pane the tab leaves activates the tab at the same place,
+// else its last, and is removed when it is left empty.
+export function applyTabDrop(layout, tabId, place) {
+  const panes = cloneTree(layout.panes);
+  const next = { ...layout, panes };
+  const source = paneOf(next, tabId);
+  if (!source) return null;
+  const from = source.tabs.indexOf(tabId);
+  source.tabs.splice(from, 1);
+  if (source.active === tabId) source.active = source.tabs.length ? source.tabs[Math.min(from, source.tabs.length - 1)] : null;
+  let target;
+  if (place.kind === "strip" || place.kind === "body") {
+    target = findPane(next, place.pane);
+    if (!target) return null;
+    let index = place.kind === "body" ? target.tabs.length : Math.min(place.index, target.tabs.length + (target === source ? 1 : 0));
+    if (target === source && place.kind === "strip" && from < index) index -= 1;
+    target.tabs.splice(index, 0, tabId);
+  } else {
+    let node = null;
+    if (place.kind === "split") {
+      node = findPane(next, place.pane);
+      if (!node) return null;
+    }
+    target = newPane([tabId]);
+    next.panes = besideNode(panes, node, target, place.side);
+  }
+  target.active = tabId;
+  next.panes = normalisePanes(next.panes);
+  next.activePane = target.id;
+  return next;
+}
+
+// Every place a drag of tab `tabId` lists, in order: each pane's strip positions, the workspace's
+// edges, each pane's edges, then each pane's body other than the tab's own. Each candidate is
+// simulated on a copy of the panes; `offer` is the place to use when the pointer is over this
+// candidate: itself when its result is within the cap, changes the panes and is the first with that
+// result; an earlier candidate with the same result; or null. Unlike areas, a pane's top and
+// bottom edges are listed, since a pane does not stack its tabs.
+export function tabDropCandidates(layout, tabId) {
+  const current = paneShapeKey(layout.panes);
+  const panes = allPanes(layout.panes);
+  const own = paneOf(layout, tabId);
+  const sides = ["left", "right", "top", "bottom"];
+  const places = [];
+  for (const pane of panes) for (let index = 0; index <= pane.tabs.length; index += 1) places.push({ kind: "strip", pane: pane.id, index });
+  for (const side of sides) places.push({ kind: "edge", side });
+  for (const pane of panes) for (const side of sides) places.push({ kind: "split", pane: pane.id, side });
+  for (const pane of panes) if (pane !== own) places.push({ kind: "body", pane: pane.id });
+  const kept = new Map();
+  return places.map((place) => {
+    const result = applyTabDrop(layout, tabId, place);
+    const key = result ? paneShapeKey(result.panes) : current;
+    let offer = null;
+    if (result && key !== current && withinCap(result.panes)) {
+      if (!kept.has(key)) kept.set(key, place);
+      offer = kept.get(key);
+    }
+    return { place, key, offer };
+  });
+}
+
+// The tab drop candidates that are offered as themselves.
+export const offeredTabPlaces = (layout, tabId) => tabDropCandidates(layout, tabId).filter((c) => c.offer === c.place).map((c) => c.place);
+
 // A probe name made safe for a file name, as the CLI does for its CSV files.
 export const sanitizeName = (name) => String(name).replace(/[^A-Za-z0-9._-]/g, "_");
 // Lower-case name with each run of other characters as one "-", trimmed; the id if nothing is left.
@@ -547,7 +751,8 @@ const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
 // A button that opens a list of choices beside it. items: [[value, label, opts?], ...]; `selected`,
 // when given, marks the current value. opts: { checked (a check box item when given), disabled,
 // sep (a divider above the item) }. The list is fixed-positioned (tiles clip their overflow), opens
-// to the right of the button and flips upward where it would pass the bottom of the workspace.
+// to the right of the button, flips upward where it would pass the bottom of the workspace and
+// leftward where it would pass the window's right edge.
 // Arrow keys move, Home and End jump, Escape or a click outside closes.
 const Menu = {
   components: { Icon },
@@ -570,7 +775,10 @@ const Menu = {
       const bottom = Math.min(room ? room.getBoundingClientRect().bottom : window.innerHeight, window.innerHeight);
       const height = list.offsetHeight;
       const top = trigger.top + height > bottom ? Math.max(0, trigger.bottom - height) : trigger.top;
-      this.pos = { left: trigger.right + 2, top };
+      // Opened at the window's right edge (a pane strip's split menu), the list opens to the left.
+      const width = list.offsetWidth;
+      const left = trigger.right + 2 + width > window.innerWidth ? Math.max(0, trigger.left - 2 - width) : trigger.right + 2;
+      this.pos = { left, top };
       const entries = this.entries();
       this.focusItem(Math.max(0, entries.findIndex((el) => el.classList.contains("current"))));
     },
@@ -981,8 +1189,8 @@ function capture(el, pointerId) {
   try { el.setPointerCapture(pointerId); } catch { /* moves still reach the window while the pointer is over the page */ }
 }
 
-// A stable Vue key for a node: an area's id, or for a split the id of its first area.
-const nodeKey = (node) => (node.type === "area" ? node.id : `split:${allAreas(node)[0].id}`);
+// A stable Vue key for a node: a leaf's id (an area's or a pane's), or for a split the id of its first leaf.
+const nodeKey = (node) => (node.type !== "split" ? node.id : `split:${leaves(node)[0].id}`);
 
 // One node of the layout tree: a split as a flex row or column of its children with dividers
 // between them, or an area as its stack of tiles. The tile markup comes from the Workspace through
@@ -1016,18 +1224,67 @@ const SplitView = {
 };
 SplitView.components = { SplitView };
 
+// One node of the pane tree: a split as a flex row or column of its children with dividers between
+// them (resized as a tab's splits are, with the pane minimums), or a pane as its tab strip above an
+// empty body. The Workspace renders every tab's body once and teleports it into its pane's body
+// (see the Workspace), so moving a tab to another pane moves its DOM and does not remount it. Each
+// pane registers its body and its strip with the Workspace, injected as `ws`, which also holds the
+// tab drag state. A press anywhere in a pane (the capture phase, so the press still reaches what
+// it is on) makes the pane active.
+const PaneView = {
+  name: "PaneView",
+  components: { Icon, Menu },
+  props: { node: { type: Object, required: true } },
+  inject: ["ws"],
+  methods: { nodeKey },
+  template: `
+    <div v-if="node.type === 'split'" class="split part pane-split" :class="node.dir">
+      <template v-for="(child, i) in node.children" :key="nodeKey(child)">
+        <div v-if="i > 0" class="split-divider pane-divider" :class="[node.dir, { drag: ws.resizing === nodeKey(node) + ':' + (i - 1) }]"
+             @pointerdown.prevent="ws.startResize(node.sizes, i - 1, $event, node.dir, nodeKey(node) + ':' + (i - 1), true)"></div>
+        <PaneView :node="child" :style="{ flex: node.sizes[i] + ' 1 0px' }"/>
+      </template>
+    </div>
+    <section v-else class="pane part" :class="{ active: ws.layout.activePane === node.id }" :data-pane="node.id" @pointerdown.capture="ws.pressPane(node)">
+      <div class="ws-strip">
+        <div class="ws-tabs" :ref="(el) => ws.observeStrip(node.id, el)" :data-strip="node.id" role="tablist" aria-label="Study tabs">
+          <button v-for="id in node.tabs" :key="id" type="button" role="tab" class="ws-tab" :data-tab="id"
+                  :class="{ active: id === node.active, moving: ws.tabDrag && ws.tabDrag.active && ws.tabDrag.id === id }" :aria-selected="String(id === node.active)"
+                  :title="ws.tabName(id) + ' · ' + ws.tabType(id) + ': drag to reorder or to another pane'" @pointerdown="ws.pressTab(id, $event)"
+                  @keydown.enter.prevent="ws.pickTab(id)" @keydown.space.prevent="ws.pickTab(id)">
+            <span v-if="ws.STATUS_ICON[ws.tabStatus(id)]" class="status" :class="ws.tabStatus(id)" :title="ws.tabStatus(id)"><Icon :name="ws.STATUS_ICON[ws.tabStatus(id)]"/></span>
+            <span class="label">{{ ws.tabName(id) }}<span class="type"> · {{ ws.tabType(id) }}</span></span>
+          </button>
+          <div v-if="ws.tabDrag && ws.tabDrag.active && ws.tabDrag.bar && ws.tabDrag.bar.pane === node.id" class="tab-insert" :style="{ left: ws.tabDrag.bar.x + 'px' }"></div>
+        </div>
+        <select v-if="node.active" :value="''" :disabled="!ws.addable(node.active).length" @change="ws.add($event, node.active)" :aria-label="'Add tile to ' + ws.tabName(node.active)"
+                :title="ws.addable(node.active).length ? 'Add a tile of ' + ws.tabName(node.active) : 'Every tile of ' + ws.tabName(node.active) + ' is shown'">
+          <option value="" disabled selected>+ Add tile&hellip;</option>
+          <option v-for="a in ws.addable(node.active)" :key="a.key" :value="a.key">{{ a.label }}</option>
+        </select>
+        <Menu class="split-menu" icon="splitscreen_right" :items="ws.splitItems(node)" :disabled="ws.splitItems(node).every(([, , opts]) => opts.disabled)"
+              title="Split: move the active tab into a new pane" label="Split pane" @select="ws.splitPane(node, $event)" />
+      </div>
+      <div class="ws-body pane-body" :data-pane-body="node.id" :ref="(el) => ws.setPaneEl(node.id, el)">
+        <div v-if="!node.tabs.length" class="empty ws-empty">Add a study to show its results here.</div>
+      </div>
+    </section>`,
+};
+PaneView.components.PaneView = PaneView;
+
 export const Workspace = {
-  components: { WaveformPlot, Icon, Menu, SplitView },
+  components: { WaveformPlot, Icon, Menu, SplitView, PaneView },
   props: {
     layout: { type: Object, required: true },
     studies: { type: Array, required: true },
     statuses: { type: Object, required: true },
     results: { type: Object, required: true },
-    // The study selected in the app's list: its tab is the active one (see follow).
+    // The study selected in the app's list: its tab is the active pane's active one (see follow).
     selected: { type: String, default: null },
     running: { type: Boolean, default: false },
   },
-  // activate: a tab was pressed (the app selects its study); run: an empty tab's Run button.
+  // activate: a tab was pressed, a pane was pressed or a tab was dropped (the app selects the study
+  // of the active pane's active tab); run: an empty tab's Run button.
   emits: ["activate", "run"],
   provide() { return { ws: this }; },
   // None of this is saved, so a reload starts each group unset with its cursors off.
@@ -1046,32 +1303,35 @@ export const Workspace = {
   //       (the target under the pointer, or null) }.
   // ycursors: tile id -> { shown, y1, y2, unit } (y1 and y2 are null until the plot places them on
   //       the selected trace's axis, whose unit is `unit`).
-  // tabDrag: the tab being dragged, or null: { id, active (moved far enough), x, y (pointer), index
-  //       (where it would be inserted among the tabs, or null off the strip), bar (the insertion bar's
-  //       x within the strip's content, or null) }.
-  // Views and Y cursors of every tab are kept here, and every tab's tiles stay mounted (hidden
-  // tabs with v-show), so a tab shows its zoom, cursors and plots as it was left.
-  data() { return { resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null, tabDrag: null }; },
+  // tabDrag: the tab being dragged, or null: { id, active (moved far enough), x, y (pointer), place
+  //       (the offered place under the pointer, or null), bar ({ pane, x }: the insertion bar's pane
+  //       and its x within that strip's content, or null), overlay (as for drag, or null) }.
+  // paneEls: pane id -> its body element, where its tabs' bodies are teleported (see targetOf).
+  // ready: the panes are mounted, so the tab bodies have somewhere to go.
+  // Views and Y cursors of every tab are kept here, and every tab's tiles stay mounted (tabs not
+  // active in their pane are hidden with v-show), so a tab shows its zoom, cursors and plots as it
+  // was left, also after it moves to another pane.
+  data() {
+    return {
+      resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null, tabDrag: null,
+      paneEls: {}, ready: false,
+    };
+  },
   computed: {
-    pane() { return this.layout.panes; },
-    activeTab() { return this.pane.tabs.includes(this.pane.active) ? this.pane.active : null; },
-    // The tab bodies, in a fixed order, so reordering tabs does not move their tiles in the DOM.
+    panes() { return allPanes(this.layout.panes); },
+    // The active pane's active tab: the study the list selects.
+    activeTab() { return activeTabOf(this.layout); },
+    // Each tab's pane id, and the tabs that are shown (each pane's active tab).
+    paneIdOf() { return Object.fromEntries(this.panes.flatMap((pane) => pane.tabs.map((id) => [id, pane.id]))); },
+    shownTabs() { return new Set(this.panes.map((pane) => pane.active).filter((id) => id !== null)); },
+    // Changes when any pane's tabs or active tab change.
+    tabsKey() { return this.panes.map((pane) => `${pane.id}:${pane.active}:${pane.tabs.join(",")}`).join("|"); },
+    // The tab bodies, in a fixed order, so reordering or moving tabs does not reorder their teleports.
     bodies() { return Object.keys(this.layout.trees); },
     tiles() { return Object.values(this.layout.trees).flatMap(allTiles); },
     // Each tab's group labels, numbered within the tab, and all of them by group id (group ids are unique).
     tabLabels() { return Object.fromEntries(Object.entries(this.layout.trees).map(([id, root]) => [id, groupLabels(root)])); },
     labels() { return Object.assign({}, ...Object.values(this.tabLabels)); },
-    // The active tab's tiles that are not shown: its values tile for an op study, for a tran study
-    // each probe that no waveform tile in the tab shows as a trace.
-    addable() {
-      const study = this.studyById(this.activeTab);
-      if (!study) return [];
-      const root = this.layout.trees[study.id];
-      if (study.type === "op") return findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
-      if (study.type !== "tran") return [];
-      return probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
-        .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) }));
-    },
   },
   watch: {
     // Every group gets its view before the tiles that use it render.
@@ -1083,39 +1343,86 @@ export const Workspace = {
         }
       },
     },
-    // The active tab follows the selected study, also once a new study's tab exists.
+    // The selected study's tab is active in its pane, and that pane active, also once a new study's tab exists.
     selected: { immediate: true, handler() { this.follow(); } },
     layout() { this.follow(); },
-    "pane.tabs"() { this.follow(); },
-    activeTab(id) { if (id) nextTick(() => this.revealTab(id)); },
+    // Each pane's active tab is scrolled into view in its strip; panes that are gone are forgotten.
+    tabsKey() {
+      this.follow();
+      nextTick(() => { for (const pane of this.panes) if (pane.active) this.revealTab(pane.active); });
+      const ids = new Set(this.panes.map((pane) => pane.id));
+      for (const id of Object.keys(this.paneEls)) if (!ids.has(id)) delete this.paneEls[id];
+    },
   },
   created() {
     this.plots = {};
     this.bars = {};
-    this.tabRects = [];
+    this.strips = {};
+    this.lastTargets = {};
+    this.tabGeom = null;
     this.tabSpeed = 0;
     this.tabFrame = 0;
     this.barObserver = new ResizeObserver((entries) => {
       // A bar in a hidden tab measures 0: it keeps the height it had when last shown.
       for (const entry of entries) if (entry.target.clientHeight > 0) this.barHeights[entry.target.dataset.tile] = entry.target.clientHeight;
     });
+    // Each pane's active tab stays in view when its strip is resized.
+    this.stripObserver = new ResizeObserver((entries) => {
+      if (this.tabDrag) return;
+      for (const entry of entries) {
+        const pane = this.panes.find((p) => p.id === entry.target.dataset.strip);
+        if (pane && pane.active) this.revealTab(pane.active);
+      }
+    });
   },
-  // The active tab stays in view when the strip is resized.
-  mounted() {
-    this.stripObserver = new ResizeObserver(() => { if (this.activeTab && !this.tabDrag) this.revealTab(this.activeTab); });
-    this.stripObserver.observe(this.$refs.strip);
-  },
+  // The panes' bodies are registered by now (refs are set before mounted hooks run).
+  mounted() { this.ready = true; },
   beforeUnmount() { this.barObserver.disconnect(); this.stripObserver.disconnect(); this.endDrag(); this.endTraceDrag(); this.endTabDrag(); },
   methods: {
     studyById(id) { return this.studies.find((s) => s.id === id); },
     studyOf(tile) { return this.studyById(tile.study); },
-    follow() {
-      const id = this.selected;
-      if (id && id !== this.pane.active && this.pane.tabs.includes(id)) this.pane.active = id;
-    },
+    // The selected study's tab becomes active in whichever pane holds it, and that pane active.
+    follow() { if (this.selected) showTab(this.layout, this.selected); },
     activate(id) { this.$emit("activate", id); },
-    tabEl(id) { return this.$refs.strip ? this.$refs.strip.querySelector(`.ws-tab[data-tab="${CSS.escape(id)}"]`) : null; },
+    // A tab activated from its strip (a press released without dragging, Enter or Space): set
+    // directly, as the selection may already be that study, then the list follows.
+    pickTab(id) { showTab(this.layout, id); this.activate(id); },
+    // A press anywhere in a pane that is not active makes it active and selects its active tab's
+    // study. The press is not stopped, so it still acts on the control or chart it is on.
+    pressPane(pane) {
+      if (this.layout.activePane === pane.id) return;
+      this.layout.activePane = pane.id;
+      if (pane.active) this.activate(pane.active);
+    },
+    tabEl(id) { return this.$el ? this.$el.querySelector(`.ws-tab[data-tab="${CSS.escape(id)}"]`) : null; },
     revealTab(id) { const el = this.tabEl(id); if (el) el.scrollIntoView({ inline: "nearest", block: "nearest" }); },
+    // A pane's strip, registered by the pane and observed for resizes (a release only forgets a
+    // strip that is really gone, as for side bars).
+    observeStrip(paneId, el) {
+      const old = this.strips[paneId];
+      if (old === el) return;
+      if (el) {
+        if (old) this.stripObserver.unobserve(old);
+        this.strips[paneId] = el;
+        this.stripObserver.observe(el);
+        return;
+      }
+      nextTick(() => {
+        const strip = this.strips[paneId];
+        if (strip && !strip.isConnected) { this.stripObserver.unobserve(strip); delete this.strips[paneId]; }
+      });
+    },
+    // A pane's body element, registered by the pane. A pane rendered anew (when it moves under a new
+    // split) registers its new element, and the tab bodies teleported into it follow. A release is
+    // ignored: the entry is replaced by the new element, or forgotten once the pane is gone.
+    setPaneEl(paneId, el) { if (el && this.paneEls[paneId] !== el) this.paneEls[paneId] = markRaw(el); },
+    // Where tab `id`'s body is teleported: its pane's body. A tab just moved into a new pane stays
+    // where it was until that pane has rendered and registered its body, then moves there.
+    targetOf(id) {
+      const el = this.paneEls[this.paneIdOf[id]];
+      if (el) this.lastTargets[id] = el;
+      return el || this.lastTargets[id] || null;
+    },
     tabName(id) { const study = this.studyById(id); return study ? study.name || "Untitled" : ""; },
     tabType(id) { const study = this.studyById(id); return study ? study.type : ""; },
     tabStatus(id) { return this.statuses[id] || "idle"; },
@@ -1127,13 +1434,46 @@ export const Workspace = {
     resultOf(tile) { return this.results[tile.study]; },
     move(area, index, delta) { moveTile(area, index, delta); },
     close(tile, area, index) { this.layout.trees[tile.study] = closeTile(this.layout.trees[tile.study], area, index); },
-    add(event) {
-      const entry = this.addable.find((a) => a.key === event.target.value);
+    // A tab's tiles that are not shown: its values tile for an op study, for a tran study each probe
+    // that no waveform tile in the tab shows as a trace. Each pane's + Add tile… lists its active tab's.
+    addable(id) {
+      const study = this.studyById(id);
+      if (!study) return [];
+      const root = this.layout.trees[study.id];
+      if (study.type === "op") return findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
+      if (study.type !== "tran") return [];
+      return probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
+        .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) }));
+    },
+    add(event, id) {
+      const entry = this.addable(id).find((a) => a.key === event.target.value);
       event.target.value = "";
       if (!entry) return;
       const root = this.layout.trees[entry.study];
       if (entry.probe === undefined) { if (!findTile(root, entry.study)) addTile(this.layout, entry.study); }
       else if (!findWaveformTile(root, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
+    },
+    // The split menu's items for a pane: Split right and Split down move its active tab into a new
+    // pane beside or below it. Each is disabled while the pane has fewer than two tabs, or when that
+    // split would exceed the cap.
+    splitItems(pane) {
+      const can = (side) => pane.tabs.length >= 2 && pane.active !== null && (() => {
+        const next = applyTabDrop(this.layout, pane.active, { kind: "split", pane: pane.id, side });
+        return Boolean(next && withinCap(next.panes));
+      })();
+      return [["right", "Split right", { disabled: !can("right") }], ["bottom", "Split down", { disabled: !can("bottom") }]];
+    },
+    splitPane(pane, side) {
+      if (pane.tabs.length < 2 || !pane.active) return;
+      const next = applyTabDrop(this.layout, pane.active, { kind: "split", pane: pane.id, side });
+      if (next && withinCap(next.panes)) this.commitTabDrop(next, pane.active);
+    },
+    // Take the panes of a layout from applyTabDrop: the moved tab is active in its pane, that pane
+    // is active, and the list selects the tab's study.
+    commitTabDrop(next, id) {
+      this.layout.panes = next.panes;
+      this.layout.activePane = next.activePane;
+      this.activate(id);
     },
     // Every waveform tile in an area draws its left value axis as wide as the widest left axis there,
     // and likewise its right axis (or an empty space that wide), so the plots in the area line up;
@@ -1319,7 +1659,8 @@ export const Workspace = {
     canExport(tile) { return this.waveState(tile) === "ok" && this.exportTraces(tile).length > 0; },
     // Drag the divider after part `index` of a weights array (a split's children or an area's
     // tiles): pixels convert to weight using the parts' current sizes along `dir`.
-    startResize(sizes, index, event, dir, key) {
+    // `pane`: the divider is between panes, which keep the larger pane minimums.
+    startResize(sizes, index, event, dir, key, pane = false) {
       if (event.button !== 0) return;
       const divider = event.currentTarget;
       const across = dir === "row";
@@ -1330,7 +1671,8 @@ export const Workspace = {
       const perPx = weight / px;
       const from = across ? event.clientX : event.clientY;
       const start = [sizes[index], sizes[index + 1]];
-      const minWeight = Math.min((across ? MIN_ACROSS_PX : MIN_DOWN_PX) * perPx, (start[0] + start[1]) / 2);
+      const minPx = pane ? (across ? MIN_PANE_ACROSS_PX : MIN_PANE_DOWN_PX) : across ? MIN_ACROSS_PX : MIN_DOWN_PX;
+      const minWeight = Math.min(minPx * perPx, (start[0] + start[1]) / 2);
       this.resizing = key;
       capture(divider, event.pointerId);
       const onMove = (e) => resizeNeighbours(sizes, index, ((across ? e.clientX : e.clientY) - from) * perPx, minWeight, start);
@@ -1364,9 +1706,9 @@ export const Workspace = {
       return tile.kind === "waveform" ? `${name} · ${tileLabel(tile)}` : name;
     },
     // The places and rectangles come from the tile's own tab only, so nothing outside it (the tab
-    // strip, other tabs) is a place.
+    // strips, other tabs, other panes) is a place. The overlay is placed within the workspace.
     beginDrag() {
-      const body = this.$refs.body;
+      const body = this.$el;
       const tree = this.layout.trees[this.drag.study];
       const tabBody = body.querySelector(`.ws-tab-body[data-tab="${CSS.escape(this.drag.study)}"]`);
       const rootEl = tabBody && tabBody.querySelector(":scope > .part");
@@ -1414,7 +1756,7 @@ export const Workspace = {
       lines.forEach((line, i) => { if (Math.abs(line - y) < Math.abs(lines[index] - y)) index = i; });
       return offer({ kind: "insert", area: area.id, index }).place;
     },
-    // Where a new area made by `place` would appear, in px within the workspace body.
+    // Where a new area made by `place` would appear, in px within the workspace.
     overlayOf(place) {
       if (!place || place.kind === "insert") return null;
       const { body, root, areas, rootNode } = this.geom;
@@ -1496,7 +1838,7 @@ export const Workspace = {
     },
     beginTraceDrag() {
       const drag = this.traceDrag;
-      const body = this.$refs.body;
+      const body = this.$el;
       const targets = this.tiles.filter((t) => t.kind === "waveform" && t.id !== drag.tileId && t.study === drag.study && !tileHasTrace(t, drag.probe, drag.kind));
       this.traceRects = targets.map((t) => {
         const el = body && body.querySelector(`article.tile[data-tile="${CSS.escape(t.id)}"]`);
@@ -1552,9 +1894,11 @@ export const Workspace = {
       if (!drag || !drag.active || !drag.targets.includes(tile.id)) return null;
       return drag.over === tile.id ? ["trace-target", "trace-over"] : "trace-target";
     },
-    // Dragging a tab along the strip reorders the tabs. A press on a tab is pending until the pointer
-    // moves DRAG_START_PX; released before that, it activates the tab. The tabs' positions are taken
-    // when the drag starts, in the strip's content coordinates, so they hold while the strip scrolls.
+    // Dragging a tab reorders its strip or moves it to another pane (see tabDropCandidates). A press
+    // on a tab is pending until the pointer moves DRAG_START_PX; released before that, it activates
+    // the tab. The places to offer and the rectangles to hit-test are taken when the drag starts:
+    // each strip's tabs in that strip's content coordinates (so they hold while it scrolls), each
+    // pane and its body, and the workspace body (the box around every pane body).
     pressTab(id, event) {
       if (event.button !== 0 || this.drag || this.traceDrag || this.tabDrag) return;
       const el = event.currentTarget;
@@ -1563,34 +1907,119 @@ export const Workspace = {
       if (document.activeElement && document.activeElement !== el && document.activeElement.blur) document.activeElement.blur();
       capture(el, event.pointerId);
       this.tabStart = { x: event.clientX, y: event.clientY };
-      this.tabDrag = { id, active: false, x: event.clientX, y: event.clientY, index: null, bar: null };
+      this.tabDrag = { id, active: false, x: event.clientX, y: event.clientY, place: null, bar: null, overlay: null };
       window.addEventListener("pointermove", this.onTabMove);
       window.addEventListener("pointerup", this.onTabUp);
       window.addEventListener("pointercancel", this.endTabDrag);
       window.addEventListener("keydown", this.onTabKey, true);
     },
     beginTabDrag() {
-      const strip = this.$refs.strip;
-      const box = strip.getBoundingClientRect();
-      const offset = strip.scrollLeft - box.left;
-      this.tabRects = Array.from(strip.querySelectorAll(":scope > .ws-tab")).map((el) => {
-        const r = el.getBoundingClientRect();
-        return { left: r.left + offset, right: r.right + offset };
-      });
+      const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+      const panes = this.panes.map((pane) => {
+        const paneEl = this.$el.querySelector(`.pane[data-pane="${CSS.escape(pane.id)}"]`);
+        const strip = this.strips[pane.id];
+        const bodyEl = this.paneEls[pane.id];
+        if (!paneEl || !strip || !bodyEl) return null;
+        const box = strip.getBoundingClientRect();
+        const offset = strip.scrollLeft - box.left;
+        const tabs = Array.from(strip.querySelectorAll(":scope > .ws-tab")).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left + offset, right: r.right + offset };
+        });
+        return { id: pane.id, strip, tabs, rect: rect(paneEl), body: rect(bodyEl) };
+      }).filter(Boolean);
+      const root = this.$el.querySelector(".ws-panes");
+      if (!panes.length || !root) { this.endTabDrag(); return; }
+      const bodies = panes.map((p) => p.body);
+      const work = {
+        left: Math.min(...bodies.map((r) => r.left)), top: Math.min(...bodies.map((r) => r.top)),
+        right: Math.max(...bodies.map((r) => r.right)), bottom: Math.max(...bodies.map((r) => r.bottom)),
+      };
+      const candidates = tabDropCandidates(this.layout, this.tabDrag.id);
+      const lookup = new Map(candidates.map((c) => [JSON.stringify(c.place), c.offer]));
+      this.tabGeom = { section: this.$el.getBoundingClientRect(), root: rect(root), work, panes, lookup };
       this.tabDrag.active = true;
     },
-    // Where the pointer would insert the tab: the number of tabs whose midpoint is left of it, and
-    // the bar's x between those tabs; nulls while the pointer is off the strip.
-    tabPlace(x, y) {
-      const strip = this.$refs.strip;
-      const rects = this.tabRects;
-      const box = strip.getBoundingClientRect();
-      if (!rects.length || x < box.left || x > box.right || y < box.top - TAB_SLACK_PX || y > box.bottom + TAB_SLACK_PX) return { index: null, bar: null };
-      const cx = x - box.left + strip.scrollLeft;
+    // Where in a strip the pointer would insert the tab: the number of tabs whose midpoint is left of
+    // it, and the bar's x between those tabs (in the strip's content coordinates).
+    stripPlace(p, x) {
+      const cx = x - p.strip.getBoundingClientRect().left + p.strip.scrollLeft;
+      const rects = p.tabs;
       let index = rects.findIndex((r) => cx < (r.left + r.right) / 2);
       if (index < 0) index = rects.length;
-      const bar = index === 0 ? rects[0].left : index === rects.length ? rects[index - 1].right : (rects[index - 1].right + rects[index].left) / 2;
+      const bar = !rects.length ? 0 : index === 0 ? rects[0].left : index === rects.length ? rects[index - 1].right : (rects[index - 1].right + rects[index].left) / 2;
       return { index, bar };
+    },
+    // The offered place under the pointer: { place, bar } or nulls. A strip (its box, or up to
+    // TAB_SLACK_PX above it) gives an insertion point, offered or not. Elsewhere the hits, in order,
+    // are the workspace body's edge bands, the edge band of the pane body under the pointer (a third
+    // of its width or height, at most PANE_BAND_PX, the nearest edge winning) and that pane's body;
+    // the first that is offered wins. A place whose result duplicates an earlier candidate's is shown
+    // where the pointer is, as for tiles: dropping there gives that same arrangement.
+    tabPlaceAt(x, y) {
+      const { work, panes, lookup } = this.tabGeom;
+      const offered = (place) => Boolean(lookup.get(JSON.stringify(place)));
+      for (const p of panes) {
+        const box = p.strip.getBoundingClientRect();
+        if (x < box.left || x > box.right || y < Math.max(p.rect.top, box.top - TAB_SLACK_PX) || y > box.bottom) continue;
+        const { index, bar } = this.stripPlace(p, x);
+        const place = { kind: "strip", pane: p.id, index };
+        return offered(place) ? { place, bar: { pane: p.id, x: bar } } : { place: null, bar: null };
+      }
+      const hits = [];
+      const inside = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      if (inside(work)) {
+        const bands = [["left", x - work.left], ["right", work.right - x], ["top", y - work.top], ["bottom", work.bottom - y]];
+        for (const [side, distance] of bands.sort((a, b) => a[1] - b[1])) if (distance <= EDGE_BAND_PX) hits.push({ kind: "edge", side });
+      }
+      const p = panes.find((q) => inside(q.body));
+      if (p) {
+        const r = p.body;
+        const across = Math.min(r.width / 3, PANE_BAND_PX);
+        const downBand = Math.min(r.height / 3, PANE_BAND_PX);
+        const near = [["left", (x - r.left) / across], ["right", (r.right - x) / across], ["top", (y - r.top) / downBand], ["bottom", (r.bottom - y) / downBand]]
+          .filter(([, d]) => d <= 1).sort((a, b) => a[1] - b[1]);
+        if (near.length) hits.push({ kind: "split", pane: p.id, side: near[0][0] });
+        hits.push({ kind: "body", pane: p.id });
+      }
+      const place = hits.find(offered) || null;
+      return { place, bar: null };
+    },
+    // Where `place` would put the tab, in px within the workspace: the whole pane body, the half of
+    // the pane on the split's side, or the share of the workspace a new pane along its edge takes.
+    tabOverlayOf(place) {
+      if (!place || place.kind === "strip") return null;
+      const { section, root, panes } = this.tabGeom;
+      let r;
+      if (place.kind === "edge") {
+        const acrossDir = place.side === "left" || place.side === "right";
+        const tree = this.layout.panes;
+        const parts = tree.type === "split" && tree.dir === (acrossDir ? "row" : "column") ? tree.children.length + 1 : 2;
+        const span = (acrossDir ? root.width : root.height) / parts;
+        r = acrossDir
+          ? { left: place.side === "left" ? root.left : root.right - span, top: root.top, width: span, height: root.height }
+          : { left: root.left, top: place.side === "top" ? root.top : root.bottom - span, width: root.width, height: span };
+      } else {
+        const p = panes.find((q) => q.id === place.pane);
+        if (!p) return null;
+        if (place.kind === "body") r = p.body;
+        else {
+          const box = p.rect;
+          const w = box.width / 2;
+          const h = box.height / 2;
+          r = { left: place.side === "right" ? box.right - w : box.left, top: place.side === "bottom" ? box.bottom - h : box.top,
+                width: place.side === "left" || place.side === "right" ? w : box.width, height: place.side === "top" || place.side === "bottom" ? h : box.height };
+        }
+      }
+      return { left: r.left - section.left, top: r.top - section.top, width: r.width, height: r.height };
+    },
+    // Follow the pointer: the place under it, its insertion bar or overlay, and, near either end of
+    // the strip under it, scrolling that strip, faster closer to the end.
+    tabTrack() {
+      const drag = this.tabDrag;
+      const { place, bar } = this.tabPlaceAt(drag.x, drag.y);
+      if (JSON.stringify(place) !== JSON.stringify(drag.place)) { drag.place = place; drag.overlay = this.tabOverlayOf(place); }
+      if (JSON.stringify(bar) !== JSON.stringify(drag.bar)) drag.bar = bar;
     },
     onTabMove(event) {
       const drag = this.tabDrag;
@@ -1600,33 +2029,38 @@ export const Workspace = {
       if (!drag.active) {
         if (Math.hypot(event.clientX - this.tabStart.x, event.clientY - this.tabStart.y) < DRAG_START_PX) return;
         this.beginTabDrag();
+        if (!this.tabDrag) return;
       }
-      Object.assign(drag, this.tabPlace(drag.x, drag.y));
-      // Near either end of the strip it scrolls, faster closer to the end.
-      const box = this.$refs.strip.getBoundingClientRect();
-      const near = drag.index === null ? 0 : drag.x < box.left + TAB_EDGE_PX ? -(box.left + TAB_EDGE_PX - drag.x) : drag.x > box.right - TAB_EDGE_PX ? drag.x - (box.right - TAB_EDGE_PX) : 0;
+      this.tabTrack();
+      const p = this.tabGeom.panes.find((q) => {
+        const box = q.strip.getBoundingClientRect();
+        return drag.x >= box.left && drag.x <= box.right && drag.y >= box.top - TAB_SLACK_PX && drag.y <= box.bottom;
+      });
+      let near = 0;
+      if (p) {
+        const box = p.strip.getBoundingClientRect();
+        near = drag.x < box.left + TAB_EDGE_PX ? -(box.left + TAB_EDGE_PX - drag.x) : drag.x > box.right - TAB_EDGE_PX ? drag.x - (box.right - TAB_EDGE_PX) : 0;
+      }
+      this.tabScrollStrip = p ? p.strip : null;
       this.tabSpeed = Math.round((near / TAB_EDGE_PX) * TAB_SCROLL_PX);
       if (this.tabSpeed && !this.tabFrame) this.tabFrame = requestAnimationFrame(this.tabScroll);
     },
     tabScroll() {
       const drag = this.tabDrag;
       this.tabFrame = 0;
-      if (!drag || !drag.active || !this.tabSpeed) return;
-      this.$refs.strip.scrollLeft += this.tabSpeed;
-      Object.assign(drag, this.tabPlace(drag.x, drag.y));
+      if (!drag || !drag.active || !this.tabSpeed || !this.tabScrollStrip) return;
+      this.tabScrollStrip.scrollLeft += this.tabSpeed;
+      this.tabTrack();
       this.tabFrame = requestAnimationFrame(this.tabScroll);
     },
+    // A release without a drag activates the tab; on an offered place it moves the tab there (see
+    // applyTabDrop and commitTabDrop); anywhere else nothing changes.
     onTabUp() {
       const drag = this.tabDrag;
-      if (drag && !drag.active) this.activate(drag.id);
-      else if (drag && drag.index !== null) {
-        const tabs = [...this.pane.tabs];
-        const from = tabs.indexOf(drag.id);
-        if (from >= 0) {
-          tabs.splice(from, 1);
-          tabs.splice(drag.index > from ? drag.index - 1 : drag.index, 0, drag.id);
-          if (tabs.join("\u0000") !== this.pane.tabs.join("\u0000")) this.pane.tabs = tabs;
-        }
+      if (drag && !drag.active) this.pickTab(drag.id);
+      else if (drag && drag.place) {
+        const next = applyTabDrop(this.layout, drag.id, drag.place);
+        if (next) this.commitTabDrop(next, drag.id);
       }
       this.endTabDrag();
     },
@@ -1644,7 +2078,8 @@ export const Workspace = {
       if (this.tabFrame) cancelAnimationFrame(this.tabFrame);
       this.tabFrame = 0;
       this.tabSpeed = 0;
-      this.tabRects = [];
+      this.tabScrollStrip = null;
+      this.tabGeom = null;
       this.tabDrag = null;
     },
     // Whether the drop gap shows before tile `index` of `area` (or after its last tile).
@@ -1663,84 +2098,71 @@ export const Workspace = {
   },
   template: `
     <section class="workspace" :class="{ dragging: (drag && drag.active) || (traceDrag && traceDrag.active) || (tabDrag && tabDrag.active) }">
-      <div class="ws-strip">
-        <div class="ws-tabs" ref="strip" role="tablist" aria-label="Study tabs">
-          <button v-for="id in pane.tabs" :key="id" type="button" role="tab" class="ws-tab" :data-tab="id"
-                  :class="{ active: id === activeTab, moving: tabDrag && tabDrag.active && tabDrag.id === id }" :aria-selected="String(id === activeTab)"
-                  :title="tabName(id) + ' · ' + tabType(id) + ': drag to reorder'" @pointerdown="pressTab(id, $event)" @keydown.enter.prevent="activate(id)" @keydown.space.prevent="activate(id)">
-            <span v-if="STATUS_ICON[tabStatus(id)]" class="status" :class="tabStatus(id)" :title="tabStatus(id)"><Icon :name="STATUS_ICON[tabStatus(id)]"/></span>
-            <span class="label">{{ tabName(id) }}<span class="type"> · {{ tabType(id) }}</span></span>
-          </button>
-          <div v-if="tabDrag && tabDrag.active && tabDrag.bar !== null" class="tab-insert" :style="{ left: tabDrag.bar + 'px' }"></div>
-        </div>
-        <select v-if="activeTab" :value="''" :disabled="!addable.length" @change="add($event)" :aria-label="'Add tile to ' + tabName(activeTab)"
-                :title="addable.length ? 'Add a tile of ' + tabName(activeTab) : 'Every tile of ' + tabName(activeTab) + ' is shown'">
-          <option value="" disabled selected>+ Add tile&hellip;</option>
-          <option v-for="a in addable" :key="a.key" :value="a.key">{{ a.label }}</option>
-        </select>
-      </div>
-      <div class="ws-body" ref="body">
-        <div v-if="!pane.tabs.length" class="empty ws-empty">Add a study to show its results here.</div>
-        <div v-for="id in bodies" :key="id" v-show="id === activeTab" class="ws-tab-body" :data-tab="id" role="tabpanel" :aria-label="tabName(id)">
-          <div v-if="!layout.trees[id]" class="tab-empty">
-            <template v-if="canRun(id)">
-              <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
-              <button class="primary" :disabled="running" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
-            </template>
-            <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
+      <PaneView :node="layout.panes" class="ws-panes"/>
+      <template v-if="ready">
+        <Teleport v-for="id in bodies" :key="id" :to="targetOf(id)" :disabled="!targetOf(id)" defer>
+          <div v-show="shownTabs.has(id)" class="ws-tab-body" :data-tab="id" role="tabpanel" :aria-label="tabName(id)">
+            <div v-if="!layout.trees[id]" class="tab-empty">
+              <template v-if="canRun(id)">
+                <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
+                <button class="primary" :disabled="running" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+              </template>
+              <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
+            </div>
+            <SplitView v-else :node="layout.trees[id]" class="ws-root">
+              <template #tile="{ tile, area, index }">
+                <nav class="tile-bar" :data-tile="tile.id" :ref="(el) => observeBar(tile.id, el)" :aria-label="'Controls of ' + tileName(tile)" @pointerdown="pressBar(tile, $event)">
+                  <span class="grip" role="img" :title="'Move ' + tileName(tile) + ': drag to another place'" :aria-label="'Move ' + tileName(tile)"><Icon name="drag_indicator"/></span>
+                  <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
+                  <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices(tile)" :selected="tile.group" title="X-group: tiles in a group share the time axis"
+                        :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
+                  <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
+                  <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
+                          :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
+                  <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
+                          :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
+                  <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
+                  <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
+                        :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
+                  <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
+                  <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
+                  <button v-if="shows(tile, 'close')" @click="close(tile, area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
+                  <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)" @select="overflowPick(tile, area, index, $event)" />
+                </nav>
+                <div v-if="tile.kind === 'values'" class="tile-body">
+                  <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
+                  <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
+                  <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
+                    <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
+                      <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
+                      <tr v-for="[name, value] in valueRows(resultOf(tile), kind)" :key="name"><td>{{ name }}</td><td class="num">{{ typeof value === 'number' ? siFormat(value, UNIT[kind], 6) : value }}</td></tr>
+                    </tbody>
+                    <tbody v-if="!hasValues(resultOf(tile))"><tr><td colspan="2" class="muted">No probes.</td></tr></tbody>
+                  </table>
+                  <div v-else-if="resultOf(tile) && resultOf(tile).status !== 'ok'" class="errtext">{{ resultOf(tile).error }}</div>
+                  <div v-else-if="resultOf(tile)" class="muted">This study's results are waveforms; add a waveform tile for one of its probes.</div>
+                  <div v-else class="muted">Not run yet.</div>
+                </div>
+                <div v-else class="tile-body wave">
+                  <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
+                                :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                                @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
+                                @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
+                                @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
+                    <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
+                  </WaveformPlot>
+                  <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
+                  <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
+                  <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
+                  <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
+                </div>
+              </template>
+            </SplitView>
           </div>
-          <SplitView v-else :node="layout.trees[id]" class="ws-root">
-            <template #tile="{ tile, area, index }">
-              <nav class="tile-bar" :data-tile="tile.id" :ref="(el) => observeBar(tile.id, el)" :aria-label="'Controls of ' + tileName(tile)" @pointerdown="pressBar(tile, $event)">
-                <span class="grip" role="img" :title="'Move ' + tileName(tile) + ': drag to another place'" :aria-label="'Move ' + tileName(tile)"><Icon name="drag_indicator"/></span>
-                <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
-                <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices(tile)" :selected="tile.group" title="X-group: tiles in a group share the time axis"
-                      :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
-                <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
-                <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group)"
-                        :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
-                <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
-                        :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
-                <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
-                <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
-                      :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
-                <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
-                <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
-                <button v-if="shows(tile, 'close')" @click="close(tile, area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
-                <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)" @select="overflowPick(tile, area, index, $event)" />
-              </nav>
-              <div v-if="tile.kind === 'values'" class="tile-body">
-                <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
-                <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
-                <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
-                  <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
-                    <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
-                    <tr v-for="[name, value] in valueRows(resultOf(tile), kind)" :key="name"><td>{{ name }}</td><td class="num">{{ typeof value === 'number' ? siFormat(value, UNIT[kind], 6) : value }}</td></tr>
-                  </tbody>
-                  <tbody v-if="!hasValues(resultOf(tile))"><tr><td colspan="2" class="muted">No probes.</td></tr></tbody>
-                </table>
-                <div v-else-if="resultOf(tile) && resultOf(tile).status !== 'ok'" class="errtext">{{ resultOf(tile).error }}</div>
-                <div v-else-if="resultOf(tile)" class="muted">This study's results are waveforms; add a waveform tile for one of its probes.</div>
-                <div v-else class="muted">Not run yet.</div>
-              </div>
-              <div v-else class="tile-body wave">
-                <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="id === activeTab"
-                              :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
-                              @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
-                              @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
-                              @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
-                  <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
-                </WaveformPlot>
-                <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
-                <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
-                <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
-                <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
-              </div>
-            </template>
-          </SplitView>
-        </div>
-        <div v-if="drag && drag.overlay" class="drop-overlay" :style="{ left: drag.overlay.left + 'px', top: drag.overlay.top + 'px', width: drag.overlay.width + 'px', height: drag.overlay.height + 'px' }"></div>
-      </div>
+        </Teleport>
+      </template>
+      <div v-if="drag && drag.overlay" class="drop-overlay" :style="{ left: drag.overlay.left + 'px', top: drag.overlay.top + 'px', width: drag.overlay.width + 'px', height: drag.overlay.height + 'px' }"></div>
+      <div v-if="tabDrag && tabDrag.overlay" class="drop-overlay" :style="{ left: tabDrag.overlay.left + 'px', top: tabDrag.overlay.top + 'px', width: tabDrag.overlay.width + 'px', height: tabDrag.overlay.height + 'px' }"></div>
       <div v-if="drag && drag.active" class="drag-ghost" :style="{ left: drag.x + 12 + 'px', top: drag.y + 12 + 'px' }">{{ drag.label }}</div>
       <div v-if="traceDrag && traceDrag.active" class="drag-ghost trace-ghost" :class="'tc' + traceDrag.colour" :style="{ left: traceDrag.x + 12 + 'px', top: traceDrag.y + 12 + 'px' }">{{ traceDrag.label }}</div>
     </section>`,

@@ -4,7 +4,7 @@ import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
-import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
+import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -412,13 +412,13 @@ const App = {
       settingsOpen.value = false;
       clearRun();
       // The layout is saved on every change, so reloading the config restores the same tabs and
-      // tiles. The saved active tab's study is selected while it is still in the config, else the first.
+      // tiles. The saved active pane's active tab's study is selected while it is still in the config, else the first.
       layoutKey.value = workspaceKey(rootPath.value, selectedPath.value);
       layout.value = parseLayout(loadJSON(layoutKey.value, null), config.value.studies);
       const studies = config.value.studies;
-      const active = layout.value.panes.active;
+      const active = activeTabOf(layout.value);
       selectedId.value = studies.some((s) => s.id === active) ? active : studies.length ? studies[0].id : null;
-      layout.value.panes.active = selectedId.value;
+      if (selectedId.value) showTab(layout.value, selectedId.value);
       await loadNetlist();
     }
 
