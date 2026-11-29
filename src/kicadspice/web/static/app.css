@@ -58,11 +58,21 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
   display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); }
 .rail-label { writing-mode: vertical-rl; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 
-.workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-/* The tab strip: one tab per study, scrolling sideways when they do not fit, and + Add tile... for
-   the active tab. The active tab joins the tab body below it. */
+.workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+/* Panes: the workspace splits into panes as a tab splits into areas, each pane a tab strip above
+   its active tab's body. Pane dividers show a line between panes; the active pane's strip shows an
+   accent line along its top. */
+.ws-panes { flex: 1; min-height: 0; min-width: 0; }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.split-divider.pane-divider { margin: 0; background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat; }
+.split-divider.pane-divider.column { background-size: 100% 1px; }
+.split-divider.pane-divider:hover, .split-divider.pane-divider.drag { background: var(--accent); opacity: .5; }
+/* The tab strip: one tab per study, scrolling sideways when they do not fit, + Add tile... for the
+   pane's active tab, and the split menu. The active tab joins the tab body below it. */
 .ws-strip { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 6px 10px 0; box-shadow: inset 0 -1px 0 var(--border); }
+.pane.active > .ws-strip { box-shadow: inset 0 2px 0 var(--accent), inset 0 -1px 0 var(--border); }
 .ws-strip select { flex: none; max-width: 40%; margin-bottom: 4px; font-size: 13px; }
+.ws-strip .split-menu { flex: none; margin-bottom: 4px; }
 .ws-tabs { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .ws-tab { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 260px; padding: 4px 10px;
   border: 1px solid var(--border); border-radius: 6px 6px 0 0; background: var(--panel); color: var(--muted); white-space: nowrap;

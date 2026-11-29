@@ -79,6 +79,8 @@ Tab bodies are rendered once by the Workspace, as now, in a fixed order (`Object
 
 *Alternative:* render bodies inside each pane (`v-for` per pane). Rejected because any move remounts, and value-axis zoom would need lifting anyway.
 
+*As implemented:* Teleport worked; the fallback was not needed. Each body's target is the pane's body **element**, not a selector string. A pane whose position in the tree changes (when it moves under a new split) is rendered anew, with a new body element but the same id, so a selector would not change and Vue would leave the body in the old, detached element. Instead each pane registers its body element with the Workspace (`paneEls`), and the Teleport's `to` is that element. A tab moved into a pane that has not registered yet stays in its previous target until it has; both steps happen in one flush, before paint. The Teleports render once the panes are mounted (`ready`), with `defer`. Checked in the browser: moving a zoomed tab with X and Y cursors, and moving a pane's only tab to a split that recreates its target pane, keep the same uPlot canvas.
+
 ### D6. Tab drop places
 
 Pure functions, alongside the tile ones:
