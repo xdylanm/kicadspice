@@ -588,7 +588,7 @@ The study list and the config panel SHALL each be resizable by dragging the divi
 - **THEN** the study list is still collapsed and the config panel has the width it was given
 
 ### Requirement: Workspace tiles
-Each study tab (see "Study tabs") SHALL hold zero or more tiles of its study, arranged in areas (see "Split areas"). Within an area, tiles SHALL be stacked vertically, each spanning the area's width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down within its area, to move it elsewhere by dragging (see "Dragging a tile"), and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Selecting a study in the list SHALL activate its tab and SHALL NOT add, remove, reorder or change any tile. The tab strip SHALL offer **+ Add tile…** for the active tab, listing only tiles of that tab's study that it does not show: for an `op` study its values tile, for a `tran` study each probe that no waveform tile shows as a trace (see "Waveform tile"), named by the probe. While nothing is left to add, the action SHALL be disabled. A tile added this way SHALL be placed at the end of the tab's bottom-right area. A tab with no tiles SHALL say that running the study adds its results here, and, for a study the UI can run, SHALL offer a button that runs it.
+Each study tab (see "Study tabs") SHALL hold zero or more tiles of its study, arranged in areas (see "Split areas"). Within an area, tiles SHALL be stacked vertically, each spanning the area's width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down within its area, to move it elsewhere by dragging (see "Dragging a tile"), and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Selecting a study in the list SHALL activate its tab, in whichever pane holds it, and SHALL NOT add, remove, reorder or change any tile. Each pane's strip SHALL offer **+ Add tile…** for that pane's active tab, listing only tiles of that tab's study that it does not show: for an `op` study its values tile, for a `tran` study each probe that no waveform tile shows as a trace (see "Waveform tile"), named by the probe. While nothing is left to add, the action SHALL be disabled. A tile added this way SHALL be placed at the end of the tab's bottom-right area. A tab with no tiles SHALL say that running the study adds its results here, and, for a study the UI can run, SHALL offer a button that runs it.
 
 #### Scenario: Selection does not change tiles
 - **WHEN** the tabs of studies `a` and `b` hold tiles and the user selects study `c`
@@ -626,6 +626,10 @@ Each study tab (see "Study tabs") SHALL hold zero or more tiles of its study, ar
 - **WHEN** the user activates the tab of an `op` study that has not run
 - **THEN** the tab says that running the study adds its results here and offers a button that runs it
 
+#### Scenario: Add tile per pane
+- **WHEN** the left pane's active tab is `tran` study `a` and the right pane's is `tran` study `b`
+- **THEN** the left strip's **+ Add tile…** offers only `a`'s probes and adds to `a`'s tab, and the right strip's offers only `b`'s
+
 ### Requirement: Values tile
 A values tile SHALL show the run status of its study (idle, running, ok, error) and, for a successful `op` study, a table of its probed voltages in volts and probed currents in amperes, under **Voltage** and **Current** sub-headings as described in "Results display"; for a failed study it SHALL show the error message in place of the table, and for a study that has not run since the page loaded it SHALL say so. When an `op` study runs and its tab has no tile, the UI SHALL add a values tile for that study at the end of its tab's bottom-right area (see "Split areas"). When the tab already has the tile, running it SHALL update that tile in place, keeping its area, position and height.
 
@@ -661,7 +665,7 @@ A tile SHALL belong to its study's tab and SHALL keep referring to that study; r
 - **THEN** `a`'s tab and its tiles are unchanged
 
 ### Requirement: Workspace layout persistence
-The UI SHALL save the workspace layout (the order of the study tabs, which tab is active, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile (each trace's probe, its kind (voltage or current) and whether it is hidden), its selected trace and its x-group, their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A study that the saved layout does not mention SHALL get an empty tab at the end of the strip, and saved tabs of studies not in the loaded config SHALL be dropped. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
+The UI SHALL save the workspace layout (how the workspace is split into panes and the sizes of those splits, which pane is active, each pane's tabs in their order and its active tab, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile (each trace's probe, its kind (voltage or current) and whether it is hidden), its selected trace and its x-group, their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A layout saved before panes existed SHALL load as a single pane holding its tabs in their saved order, with its active tab. A study that the saved layout does not mention SHALL get an empty tab at the end of the active pane's strip, and saved tabs of studies not in the loaded config SHALL be dropped, along with any pane left with no tabs. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
 
 #### Scenario: Layout restored after reload
 - **WHEN** study `s`'s tab has tiles `a` then `b`, the tabs are in the order `t`, `s`, `s` is active, and the user reloads the page and reopens the project
@@ -706,6 +710,18 @@ The UI SHALL save the workspace layout (the order of the study tabs, which tab i
 #### Scenario: Single-probe tiles migrated
 - **WHEN** the browser holds a layout for the project saved before waveform tiles held several traces, with a waveform tile for `tr` probe `/out`
 - **THEN** opening the project shows that tile with `/out` as its only trace, shown and selected
+
+#### Scenario: Panes restored
+- **WHEN** the workspace has two panes side by side, the left holding `a` and `b` with `b` active and the right holding `c`, the user has widened the left pane, the right pane is active, and the user reloads the page and reopens the project
+- **THEN** the same two panes are shown at the same widths with the same tabs in the same order, `b` and `c` active in their panes, and the right pane active
+
+#### Scenario: Single-pane layout migrated
+- **WHEN** the browser holds a layout saved before panes existed, with tabs `t` then `s` and `s` active
+- **THEN** opening the project shows one pane with tabs `t` then `s`, `s` active, each tab with its saved tiles
+
+#### Scenario: Removed study empties a pane
+- **WHEN** the saved layout's right pane holds only `c`'s tab and the config, edited outside the UI, no longer has study `c`
+- **THEN** opening the project shows only the other panes, and no empty pane
 
 ### Requirement: Transient analysis editing
 For a study of type `tran`, the config panel SHALL show an **Analysis** section with inputs for `tstep`, `tstop` and `tstart` and a checkbox for `uic`. The `tstep`, `tstop` and `tstart` inputs SHALL accept any text and SHALL NOT be restricted to numbers (SPICE values such as `1u` are valid). A value the user did not edit SHALL be saved exactly as loaded (a JSON number stays a number); an edited value SHALL be saved as the text entered. Clearing `tstart` SHALL remove that key; clearing `tstep` or `tstop` SHALL leave the key absent, so the save is rejected by validation with its message. Checking `uic` SHALL save `"uic": true`; unchecking it SHALL save `"uic": false` when the key was present and SHALL NOT add the key otherwise. Fields of `analysis` that the UI does not edit SHALL be preserved on save. The Analysis section SHALL NOT be shown for other study types.
@@ -1280,6 +1296,7 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Trace chip: show or hide the trace | `visibility` while shown, `visibility_off` while hidden |
 | Trace chip: remove the trace | `close` |
 | Plot label: position field, in the selected trace's colour | `trip_origin` |
+| Workspace pane strip: split menu | `splitscreen_right` |
 | Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
 
@@ -1344,6 +1361,10 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 #### Scenario: Works offline
 - **WHEN** the UI is loaded with no internet access
 - **THEN** every icon listed above still renders
+
+#### Scenario: Split menu icon
+- **WHEN** the user looks at the end of a pane's tab strip
+- **THEN** the split menu shows the `splitscreen_right` icon, with a tooltip and an accessible name saying it splits the pane
 
 ### Requirement: Tile side bar and layout
 No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Add trace (see "Chart traces"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
@@ -1483,7 +1504,7 @@ A tab's **bottom-right area** is the area at its bottom-right corner. New tiles 
 ### Requirement: Dragging a tile
 The user SHALL be able to move a tile by dragging it, starting on the drag grip at the top of its side bar or on any part of the side bar that is not a control. Pressing a side bar control SHALL activate that control and SHALL NOT start a drag.
 
-A tile SHALL be dragged only within its tab: the places offered SHALL all be in that tab, and the tab strip and other tabs SHALL NOT accept it. While a tile is dragged, the tab SHALL highlight the place where it would be dropped under the pointer, and the tile being dragged SHALL be shown as moving. The places offered SHALL be:
+A tile SHALL be dragged only within its tab: the places offered SHALL all be in that tab, and no tab strip, other tab or other pane SHALL accept it. A tile drag SHALL NOT offer the pane places of a tab drag (see "Moving tabs between panes"). While a tile is dragged, the tab SHALL highlight the place where it would be dropped under the pointer, and the tile being dragged SHALL be shown as moving. The places offered SHALL be:
 
 - **the left or right edge of the tab:** the tile goes into a new area along that edge, spanning the tab's full height;
 - **the top or bottom edge of the tab:** the tile goes into a new area along that edge, spanning the tab's full width. This SHALL be offered only while the tab has areas side by side, so that the new area spans more than one of them;
@@ -1551,12 +1572,16 @@ Dropping SHALL move the tile to the highlighted place. A new area made by a drop
 - **THEN** the drag ends, no place is highlighted, and the layout is unchanged
 
 #### Scenario: No drop outside the tab
-- **WHEN** the user drags a tile over the tab strip
+- **WHEN** the user drags a tile over its pane's tab strip
 - **THEN** no place is highlighted there, and releasing the pointer leaves the layout unchanged
 
 #### Scenario: Moved tile keeps its state
 - **WHEN** a waveform tile in x-group `X1`, zoomed to 0.2 ms–0.3 ms with X cursors shown, is dragged into another area
 - **THEN** it is still in `X1`, still shows 0.2 ms–0.3 ms with its X cursors, and still plots its latest run
+
+#### Scenario: No drop in another pane
+- **WHEN** two panes are side by side and the user drags a tile from the left pane over the right pane
+- **THEN** no place is highlighted in the right pane, and releasing the pointer there leaves the layout unchanged
 
 ### Requirement: Windowed waveform data for several probes
 The server SHALL provide `POST /api/runs/<run_id>/waveforms` with a JSON body `{"traces", "t0", "t1", "width"}`:
@@ -1651,13 +1676,13 @@ While a trace is dragged, every other waveform tile of the same study that does 
 - **THEN** no tile is highlighted and every tile keeps its traces
 
 ### Requirement: Study tabs
-The workspace SHALL show a tab strip along its top, with one tab for every study in the loaded config, and below it the active tab's tiles. Exactly one tab SHALL be active while the config has studies. A tab SHALL show its study's name and type, and not its id, and its study's run status: a `progress_activity` icon, spinning, while it runs, `check_circle` after a successful run and `error` after a failed one, and no icon before the study has run since the page loaded. Tabs SHALL NOT be closable. A study added in the UI SHALL get a tab at the end of the strip. A study whose type the UI cannot run SHALL have a tab that says the study cannot be run from the UI. When the tabs do not fit the strip's width, the strip SHALL scroll sideways, and activating a tab SHALL scroll it into view.
+The workspace SHALL have one tab for every study in the loaded config, each in the tab strip of one pane (see "Workspace panes"), and each pane SHALL show its active tab's tiles below its strip. Each pane that holds tabs SHALL have exactly one active tab. A tab SHALL show its study's name and type, and not its id, and its study's run status: a `progress_activity` icon, spinning, while it runs, `check_circle` after a successful run and `error` after a failed one, and no icon before the study has run since the page loaded. Tabs SHALL NOT be closable. A study added in the UI SHALL get a tab at the end of the active pane's strip. A study whose type the UI cannot run SHALL have a tab that says the study cannot be run from the UI. When a pane's tabs do not fit its strip's width, the strip SHALL scroll sideways, and activating a tab SHALL scroll it into view in its strip.
 
-Selecting a study in the study list SHALL activate its tab, and activating a tab SHALL select its study in the list, showing it in the config panel. Activating a tab SHALL NOT discard unsaved edits.
+Selecting a study in the study list SHALL activate its tab in whichever pane holds it, and activating a tab SHALL select its study in the list, showing it in the config panel. Activating a tab SHALL NOT discard unsaved edits.
 
 Running a single study SHALL activate its tab when the run starts. Running several studies (Run selected or Run all) SHALL activate the tab of the first study run when the batch starts, and SHALL NOT activate other tabs while the batch runs; the user MAY activate tabs during the batch.
 
-Switching tabs SHALL keep each tab's tiles, x-groups, time ranges, value-axis zoom, shown cursors and their positions, and selected traces, so that returning to a tab shows it as it was left. A tab that is not active SHALL NOT draw or fetch its plots until it is shown.
+Switching tabs, in any pane, SHALL keep each tab's tiles, x-groups, time ranges, value-axis zoom, shown cursors and their positions, and selected traces, so that returning to a tab shows it as it was left. A tab that is not active in its pane SHALL NOT draw or fetch its plots until it is shown.
 
 #### Scenario: One tab per study
 - **WHEN** the user opens a project whose config has studies `Bias` (`op`), `Step` (`tran`) and `Sweep` (`ac`)
@@ -1685,14 +1710,14 @@ Switching tabs SHALL keep each tab's tiles, x-groups, time ranges, value-axis zo
 
 #### Scenario: New study adds a tab
 - **WHEN** the user adds a `tran` study named `Load`
-- **THEN** a tab `Load · tran` is added at the end of the strip, empty
+- **THEN** a tab `Load · tran` is added at the end of the active pane's strip, empty
 
 #### Scenario: State kept across tabs
 - **WHEN** `Step`'s tab has a group zoomed to 0.2 ms–0.3 ms with X cursors shown and a value axis zoomed, and the user activates `Bias`'s tab and then `Step`'s again
 - **THEN** `Step`'s tab shows 0.2 ms–0.3 ms with the X cursors where they were and the value axis still zoomed
 
 ### Requirement: Reordering tabs
-The user SHALL be able to reorder tabs by dragging a tab along the strip. A drag SHALL start once the pointer has moved a few pixels with the button held on a tab; a press released without moving SHALL activate the tab. While a tab is dragged, the strip SHALL show where it would be inserted, and releasing SHALL move it there. Pressing Escape, or releasing the pointer away from the strip, SHALL cancel the drag and leave the order unchanged. The tab order SHALL be independent of the study list: reordering tabs SHALL NOT reorder the study list or the config, and reordering studies SHALL NOT reorder tabs. The tab order SHALL be saved with the layout and SHALL NOT mark the config as having unsaved changes.
+The user SHALL be able to reorder tabs by dragging a tab along its pane's strip, and to move it to another pane (see "Moving tabs between panes"). A drag SHALL start once the pointer has moved a few pixels with the button held on a tab; a press released without moving SHALL activate the tab. While a tab is dragged, the strip SHALL show where it would be inserted, and releasing SHALL move it there. Pressing Escape, or releasing the pointer where no place is highlighted, SHALL cancel the drag and leave the order unchanged. The tab order SHALL be independent of the study list: reordering tabs SHALL NOT reorder the study list or the config, and reordering studies SHALL NOT reorder tabs. Each pane's tab order SHALL be saved with the layout and SHALL NOT mark the config as having unsaved changes.
 
 #### Scenario: Reorder by dragging
 - **WHEN** the tabs are `a`, `b`, `c` and the user drags `c` to between `a` and `b`
@@ -1705,3 +1730,111 @@ The user SHALL be able to reorder tabs by dragging a tab along the strip. A drag
 #### Scenario: Cancel a tab drag
 - **WHEN** the user is dragging a tab and presses Escape
 - **THEN** the drag ends and the tab order is unchanged
+
+### Requirement: Workspace panes
+The workspace SHALL be split into one or more panes, side by side or stacked, each holding a tab strip and, below it, its active tab's tiles. Every study's tab SHALL be in exactly one pane. A line across or down the workspace SHALL cross at most 3 panes (3 × 3). The user SHALL be able to drag the divider between neighbouring panes to resize them, and panes SHALL keep their proportions when the window is resized. A pane SHALL disappear when its last tab is moved out of it, unless it is the only pane, and the panes left SHALL take its space.
+
+Exactly one pane SHALL be active: the pane last pressed, or the pane holding the tab last activated. The active pane's strip SHALL show an accent line; the other panes' strips SHALL NOT. The study selected in the study list SHALL be the active pane's active tab:
+- activating a tab, or pressing anywhere in a pane, SHALL make that pane active and select its active tab's study in the list. A press that activates a pane SHALL still act on the control or chart it was on;
+- selecting a study in the list, or running it, SHALL activate its tab in whichever pane holds it and make that pane active.
+
+A study added in the UI SHALL get its tab at the end of the active pane's strip. A tab moved to another pane SHALL keep its tiles, x-groups, time ranges, value-axis zoom, shown cursors and their positions, and selected traces.
+
+#### Scenario: Two panes side by side
+- **WHEN** the workspace has panes holding `Bias` and `Step` side by side
+- **THEN** both tabs' tiles are shown at once, each below its own strip
+
+#### Scenario: Resize panes
+- **WHEN** the user drags the divider between two panes
+- **THEN** one pane grows and the other shrinks by the same amount, and their proportions are kept when the window is resized
+
+#### Scenario: Press activates the pane
+- **WHEN** the left pane's active tab is `Bias`, the right pane's is `Step`, the left pane is active, and the user presses a chart in the right pane
+- **THEN** the right pane shows the accent line, `Step` is selected in the list, and the press acts on the chart as it would otherwise
+
+#### Scenario: List activates the tab in its pane
+- **WHEN** `Load`'s tab is in the right pane behind `Step`, the left pane is active, and the user selects `Load` in the study list
+- **THEN** `Load`'s tab becomes active in the right pane, the right pane becomes active, and the left pane's tabs are unchanged
+
+#### Scenario: Run activates the tab in its pane
+- **WHEN** `Step`'s tab is in the right pane, the left pane is active, and the user runs `Step`
+- **THEN** `Step`'s tab becomes active in the right pane as the run starts, and the right pane becomes active
+
+#### Scenario: New study goes to the active pane
+- **WHEN** the right pane is active and the user adds a `tran` study named `Load`
+- **THEN** a tab `Load · tran` is added at the end of the right pane's strip, empty
+
+#### Scenario: Last tab moved out
+- **WHEN** a pane holds only `Bias`'s tab and the user moves that tab into another pane
+- **THEN** the emptied pane disappears and the remaining panes take its space
+
+#### Scenario: Moved tab keeps its state
+- **WHEN** `Step`'s tab has a group zoomed to 0.2 ms–0.3 ms with X cursors shown and a value axis zoomed, and the user moves the tab to another pane
+- **THEN** in its new pane `Step`'s tab shows 0.2 ms–0.3 ms with the X cursors where they were and the value axis still zoomed
+
+### Requirement: Moving tabs between panes
+The user SHALL be able to move a tab by dragging it, as for reordering tabs (see "Reordering tabs"). While a tab is dragged, the workspace SHALL highlight the place where it would be dropped under the pointer. The places offered SHALL be:
+
+- **a pane's strip:** the strip shows where the tab would be inserted among its tabs, and the tab goes there;
+- **a pane's body:** the whole pane is highlighted, and the tab goes to the end of its strip;
+- **the left, right, top or bottom edge of a pane's body:** the half of the pane on that side is highlighted, and the pane is split in two, with the tab in a new pane on that side;
+- **the left, right, top or bottom edge of the workspace:** the tab goes into a new pane along that whole edge.
+
+A tab drag SHALL NOT offer places inside a tab's areas, and a tile drag SHALL NOT offer pane places (see "Dragging a tile"). A place SHALL NOT be offered when dropping there would exceed 3 × 3 panes or would leave the panes as they were; in particular, a pane's only tab SHALL NOT be offered its own pane's body or edges. When two places would give the same panes, only one of them SHALL be offered.
+
+Dropping SHALL move the tab to the highlighted place, make it the active tab of its pane, and make that pane active. The pane it left SHALL activate a neighbouring tab, or disappear when it is left empty (see "Workspace panes"). A new pane made by a drop SHALL take an equal share of the split it joins. Pressing Escape, or releasing the pointer where no place is highlighted, SHALL cancel the drag and leave the panes unchanged. Moving a tab SHALL be saved with the layout and SHALL NOT mark the config as having unsaved changes.
+
+#### Scenario: Drop on another strip
+- **WHEN** the left pane holds `a` and `b`, the right pane holds `c` and `d`, and the user drags `b` to between `c` and `d`
+- **THEN** the left pane holds `a`, the right pane holds `c`, `b`, `d` with `b` active, and the right pane is active
+
+#### Scenario: Drop on a pane body
+- **WHEN** the user drags `b` from the left pane over the middle of the right pane's body
+- **THEN** the whole right pane is highlighted, and dropping puts `b` at the end of the right pane's strip
+
+#### Scenario: Split a pane by its edge
+- **WHEN** one pane holds `a`, `b` and `c`, and the user drags `c` to the right edge of the pane's body
+- **THEN** the right half of the pane is highlighted, and dropping gives two panes side by side, the left holding `a` and `b` and the right holding `c`
+
+#### Scenario: Split below
+- **WHEN** two panes are side by side, the left holding `a` and `b`, and the user drags `b` to the bottom edge of the left pane's body
+- **THEN** dropping stacks `a`'s pane above `b`'s in the left column, and the right pane keeps the full height
+
+#### Scenario: Workspace edge spans the panes
+- **WHEN** two panes are side by side, each holding two tabs, and the user drags a tab to the bottom edge of the workspace
+- **THEN** dropping puts the tab in a new pane spanning the full width below both panes
+
+#### Scenario: Only tab not offered its own pane
+- **WHEN** a pane holds only tab `a` and the user drags `a`
+- **THEN** that pane's body and edges are not highlighted, and every other pane's strip, body and edges are offered
+
+#### Scenario: Pane cap not exceeded
+- **WHEN** three panes are side by side and the user drags a tab
+- **THEN** no place is offered on the left or right edge of the workspace or of any pane
+
+#### Scenario: Tab drag offers no area places
+- **WHEN** the user drags a tab over a tab body with two areas
+- **THEN** only the pane's whole body or its edges are highlighted, and no area edge or insertion point in a tile stack is offered
+
+#### Scenario: Cancel a move
+- **WHEN** the user is dragging a tab over another pane and presses Escape
+- **THEN** the drag ends, nothing is highlighted, and the panes and their tabs are unchanged
+
+### Requirement: Splitting a pane from its strip
+Each pane's strip SHALL end with a split menu, an icon-only control with a tooltip and an accessible name, offering **Split right** and **Split down**. **Split right** SHALL move the pane's active tab into a new pane to the right of it, and **Split down** into a new pane below it; the moved tab SHALL be active in the new pane and the new pane SHALL become active, as for a drop (see "Moving tabs between panes"). An item SHALL be disabled while the pane holds fewer than two tabs, or when that split would exceed 3 × 3 panes, and the menu SHALL be disabled while both items are. The menu SHALL be reachable and usable by keyboard.
+
+#### Scenario: Split right from the menu
+- **WHEN** one pane holds `a` and `b` with `b` active, and the user chooses **Split right**
+- **THEN** there are two panes side by side, the left holding `a` and the right holding `b`, and the right pane is active
+
+#### Scenario: Split down from the menu
+- **WHEN** a pane holds `a` and `b` with `a` active, and the user chooses **Split down**
+- **THEN** `b`'s pane is above a new pane holding `a`, which is active
+
+#### Scenario: Single tab cannot split
+- **WHEN** a pane holds only one tab
+- **THEN** its split menu is disabled
+
+#### Scenario: Split at the cap
+- **WHEN** three panes are side by side and one of them holds two tabs
+- **THEN** that pane's **Split right** is disabled and its **Split down** is enabled
