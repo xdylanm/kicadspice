@@ -107,7 +107,7 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 - **THEN** the response gives `XRV1` the parameter values `{"R": "{2*rr}", "POS": "0.5u"}`
 
 ### Requirement: Editing and running op and tran studies
-The UI SHALL let the user add, edit and delete studies of type `op` or `tran`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, labelled "DC" and "AC"). When adding a study the user SHALL choose its type, `op` or `tran`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes. The type of an existing study SHALL be shown and SHALL NOT be editable.
+The UI SHALL let the user add, edit and delete studies of type `op`, `tran` or `ac`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, labelled "DC" and "AC", the AC with an optional phase (see "AC values on parts and sources")). When adding a study the user SHALL choose its type, `op`, `tran` or `ac`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes, and a new `ac` study SHALL start with `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` and no probes. The type of an existing study SHALL be shown and SHALL NOT be editable.
 
 A study's `id` SHALL NOT be shown or editable anywhere in the UI. A study added in the UI SHALL get an `id` of 8 characters, each drawn at random from `0`–`9` and `a`–`z` using the browser's cryptographic random source, and drawn again until it differs from every other study `id` in the loaded config. A loaded study's `id` SHALL be kept unchanged, whatever its form. The UI SHALL NOT require study names to be unique and SHALL NOT warn about repeated names.
 
@@ -120,7 +120,7 @@ The editor SHALL show the study's `description` above the probes, as text, not a
 
 The probes editor SHALL show two sub-headings, **Voltage** and **Current**, each with its own list of probes and its own picker. Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both pickers SHALL also accept any text. A probe added under a sub-heading SHALL be saved in that kind's list of `probes`. Parameter `ref` entry SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. The UI SHALL present `dc` and `ac` inputs for a parameter entry only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and SHALL NOT present them otherwise. The UI SHALL NOT present the `value` input for a parameter entry whose `ref` designates a voltage or current source, except that a non-empty `value` already stored on such an entry SHALL still be shown, highlighted as a warning, so it can be seen and removed; an entry already carrying `dc` or `ac` (key matched in any case) on a ref that is not a source SHALL still show those inputs, visibly highlighted as a warning, so no stored value is hidden and the user can spot and remove it; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. Clearing a `dc` or `ac` input SHALL remove that key. The UI SHALL NOT validate `dc` or `ac` values.
 
-Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op` and `tran` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
+Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op`, `tran` and `ac` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
 
 #### Scenario: Add an op study
 - **WHEN** the user adds a study of type `op`, gives it a name and probe `/Vout`, then saves
@@ -203,7 +203,7 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 - **THEN** its name, description, probes, parameters, sources and analysis can be edited, its list entry shows a `tran` badge, a run control and an enabled checkbox, and **Run all** runs it
 
 #### Scenario: Other study types are read-only
-- **WHEN** a loaded config contains a study of a type other than `op` or `tran`
+- **WHEN** a loaded config contains a study of a type other than `op`, `tran` or `ac`
 - **THEN** the study is listed with its name and type and cannot be edited or run in the UI
 
 #### Scenario: Panel has no study actions
@@ -221,6 +221,14 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 #### Scenario: Delete does not select or run
 - **WHEN** the user clicks the delete button or the run arrow on a list entry other than the selected one
 - **THEN** the click performs only that action and does not change the selected study
+
+#### Scenario: Add an ac study
+- **WHEN** the user adds a study of type `ac`, adds probe `/out`, and saves
+- **THEN** the config on disk contains that study with `type` `ac`, probe `/out` and `analysis` `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`, and `kicadspice run` accepts the config
+
+#### Scenario: Ac study is editable and runnable
+- **WHEN** the config contains an `ac` study and the user selects it
+- **THEN** its name, description, probes, parameters, sources and analysis can be edited, its list entry shows an `ac` badge, a run control and an enabled checkbox, and **Run all** runs it
 
 ### Requirement: Model parameter editing
 The study editor's Parameters section SHALL have a **+ Add model parameter** button next to **+ Add parameter**. Activating it SHALL add a model entry to the study's `parameters` as an unsaved edit. A model entry SHALL be saved as `{"model": <name>, "params": {...}}`, and component entries SHALL be unaffected. A model entry in the editor SHALL show:
@@ -322,7 +330,7 @@ Pressing Ctrl+Z (Cmd+Z on macOS) SHALL undo the most recent reset not yet undone
 - **THEN** only the browser's text undo happens in that input and the reset is not undone
 
 ### Requirement: Run studies
-The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op` and `tran`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>`, except that a `tran` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource"), and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is neither `op` nor `tran`.
+The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>`, except that a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource"), and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is not `op`, `tran` or `ac`.
 
 #### Scenario: Run all
 - **WHEN** the user runs all studies on a config with an `op` study that fails and a `tran` study that succeeds
@@ -333,11 +341,11 @@ The UI SHALL let the user run one selected study, all selected studies, or all r
 - **THEN** the edits are saved before the run and the run reflects them
 
 #### Scenario: Unsupported type rejected
-- **WHEN** a request asks the server to run a study whose type is neither `op` nor `tran`
+- **WHEN** a request asks the server to run a study whose type is not `op`, `tran` or `ac`
 - **THEN** the server rejects it with an error that names the unsupported type
 
 ### Requirement: Results display
-After a study runs, the UI SHALL show its result in the workspace (see "Values tile"), not in the config panel: for a successful `op` study, a table with a **Voltage** sub-heading, followed by one row per probed net and its recorded value in volts, and then a **Current** sub-heading, followed by one row per probed current, labelled `I(<entry>)`, and its value in amperes. A sub-heading is omitted when the study has no probes of that kind; for a successful `tran` study, each probe's waveform (see "Waveform tile"); for a failed study, the error message instead. Results SHALL remain visible while the user selects other studies, and are not persisted across page reloads.
+After a study runs, the UI SHALL show its result in the workspace (see "Values tile"), not in the config panel: for a successful `op` study, a table with a **Voltage** sub-heading, followed by one row per probed net and its recorded value in volts, and then a **Current** sub-heading, followed by one row per probed current, labelled `I(<entry>)`, and its value in amperes. A sub-heading is omitted when the study has no probes of that kind; for a successful `tran` study, each probe's waveform (see "Waveform tile"); for a successful `ac` study, each probe's frequency response (see "AC waveform tiles"); for a failed study, the error message instead. Results SHALL remain visible while the user selects other studies, and are not persisted across page reloads.
 
 #### Scenario: Probed values shown
 - **WHEN** study `op` with probe `/Vout` succeeds with a value of 2.5 V
@@ -351,8 +359,12 @@ After a study runs, the UI SHALL show its result in the workspace (see "Values t
 - **WHEN** study `tr` with probes `/in` and `/out` succeeds
 - **THEN** the workspace shows a waveform tile plotting each of `/in` and `/out` against time
 
+#### Scenario: Frequency response shown
+- **WHEN** `ac` study `bode` with probe `/out` succeeds
+- **THEN** the workspace shows a waveform tile plotting `/out`'s magnitude and phase against frequency
+
 ### Requirement: Test harness sources editing
-For a study of type `op` or `tran`, the UI SHALL let the user add, edit and remove entries of the study's `sources`. Each entry has a non-empty `name`, a positive net, a negative net (new entries default to `GND`), a `DC` value and an optional `stimulus`.
+For a study of type `op`, `tran` or `ac`, the UI SHALL let the user add, edit and remove entries of the study's `sources`. Each entry has a non-empty `name`, a positive net, a negative net (new entries default to `GND`), a `DC` value, an optional `AC` magnitude and phase (see "AC values on parts and sources") and an optional `stimulus`.
 
 **Nets.** Nets SHALL be offered from the netlist's net names when available, and any text SHALL also be accepted.
 
@@ -360,7 +372,7 @@ For a study of type `op` or `tran`, the UI SHALL let the user add, edit and remo
 
 **Stimulus function.** Each source row SHALL offer a function choice of None or one of the stimulus types the harness supports. Choosing None SHALL remove the `stimulus` key.
 
-**Collapsed row.** While collapsed, the row SHALL take no more than two lines. Besides name, nets and DC, it SHALL show the chosen function as a one-line summary in SPICE form, with long argument lists abbreviated, and a sparkline preview.
+**Collapsed row.** While collapsed, the row SHALL take no more than two lines. Besides name, nets, DC and AC, it SHALL show the chosen function as a one-line summary in SPICE form, with long argument lists abbreviated, and a sparkline preview.
 
 **Expanded editor.**
 - Expanding a row SHALL show that source's stimulus parameters as a labelled grid, in SPICE order, with the required ones marked. Each empty optional input SHALL show the parameter's default as its placeholder, such as `0`, `TSTEP` or `TSTOP`.
@@ -439,7 +451,7 @@ For a study of type `op` or `tran`, the UI SHALL let the user add, edit and remo
 - **THEN** the first collapses to its summary row
 
 #### Scenario: Removing the last source
-- **WHEN** the user removes the only source of an `op` or `tran` study and saves
+- **WHEN** the user removes the only source of an `op`, `tran` or `ac` study and saves
 - **THEN** the study in the file has no `sources` key
 
 #### Scenario: Edit sources of a tran study
@@ -447,7 +459,7 @@ For a study of type `op` or `tran`, the UI SHALL let the user add, edit and remo
 - **THEN** the study's `sources` in the file contains both, with the `SIN` stimulus unchanged
 
 #### Scenario: Other study types read-only
-- **WHEN** a study of a type other than `op` or `tran` with sources is selected
+- **WHEN** a study of a type other than `op`, `tran` or `ac` with sources is selected
 - **THEN** its sources are shown with their stimulus summaries, without edit, add, remove or copy controls
 
 ### Requirement: Stimulus preview
@@ -508,7 +520,7 @@ The response SHALL include the time window it covers. A validation failure or a 
 - **THEN** no file appears under the root
 
 ### Requirement: Copy sources between studies
-The UI SHALL offer a "Copy sources from…" action on an `op` or `tran` study, listing the other studies that have at least one source. Choosing one SHALL merge copies of its sources into the current study as an unsaved edit: sources whose names are not already in the current study SHALL be appended, copied by value (including any `stimulus`), with no link to the source study afterwards. When one or more copied names clash with names already in the current study (compared exactly), the UI SHALL ask the user once for that copy to choose **Skip** (keep the existing source, do not copy the clashing one), **Overwrite** (replace the existing source in place with the copy) or **Keep both** (append the copy under the name with the suffix `_copy1`, or the lowest `_copyN` not already in use in the current study). Cancelling the choice SHALL leave the study unchanged. The action SHALL NOT be offered when no other study has sources.
+The UI SHALL offer a "Copy sources from…" action on an `op`, `tran` or `ac` study, listing the other studies that have at least one source. Choosing one SHALL merge copies of its sources into the current study as an unsaved edit: sources whose names are not already in the current study SHALL be appended, copied by value (including any `AC` and `stimulus`), with no link to the source study afterwards. When one or more copied names clash with names already in the current study (compared exactly), the UI SHALL ask the user once for that copy to choose **Skip** (keep the existing source, do not copy the clashing one), **Overwrite** (replace the existing source in place with the copy) or **Keep both** (append the copy under the name with the suffix `_copy1`, or the lowest `_copyN` not already in use in the current study). Cancelling the choice SHALL leave the study unchanged. The action SHALL NOT be offered when no other study has sources.
 
 #### Scenario: Copy into an empty study
 - **WHEN** study `a` has three sources, study `b` has none, and the user copies from `a` into `b`
@@ -537,6 +549,10 @@ The UI SHALL offer a "Copy sources from…" action on an `op` or `tran` study, l
 #### Scenario: Cancel
 - **WHEN** the user cancels the clash choice
 - **THEN** the current study is unchanged
+
+#### Scenario: Copy a tran stimulus source into an ac study
+- **WHEN** a `tran` study has a source with `"AC": 1` and a `SIN` stimulus and the user copies it into an `ac` study
+- **THEN** the `ac` study lists a copy with the same `AC` and `stimulus`, as an unsaved edit
 
 ### Requirement: Test harness source warnings
 The UI SHALL highlight, with an explanatory tooltip and without blocking save or run, (a) a source net that is not among the netlist's net names, with `GND` and `0` exempt and the comparison case-insensitive, and (b) a source whose name prefixed with `V` equals a netlist component designator, compared case-insensitively. When the netlist is unavailable, neither warning SHALL be shown.
@@ -588,7 +604,7 @@ The study list and the config panel SHALL each be resizable by dragging the divi
 - **THEN** the study list is still collapsed and the config panel has the width it was given
 
 ### Requirement: Workspace tiles
-Each study tab (see "Study tabs") SHALL hold zero or more tiles of its study, arranged in areas (see "Split areas"). Within an area, tiles SHALL be stacked vertically, each spanning the area's width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down within its area, to move it elsewhere by dragging (see "Dragging a tile"), and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Selecting a study in the list SHALL activate its tab, in whichever pane holds it, and SHALL NOT add, remove, reorder or change any tile. Each pane's strip SHALL offer **+ Add tile…** for that pane's active tab, listing only tiles of that tab's study that it does not show: for an `op` study its values tile, for a `tran` study each probe that no waveform tile shows as a trace (see "Waveform tile"), named by the probe. While nothing is left to add, the action SHALL be disabled. A tile added this way SHALL be placed at the end of the tab's bottom-right area. A tab with no tiles SHALL say that running the study adds its results here, and, for a study the UI can run, SHALL offer a button that runs it.
+Each study tab (see "Study tabs") SHALL hold zero or more tiles of its study, arranged in areas (see "Split areas"). Within an area, tiles SHALL be stacked vertically, each spanning the area's width, with a divider between neighbouring tiles that the user can drag to change their heights. The user SHALL be able to move a tile up or down within its area, to move it elsewhere by dragging (see "Dragging a tile"), and to close it. Each tile SHALL refer to a study by its id and SHALL show that study's name and type, and not its id: a values tile in a title above its table, a waveform tile in its plot label (see "Tile side bar and layout"). Selecting a study in the list SHALL activate its tab, in whichever pane holds it, and SHALL NOT add, remove, reorder or change any tile. Each pane's strip SHALL offer **+ Add tile…** for that pane's active tab, listing only tiles of that tab's study that it does not show: for an `op` study its values tile, for a `tran` or `ac` study each probe that no waveform tile shows as a trace (see "Waveform tile"), named by the probe. While nothing is left to add, the action SHALL be disabled. A tile added this way SHALL be placed at the end of the tab's bottom-right area. A tab with no tiles SHALL say that running the study adds its results here, and, for a study the UI can run, SHALL offer a button that runs it.
 
 #### Scenario: Selection does not change tiles
 - **WHEN** the tabs of studies `a` and `b` hold tiles and the user selects study `c`
@@ -665,7 +681,7 @@ A tile SHALL belong to its study's tab and SHALL keep referring to that study; r
 - **THEN** `a`'s tab and its tiles are unchanged
 
 ### Requirement: Workspace layout persistence
-The UI SHALL save the workspace layout (how the workspace is split into panes and the sizes of those splits, which pane is active, each pane's tabs in their order and its active tab, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile (each trace's probe, its kind (voltage or current) and whether it is hidden), its selected trace and its x-group, their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A layout saved before panes existed SHALL load as a single pane holding its tabs in their saved order, with its active tab. A study that the saved layout does not mention SHALL get an empty tab at the end of the active pane's strip, and saved tabs of studies not in the loaded config SHALL be dropped, along with any pane left with no tabs. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
+The UI SHALL save the workspace layout (how the workspace is split into panes and the sizes of those splits, which pane is active, each pane's tabs in their order and its active tab, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile (each trace's probe, its kind (voltage or current) and whether it is hidden, and for an AC tile whether its magnitude and its phase are shown), its selected trace, its x-group, whether it shows its grid, and for an AC tile its settings (see "AC tile settings"), their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before tiles had a grid setting or AC settings SHALL load with the grid shown and, for an AC tile, the default settings. A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A layout saved before panes existed SHALL load as a single pane holding its tabs in their saved order, with its active tab. A study that the saved layout does not mention SHALL get an empty tab at the end of the active pane's strip, and saved tabs of studies not in the loaded config SHALL be dropped, along with any pane left with no tabs. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
 
 #### Scenario: Layout restored after reload
 - **WHEN** study `s`'s tab has tiles `a` then `b`, the tabs are in the order `t`, `s`, `s` is active, and the user reloads the page and reopens the project
@@ -723,8 +739,16 @@ The UI SHALL save the workspace layout (how the workspace is split into panes an
 - **WHEN** the saved layout's right pane holds only `c`'s tab and the config, edited outside the UI, no longer has study `c`
 - **THEN** opening the project shows only the other panes, and no empty pane
 
+#### Scenario: AC tile settings restored
+- **WHEN** an AC tile shows magnitude in dBm at 600 Ω, phase in radians, a linear frequency axis and no grid, and its trace `/out` shows only its magnitude, and the user reloads the page and reopens the project
+- **THEN** the tile has the same settings, and `/out` still shows only its magnitude
+
+#### Scenario: Layout without tile settings
+- **WHEN** the browser holds a layout saved before tiles had grid or AC settings, with a waveform tile of `ac` study `bode`
+- **THEN** opening the project shows that tile with its grid shown and the default AC settings
+
 ### Requirement: Transient analysis editing
-For a study of type `tran`, the config panel SHALL show an **Analysis** section with inputs for `tstep`, `tstop` and `tstart` and a checkbox for `uic`. The `tstep`, `tstop` and `tstart` inputs SHALL accept any text and SHALL NOT be restricted to numbers (SPICE values such as `1u` are valid). A value the user did not edit SHALL be saved exactly as loaded (a JSON number stays a number); an edited value SHALL be saved as the text entered. Clearing `tstart` SHALL remove that key; clearing `tstep` or `tstop` SHALL leave the key absent, so the save is rejected by validation with its message. Checking `uic` SHALL save `"uic": true`; unchecking it SHALL save `"uic": false` when the key was present and SHALL NOT add the key otherwise. Fields of `analysis` that the UI does not edit SHALL be preserved on save. The Analysis section SHALL NOT be shown for other study types.
+For a study of type `tran`, the config panel SHALL show an **Analysis** section with inputs for `tstep`, `tstop` and `tstart` and a checkbox for `uic`. The `tstep`, `tstop` and `tstart` inputs SHALL accept any text and SHALL NOT be restricted to numbers (SPICE values such as `1u` are valid). A value the user did not edit SHALL be saved exactly as loaded (a JSON number stays a number); an edited value SHALL be saved as the text entered. Clearing `tstart` SHALL remove that key; clearing `tstep` or `tstop` SHALL leave the key absent, so the save is rejected by validation with its message. Checking `uic` SHALL save `"uic": true`; unchecking it SHALL save `"uic": false` when the key was present and SHALL NOT add the key otherwise. Fields of `analysis` that the UI does not edit SHALL be preserved on save. These transient fields SHALL NOT be shown for other study types (an `ac` study has its own Analysis section, see "AC analysis editing").
 
 #### Scenario: Edit timing with SPICE values
 - **WHEN** the user sets a `tran` study's `tstep` to `10u` and `tstop` to `5m` and saves
@@ -753,6 +777,10 @@ For a study of type `tran`, the config panel SHALL show an **Analysis** section 
 #### Scenario: No analysis for op studies
 - **WHEN** an `op` study is selected
 - **THEN** no Analysis section is shown
+
+#### Scenario: No transient fields for ac studies
+- **WHEN** an `ac` study is selected
+- **THEN** no `tstep`, `tstop`, `tstart` or UIC input is shown
 
 ### Requirement: Tran run resource
 When the UI runs a `tran` study, the server SHALL keep the run's data and give it a new run id, unique for the life of the server process. The run request SHALL return `{"id", "name", "status": "ok", "type": "tran", "run_id", "t0", "t1", "points", "probes"}`, where `t0` and `t1` are the first and last simulated times in seconds, `points` is the number of time samples, and `probes` is `{"voltage": {...}, "current": {...}}`. `voltage` maps each probed net to `{"min", "max"}`, its smallest and largest value in volts. `current` maps each current probe entry, as the config spells it, to its smallest and largest value in amperes. A failed `tran` run SHALL return `{"id", "name", "status": "error", "error"}` and keep no data. The server SHALL keep only the latest run of each study, identified by project path and study id: a new run of that study, whether it succeeds or fails, SHALL discard the previous one. A UI run SHALL write no CSV files. Runs SHALL be kept in server memory only and are lost when the server stops.
@@ -808,7 +836,7 @@ The server SHALL provide `GET /api/runs/<run_id>/waveform` with query parameters
 - **THEN** the server rejects it with an error and returns no data
 
 ### Requirement: Waveform tile
-A waveform tile SHALL show one or more traces of one `tran` study (see "Chart traces"), each a probe of that study: a voltage or a current. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. The plot's horizontal grid lines SHALL follow the left axis's ticks, or the right axis's while every trace on the left axis is hidden. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` study runs and its tab has no waveform tile, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the tab's bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the tab already has a waveform tile, running the study SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The tab's add-tile action (see "Workspace tiles") SHALL offer each probe of the study that no waveform tile in its tab shows as a trace, named by the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
+A waveform tile SHALL show one or more traces of one `tran` or `ac` study (see "Chart traces"), each a probe of that study: a voltage or a current. A tile of an `ac` study is an AC tile and plots against frequency instead of time, as set out in "AC waveform tiles"; where that requirement differs from this one, it governs AC tiles. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. The plot's horizontal grid lines SHALL follow the left axis's ticks, or the right axis's while every trace on the left axis is hidden. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. While the tile shows any of these in place of the plot, it SHALL hide its plot label, chips and readout, so that the status can be read in full. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` or `ac` study runs and its tab has no waveform tile, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the tab's bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the tab already has a waveform tile, running the study SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The tab's add-tile action (see "Workspace tiles") SHALL offer each probe of the study that no waveform tile in its tab shows as a trace, named by the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
 
 #### Scenario: Run adds one tile per probe
 - **WHEN** the user runs `tran` study `tr` with probes `/in` and `/out` and `tr`'s tab has no tile
@@ -839,8 +867,8 @@ A waveform tile SHALL show one or more traces of one `tran` study (see "Chart tr
 - **THEN** the tile plots `/out`, draws no line for `/mid`, and the `/mid` chip says it is not in the latest run
 
 #### Scenario: Error shown in waveform tiles
-- **WHEN** a `tran` study with waveform tiles fails to run
-- **THEN** each of its tiles shows the error status and message in place of the plot
+- **WHEN** a `tran` study with waveform tiles, plotted by an earlier run, fails to run
+- **THEN** each of its tiles shows the error status and message in place of the plot, and none of its plot label, chips or readout covers the message
 
 #### Scenario: Add a waveform tile manually
 - **WHEN** `tr` has run, no tile shows its probe `/out`, and the user adds a tile for `tr` `/out`
@@ -1082,7 +1110,7 @@ Each waveform tile that is plotting a run SHALL offer an export menu, opened fro
 
 Exported files SHALL be named `<kebab-name>_<type>_<sanitized-probe>.<ext>`, where a tile with several visible traces joins their sanitized probes, in trace order, with `_`, using the study's current name and type and the same `<kebab-name>` and `<sanitized-probe>` rules (including the fallback to the id for a name with no letters or digits) as the CLI's CSV files, but never with an id suffix.
 
-**PNG** SHALL save an image of the tile's plot as currently shown (time range, value ranges, each visible trace in its colour, the shown cursors, and the study name, study type and the visible traces' probes as a title, without the study id), with a key naming each visible trace in its colour when there are several, always drawn in the light theme's colours whatever theme the UI uses, and without the hover crosshair. Cursors in the PNG SHALL be drawn in their dimmed style with their labels, none highlighted.
+**PNG** SHALL save an image of the tile's plot as currently shown (time range, value ranges, each visible trace in its colour, the shown cursors, and the study name, study type and the visible traces' probes as a title, without the study id), with a key naming each visible trace in its colour when there are several, always drawn in the light theme's colours whatever theme the UI uses, and without the hover crosshair. Cursors in the PNG SHALL be drawn in their dimmed style with their labels, none highlighted. While the tile shows a readout (see "X cursors" and "Y cursors"), the PNG SHALL show it below the plot with the same lines, labels and values, its labels in the cursors' colours.
 
 **CSV** SHALL save a file of the visible traces' full-resolution samples over the chosen time range, produced by the server, with the header row `time,<probe>,...`, one column per visible trace in trace order, where `<probe>` is the net name for a voltage and `I(<entry>)` for a current, and one row per sample in time order, values at full precision. Hidden traces SHALL NOT be exported.
 
@@ -1135,6 +1163,10 @@ The server SHALL provide `GET /api/runs/<run_id>/csv` with query parameters `pro
 #### Scenario: PNG of several traces
 - **WHEN** the user chooses PNG on a tile with visible traces `/in` and `/out`
 - **THEN** the image draws both traces in their colours with a key naming `/in` and `/out`
+
+#### Scenario: PNG with the cursor readout
+- **WHEN** a tile shows X1 and X2 and the user chooses PNG
+- **THEN** the image shows the readout's lines below the plot, with the same values as the tile
 
 ### Requirement: Simulator settings editing
 When a project config is open, the studies panel SHALL show a "Simulator settings" entry pinned to the bottom of the panel, below the list of studies. The entry SHALL stay at the bottom edge of the panel and remain visible however many studies there are and however the study list is scrolled; the study list SHALL fill the space above it and scroll on its own. The entry SHALL show a one-line summary of the config's `simulator` object, such as `psa · 2 options`, or `defaults` when none is set. The entry SHALL have no run button or checkbox, and SHALL NOT be counted as a study or offered by the "copy sources" picker.
@@ -1247,8 +1279,8 @@ The UI SHALL re-check the status about every 5 seconds while the page is visible
 - **THEN** the edits are still present and still marked unsaved
 
 ### Requirement: Editable field typography
-A text input placed inside a captioned field label (a source's `DC`, a part's `DC`/`AC`, and the transient
-`tstep`/`tstop`/`tstart` fields) SHALL render its value in the same font family, font size and text color as
+A text input placed inside a captioned field label (a source's `DC` and `AC` magnitude and phase, a part's `DC`/`AC` and AC phase, the transient
+`tstep`/`tstop`/`tstart` fields, and the AC analysis `points`/`fstart`/`fstop` fields) SHALL render its value in the same font family, font size and text color as
 the standard editable inputs (for example net name pickers and parameter value fields), in both light and dark
 themes. Such an input SHALL NOT take on the caption's muted color or smaller size; the caption text itself MAY
 remain muted and smaller. An input inside a field shown in a warning state SHALL keep the warning colors. The
@@ -1272,6 +1304,10 @@ and MAY keep its compact sizing.
 - **WHEN** the UI uses the dark theme
 - **THEN** the input values above use the dark theme's normal text color, not its muted color
 
+#### Scenario: AC fields match
+- **WHEN** a source row shows its AC magnitude and phase, or an `ac` study shows its `points`, `fstart` and `fstop` fields
+- **THEN** each of those input values is drawn in the same font family, size and color as a parameter value input
+
 ### Requirement: Material Symbols icons for icon-only controls
 Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) icon and no Unicode glyph or text, as listed below. Each icon SHALL take the color of its control's text and be sized to the control's text line. Each icon-only button SHALL have a tooltip and an accessible name that say what it does, and the icon itself SHALL be hidden from assistive technology. Icons SHALL be served with the UI and SHALL NOT need network access.
 
@@ -1293,6 +1329,7 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Tile side bar: overflow menu of folded controls | `more_horiz` |
 | Tile side bar: drag grip | `drag_indicator` |
 | Waveform tile side bar: Add trace | `vital_signs` |
+| Waveform tile side bar: tile settings | `tune` |
 | Trace chip: show or hide the trace | `visibility` while shown, `visibility_off` while hidden |
 | Trace chip: remove the trace | `close` |
 | Plot label: position field, in the selected trace's colour | `trip_origin` |
@@ -1366,10 +1403,14 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 - **WHEN** the user looks at the end of a pane's tab strip
 - **THEN** the split menu shows the `splitscreen_right` icon, with a tooltip and an accessible name saying it splits the pane
 
-### Requirement: Tile side bar and layout
-No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Add trace (see "Chart traces"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
+#### Scenario: Tile settings icon
+- **WHEN** a waveform tile is shown
+- **THEN** its side bar's tile settings button shows `tune`, with a tooltip and an accessible name saying it opens the tile's settings
 
-When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group, export and Add trace choices are listed directly. As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The grip and the status SHALL always stay in the bar.
+### Requirement: Tile side bar and layout
+No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Add trace (see "Chart traces"); tile settings (see "Plot grid" and "AC tile settings"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
+
+When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group, export and Add trace choices are listed directly; tile settings opens the same settings as its button. As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The grip and the status SHALL always stay in the bar.
 
 A waveform tile's plot SHALL fill the tile apart from the side bar and, while it has entries, the readout along the tile's bottom edge. Each plot SHALL keep its own time axis tick labels.
 
@@ -1385,7 +1426,7 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 
 #### Scenario: Side bar controls
 - **WHEN** a waveform tile is plotting a run
-- **THEN** its side bar shows the grip, its status, its x-group badge, Fit, the X and Y cursor toggles, the export menu button, Add trace, and move up, move down and close
+- **THEN** its side bar shows the grip, its status, its x-group badge, Fit, the X and Y cursor toggles, the export menu button, Add trace, tile settings, and move up, move down and close
 
 #### Scenario: Group badge moves the tile
 - **WHEN** a tile is in x-group `X2` and the user opens its badge and chooses `X1`
@@ -1425,7 +1466,7 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 
 #### Scenario: Controls fold into the overflow menu
 - **WHEN** a waveform tile is made so short that only its status, x-group badge and Fit fit in its side bar
-- **THEN** the bar shows the grip, the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, each Add trace choice, Move up, Move down and Close
+- **THEN** the bar shows the grip, the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, each Add trace choice, Tile settings, Move up, Move down and Close
 
 #### Scenario: Overflow toggle shows its state
 - **WHEN** the X cursors toggle is folded into the overflow menu and the X cursors are shown
@@ -1610,13 +1651,13 @@ It SHALL return `{"run_id", "t0", "t1", "decimated", "points", "time", "traces"}
 ### Requirement: Chart traces
 A waveform tile SHALL hold one or more traces in order, all probes of its study, each probe and kind at most once. Each trace SHALL be drawn in its own colour, taken in trace order from a palette for the UI's theme whose colours are distinct from one another and from the plot's background, grid and cursors.
 
-The tile's plot label SHALL show a chip for each trace, in trace order, stacked one per row and right-aligned over the top-right corner of the plot, holding the trace's probe in its colour, a show/hide toggle and a remove button. Exactly one trace SHALL be **selected**, shown by its chip's selected style; a tile starts with its first trace selected. Clicking a chip outside its buttons SHALL select that trace. The selected trace SHALL set which value axis the Y cursors, Shift+wheel zoom and the crosshair's horizontal line use (see "Y cursors", "Plot navigation" and "Hover crosshair").
+The tile's plot label SHALL show a chip for each trace, in trace order, stacked one per row and right-aligned over the top-right corner of the plot, holding the trace's probe in its colour, a show/hide toggle and a remove button, with a thin, dim separator between the probe and the buttons. Exactly one trace SHALL be **selected**, shown by its chip's selected style; a tile starts with its first trace selected. Clicking a chip outside its buttons SHALL select that trace. The selected trace SHALL set which value axis the Y cursors, Shift+wheel zoom and the crosshair's horizontal line use (see "Y cursors", "Plot navigation" and "Hover crosshair").
 
 The show/hide toggle SHALL hide or show its trace. A hidden trace SHALL draw no line, SHALL be left out of fitting, the readout and export, and its chip SHALL be shown dimmed. A value axis whose traces are all hidden SHALL be hidden. A hidden trace SHALL stay selectable, and hiding the selected trace SHALL keep it selected.
 
 The remove button SHALL remove its trace from the tile. When the selected trace is removed, the next trace SHALL be selected, or the previous one when it was last. Removing a tile's last trace SHALL close the tile.
 
-The side bar's Add trace button SHALL open a menu of the study's probes that the tile does not show, voltage probes first and then current probes, each kind in the study's order, named as their chips would be. Choosing one SHALL add it as a shown trace at the end of the tile's traces, without changing the selection. While the tile shows every probe of the study, or the study is not in the config, Add trace SHALL be disabled.
+The side bar's Add trace button SHALL open a menu of the study's probes that the tile does not show, voltage probes first and then current probes, each kind in the study's order, named as their chips would be. In an AC tile the menu SHALL list only probes of the kind its traces already have (see "AC waveform tiles"). Choosing one SHALL add it as a shown trace at the end of the tile's traces, without changing the selection. While the tile shows every probe the menu could list, or the study is not in the config, Add trace SHALL be disabled.
 
 #### Scenario: Traces in their own colours
 - **WHEN** a tile has traces `/in` and `/out`
@@ -1657,7 +1698,7 @@ The side bar's Add trace button SHALL open a menu of the study's probes that the
 ### Requirement: Dragging a trace
 The user SHALL be able to copy a trace into another waveform tile by dragging its chip, starting anywhere on the chip outside its buttons. A press on a chip that is released without moving SHALL select the trace and SHALL NOT start a drag.
 
-While a trace is dragged, every other waveform tile of the same study that does not already show the trace's probe and kind SHALL be highlighted as a place it can be dropped, and the tile under the pointer, if it is one of them, SHALL be highlighted more strongly. Tiles of other studies, values tiles, and tiles that already show the trace SHALL NOT be highlighted and SHALL NOT accept the drop. Dropping on a highlighted tile SHALL add the trace, shown, at the end of that tile's traces, without changing that tile's selection. The tile the drag started from SHALL keep the trace unchanged. Pressing Escape, or releasing anywhere else, SHALL cancel the drag and change nothing. Traces SHALL NOT be dropped onto workspace edges, area edges or gaps between tiles.
+While a trace is dragged, every other waveform tile of the same study that does not already show the trace's probe and kind, and, for an AC tile, whose traces are of the trace's kind, SHALL be highlighted as a place it can be dropped, and the tile under the pointer, if it is one of them, SHALL be highlighted more strongly. Tiles of other studies, values tiles, and tiles that already show the trace SHALL NOT be highlighted and SHALL NOT accept the drop. Dropping on a highlighted tile SHALL add the trace, shown, at the end of that tile's traces, without changing that tile's selection. The tile the drag started from SHALL keep the trace unchanged. Pressing Escape, or releasing anywhere else, SHALL cancel the drag and change nothing. Traces SHALL NOT be dropped onto workspace edges, area edges or gaps between tiles.
 
 #### Scenario: Copy a trace into another chart
 - **WHEN** tiles for `tr` traces `/in` and `/out` are shown and the user drags the `/in` chip onto the `/out` tile
@@ -1675,6 +1716,10 @@ While a trace is dragged, every other waveform tile of the same study that does 
 - **WHEN** the user is dragging a chip and presses Escape
 - **THEN** no tile is highlighted and every tile keeps its traces
 
+#### Scenario: AC tile of the other kind refuses the drop
+- **WHEN** the user drags the `I(R1)` chip of `ac` study `bode` while another tile of `bode` shows only voltage traces
+- **THEN** that tile is not highlighted, and releasing over it changes nothing
+
 ### Requirement: Study tabs
 The workspace SHALL have one tab for every study in the loaded config, each in the tab strip of one pane (see "Workspace panes"), and each pane SHALL show its active tab's tiles below its strip. Each pane that holds tabs SHALL have exactly one active tab. A tab SHALL show its study's name and type, and not its id, and its study's run status: a `progress_activity` icon, spinning, while it runs, `check_circle` after a successful run and `error` after a failed one, and no icon before the study has run since the page loaded. Tabs SHALL NOT be closable. A study added in the UI SHALL get a tab at the end of the active pane's strip. A study whose type the UI cannot run SHALL have a tab that says the study cannot be run from the UI. When a pane's tabs do not fit its strip's width, the strip SHALL scroll sideways, and activating a tab SHALL scroll it into view in its strip.
 
@@ -1685,8 +1730,8 @@ Running a single study SHALL activate its tab when the run starts. Running sever
 Switching tabs, in any pane, SHALL keep each tab's tiles, x-groups, time ranges, value-axis zoom, shown cursors and their positions, and selected traces, so that returning to a tab shows it as it was left. A tab that is not active in its pane SHALL NOT draw or fetch its plots until it is shown.
 
 #### Scenario: One tab per study
-- **WHEN** the user opens a project whose config has studies `Bias` (`op`), `Step` (`tran`) and `Sweep` (`ac`)
-- **THEN** the tab strip shows `Bias · op`, `Step · tran` and `Sweep · ac`, the `Sweep` tab says it cannot be run from the UI, and no tab can be closed
+- **WHEN** the user opens a project whose config has studies `Bias` (`op`), `Step` (`tran`), `Bode` (`ac`) and `Hiss` (`noise`)
+- **THEN** the tab strip shows `Bias · op`, `Step · tran`, `Bode · ac` and `Hiss · noise`, only the `Hiss` tab says it cannot be run from the UI, and no tab can be closed
 
 #### Scenario: Status on the tab
 - **WHEN** study `Step` is running while `Bias`'s tab is active
@@ -1838,3 +1883,233 @@ Each pane's strip SHALL end with a split menu, an icon-only control with a toolt
 #### Scenario: Split at the cap
 - **WHEN** three panes are side by side and one of them holds two tabs
 - **THEN** that pane's **Split right** is disabled and its **Split down** is enabled
+
+### Requirement: AC analysis editing
+For a study of type `ac`, the config panel SHALL show an **Analysis** section with a choice of `variation` (**Decade** `dec`, **Octave** `oct`, **Linear** `lin`) and inputs for `points`, `fstart` and `fstop`. `fstart` and `fstop` SHALL accept any text, including SPICE values such as `1Meg`. `points` SHALL accept any text and SHALL be saved as a JSON integer when the text is a whole number, and as the text entered otherwise, so that validation rejects it with its message. The `points` input SHALL be labelled "points/dec" for `dec`, "points/oct" for `oct` and "points" for `lin`. A value the user did not edit SHALL be saved exactly as loaded. Clearing `points`, `fstart` or `fstop` SHALL leave the key absent, so the save is rejected by validation with its message. Fields of `analysis` that the UI does not edit SHALL be preserved on save. This section SHALL NOT be shown for other study types.
+
+#### Scenario: Edit the sweep
+- **WHEN** the user sets an `ac` study's variation to Octave, `points` to `12`, `fstart` to `100` and `fstop` to `10Meg` and saves
+- **THEN** the study's `analysis` in the file is `{"variation": "oct", "points": 12, "fstart": "100", "fstop": "10Meg"}`, and `kicadspice run` accepts the config
+
+#### Scenario: Points label follows the variation
+- **WHEN** an `ac` study's variation is changed from Decade to Linear
+- **THEN** the `points` input's label changes from "points/dec" to "points"
+
+#### Scenario: Invalid points rejected on save
+- **WHEN** the user enters `2.5` for `points` and saves
+- **THEN** the save is rejected with the `analysis.points` message and the file is unchanged
+
+#### Scenario: Untouched numbers stay numbers
+- **WHEN** a loaded `ac` study has `"fstart": 10` and the user edits only `fstop`
+- **THEN** the saved `analysis` still has `fstart` as the number `10`
+
+#### Scenario: No AC analysis for other types
+- **WHEN** an `op` or `tran` study is selected
+- **THEN** no variation, `points`, `fstart` or `fstop` input is shown
+
+### Requirement: AC values on parts and sources
+**Parts.** A parameter entry whose `ref` designates a voltage or current source SHALL show an AC phase input, labelled "phase", next to its AC input. The phase input SHALL be enabled only while the AC input has a value. With a phase, the entry's `ac` SHALL be saved as `{"mag": <AC text>, "phase": <phase text>}`; with no phase, as the AC text alone, as before. A loaded `ac` object SHALL show its `mag` in the AC input and its `phase` in the phase input. Clearing the AC input SHALL remove the `ac` key, phase included. A loaded `ac` that is a string SHALL be saved unchanged while the user does not edit it.
+
+**Harness sources.** Each source row SHALL show an AC input and a phase input after its DC input. They SHALL follow the same rules as a part's AC and phase inputs, saving the key `AC` (an existing key spelling preserved). An AC value the user did not edit SHALL be saved exactly as loaded, so a JSON number stays a number. An `AC` loaded in a form the UI cannot show (for example an object with other keys) SHALL be shown as a read-only badge, highlighted as a warning, and preserved on save.
+
+The UI SHALL NOT validate AC or phase values. The inputs SHALL be shown for studies of every type that the UI edits.
+
+#### Scenario: AC with phase on a part
+- **WHEN** the user enters AC `1` and phase `90` on a parameter entry for `V1` and saves
+- **THEN** the study's `parameters` in the file contains `{"ref": "V1", "ac": {"mag": "1", "phase": "90"}}`
+
+#### Scenario: Clearing the phase
+- **WHEN** a part entry has `"ac": {"mag": "1", "phase": "90"}` and the user clears the phase and saves
+- **THEN** the saved entry has `"ac": "1"`
+
+#### Scenario: AC on a harness source
+- **WHEN** the user enters AC `1` on source `in` of an `ac` study and leaves the phase empty, and saves
+- **THEN** the saved source has `"AC": "1"` and no phase
+
+#### Scenario: Numeric AC untouched
+- **WHEN** a loaded source has `"AC": 1` and the user edits only its name
+- **THEN** the saved source still has `"AC": 1` as a number
+
+#### Scenario: Phase disabled without a magnitude
+- **WHEN** a source's AC input is empty
+- **THEN** its phase input is disabled
+
+### Requirement: AC run resource
+When the UI runs an `ac` study, the server SHALL keep the run's data and give it a new run id, as for a `tran` run (see "Tran run resource"). The run request SHALL return `{"id", "name", "status": "ok", "type": "ac", "run_id", "f0", "f1", "points", "variation", "probes"}`, where `f0` and `f1` are the first and last simulated frequencies in hertz, `points` is the number of frequencies, `variation` is the study's sweep variation, and `probes` is `{"voltage": {...}, "current": {...}}` mapping each probe to `{"min", "max"}`, the smallest and largest magnitude |A| of its response in volts or amperes. With the run, the server SHALL keep each probe's real and imaginary parts and its magnitude and phase at every frequency. The phase SHALL be unwrapped over the whole sweep, in degrees: the first frequency's phase SHALL lie in (−180°, 180°], and each later phase SHALL differ from the one before it by no more than 180°. A failed `ac` run SHALL return `{"id", "name", "status": "error", "error"}` and keep no data. Only the latest run of each study SHALL be kept, as for `tran` runs. A UI run SHALL write no CSV files.
+
+#### Scenario: AC run returns a summary
+- **WHEN** the UI runs the `rc_lowpass` `ac` study with probe `/out` and a sweep from 10 Hz to 1 MHz
+- **THEN** the response has status `ok`, `type` `ac`, a `run_id`, `f0` 10, `f1` 1000000, a positive `points`, `variation` `dec`, and `min` and `max` for `/out` under `probes.voltage`
+
+#### Scenario: Phase unwrapped past −180°
+- **WHEN** an `ac` run's probe is the output of three cascaded RC low-pass stages, whose phase falls through −180° towards −270°
+- **THEN** the phase returned for it keeps falling past −180°, with no jump of 360°
+
+#### Scenario: Re-run discards the previous run
+- **WHEN** an `ac` study has run with id `A` and runs again, getting id `B`
+- **THEN** requests for `B` succeed and requests for `A` are answered "not found"
+
+### Requirement: Windowed AC data
+For an AC run, `POST /api/runs/<run_id>/waveforms` SHALL take a JSON body `{"traces", "f0", "f1", "width", "scale"}`:
+- `traces` is as for a `tran` run (see "Windowed waveform data for several probes").
+- `f0` and `f1` are the frequency window in hertz, each defaulting to the run's first or last frequency.
+- `width` is the plot width in pixels, an integer from 1 to 10000, required.
+- `scale` is `log` or `lin`, default `log`.
+
+It SHALL return `{"run_id", "f0", "f1", "scale", "decimated", "points", "frequency", "traces"}`, where `points` is the number of the run's frequencies inside the window, `frequency` is an array in increasing order, and `traces` lists, for each requested trace in order, `{"probe", "kind", "magnitude", "phase"}`. `magnitude` is |A| in volts or amperes, and `phase` the unwrapped phase in degrees, at each of those frequencies. Every returned frequency SHALL be one at which the run recorded a sample, and values SHALL be at full precision. When the window holds at most `2 × width` samples, the response SHALL contain every sample inside it, with `decimated` false. Otherwise the server SHALL divide the window into `width` columns of equal width on the requested scale (equal ratios of frequency for `log`), and include, for each column that holds samples and for each trace, the samples where its magnitude and where its phase are smallest and largest, with `decimated` true. In both cases the response SHALL also include the last sample below `f0` and the first above `f1`, when they exist.
+
+The request SHALL be rejected with an error when it gives `t0` or `t1`, when `scale` is neither `log` nor `lin`, when `scale` is `log` and `f0` is not greater than zero, or when `f0` is not less than `f1`, and for the same list and width errors as a `tran` run. A `tran` run's request that gives `f0`, `f1` or `scale` SHALL be rejected with an error. `GET /api/runs/<run_id>/waveform` for an AC run SHALL be rejected with an error that names `POST /api/runs/<run_id>/waveforms`.
+
+#### Scenario: Short window at full resolution
+- **WHEN** an AC run has 101 frequencies and a request asks for `/out` with `width` 500 over the whole sweep
+- **THEN** the response has `decimated` false, all 101 frequencies, and `/out`'s magnitude and phase at each
+
+#### Scenario: Log columns keep a narrow resonance
+- **WHEN** an AC run of a high-Q resonator has 100000 points per decade from 1 Hz to 1 MHz, and a request asks for its output with `width` 300 and `scale` `log`
+- **THEN** the response has `decimated` true and includes the frequency of the magnitude's peak with its value
+
+#### Scenario: Time window refused
+- **WHEN** a request to an AC run gives `t0` and `t1`
+- **THEN** the server rejects it with an error and returns no data
+
+#### Scenario: Log window from zero refused
+- **WHEN** a request to an AC run has `scale` `log` and `f0` 0
+- **THEN** the server rejects it with an error and returns no data
+
+### Requirement: AC cursor values
+For an AC run, `POST /api/runs/<run_id>/measure` SHALL take a JSON body `{"probe", "kind", "frequencies", "scale"}`, where `frequencies` is a list of frequencies in hertz (it may be empty) and `scale` is `log` or `lin` (default `log`). It SHALL return `{"run_id", "probe", "kind", "values"}`, where `values` lists, for each requested frequency in order, `{"f", "magnitude", "phase"}`: the probe's magnitude |A| and unwrapped phase in degrees at `f`, interpolated linearly in log10(f) for `log` and in f for `lin` between the run's two samples around `f`, or null for both when `f` is outside the run's range. A request with a non-null `gate`, `times` or an `options` key SHALL be rejected with an error that names it. Unknown runs and probes SHALL be answered as for a `tran` run. A request SHALL write no file.
+
+#### Scenario: Value between two samples
+- **WHEN** an AC run has samples at 1 kHz and 10 kHz only, with magnitudes 1 and 0.1, and a request asks for 3.1623 kHz with `scale` `log`
+- **THEN** the returned magnitude is about 0.55, halfway in log10(f) between the two samples
+
+#### Scenario: Outside the sweep
+- **WHEN** a request asks for 5 MHz on a run that ends at 1 MHz
+- **THEN** that entry's magnitude and phase are null
+
+#### Scenario: Gate refused
+- **WHEN** a request to an AC run has a `gate`
+- **THEN** the server rejects it with an error that names `gate`
+
+### Requirement: AC waveform tiles
+An AC tile (a waveform tile of an `ac` study) SHALL behave as described in "Waveform tile", "Chart traces", "Dragging a trace", "X-groups", "Plot navigation", "Hover crosshair", "X cursors", "Y cursors", "Cursor lines", "Tile side bar and layout" and "Waveform export", with frequency in hertz in place of time, except as stated here. Where this requirement and one of those differ, this requirement governs AC tiles.
+
+**Axes.** The tile SHALL plot each visible trace's magnitude against a value axis on the left and its phase against a value axis on the right, in the units chosen in "AC tile settings", over a frequency axis that is logarithmic or linear. A logarithmic frequency axis SHALL show tick labels at decades (for example `10Hz`, `100Hz`, `1kHz`) and grid lines at each decade and at 2 to 9 times it. A magnitude of zero SHALL draw a gap in dB and dBm.
+
+**Traces.** All traces of an AC tile SHALL be of one kind, voltage or current: the kind of its first trace. Each trace SHALL draw its magnitude as a solid line and its phase as a dashed line, both in the trace's colour. Besides its show/hide toggle, each chip SHALL have a magnitude toggle, labelled `|V|` for a voltage or `|I|` for a current, and a phase toggle, labelled `∠`, that show or hide that part of the trace. A toggle whose part is hidden SHALL be dimmed and SHALL NOT be struck through, since a struck-through chip name means the probe is not in the latest run. These two toggles are labelled controls, not icons, so "Material Symbols icons for icon-only controls" does not apply to them; the `∠` SHALL be drawn to the height of the chip's `close` icon. A part that is hidden SHALL be left out of fitting and of the readout. While every visible trace hides its magnitude, the magnitude axis SHALL be hidden, and likewise for phase. Running an `ac` study SHALL add tiles as for a `tran` study, each starting with its magnitude and its phase shown.
+
+**Navigation.** On a logarithmic axis, wheel zoom SHALL keep the frequency under the pointer at the same position and change the shown frequency ratio. Dragging SHALL pan by a constant frequency ratio. Box zoom and fit SHALL work as for time. Fit SHALL show the run's whole sweep.
+
+**Crosshair.** The position field SHALL show the frequency under the pointer and the selected trace's magnitude and phase there (for example `1kHz, -3.01dBV, -45°`). The horizontal line SHALL follow the selected trace's magnitude, or its phase while its magnitude is hidden.
+
+**Y cursors.** Y1 and Y2 SHALL be measured on the magnitude axis while the selected trace shows its magnitude, and on the phase axis otherwise. They SHALL move to the other axis when that changes, as they do when the selected trace changes unit.
+
+**X cursors and readout.** When first shown, X1 and X2 SHALL be placed at one third and two thirds of the visible frequency range as the axis draws it (on a logarithmic axis, by ratio). While X1 and X2 are shown, the readout's first line SHALL show X1 and X2, the ratio X2/X1, and on a logarithmic axis its size in decades or on a linear axis ΔX. Its second line, labelled with the selected trace, SHALL show that trace's magnitude and phase at X1 and at X2, in the tile's units, refined on release from the server (see "AC cursor values"), followed by Y1, Y2 and ΔY while the Y cursors are shown. While only the Y cursors are shown, the readout SHALL be that trace's line with Y1, Y2 and ΔY alone. An AC tile SHALL NOT show gate measurements.
+
+**Units.** Values SHALL be written by the rule of "Unit display": frequencies with SI prefixes and `Hz`, magnitudes as `V`/`A` with SI prefixes in |A|, and as `dBV`, `dBA` or `dBm` without an SI prefix, and phase as `°` or `rad`.
+
+#### Scenario: Bode plot of a low-pass
+- **WHEN** the `rc_lowpass` `ac` study runs and its tab had no tile
+- **THEN** a tile for `/out` plots its magnitude against a dBV axis on the left and its phase against a degree axis on the right, over a logarithmic frequency axis from 10 Hz to 1 MHz with decade ticks
+
+#### Scenario: Crosshair at the corner
+- **WHEN** the pointer rests at 1 kHz on that tile
+- **THEN** the position field shows `1kHz`, a magnitude of about `-3.01dBV` and a phase of about `-45°`
+
+#### Scenario: Hide the phase of a trace
+- **WHEN** the user turns off the phase toggle on the `/out` chip of a tile whose only trace is `/out`
+- **THEN** `/out`'s phase line and the phase axis are hidden, and its magnitude is still drawn
+
+#### Scenario: One kind per AC tile
+- **WHEN** an AC tile has voltage trace `/out` and its study also probes current `R1`
+- **THEN** the tile's Add trace menu does not list `I(R1)`
+
+#### Scenario: Zoom around a frequency
+- **WHEN** the pointer is at 1 kHz on a logarithmic axis showing 10 Hz to 1 MHz and the user turns the wheel to zoom in
+- **THEN** the axis shows a smaller frequency ratio with 1 kHz at the same horizontal position
+
+#### Scenario: Cursor readout
+- **WHEN** X1 is released at 100 Hz and X2 at 10 kHz on the low-pass tile with magnitude in dB
+- **THEN** the readout's first line shows `100Hz`, `10kHz`, a ratio of 100 and 2 decades, and the second line shows `/out`'s magnitude and phase at each, near `0dBV` and `-6°` at X1 and `-20dBV` and `-84°` at X2
+
+#### Scenario: Y cursors on the trace's line
+- **WHEN** X and Y cursors are both shown on the low-pass tile with `/out` selected
+- **THEN** the first line shows only X1, X2, X2/X1 and the decades, and `/out`'s line shows its values at X1 and X2 followed by Y1, Y2 and ΔY
+
+#### Scenario: No gate measurements
+- **WHEN** X1 and X2 are shown on an AC tile
+- **THEN** the readout shows no min, max, peak-to-peak, mean or RMS
+
+### Requirement: AC tile settings
+Each AC tile SHALL have its own settings, opened from its side bar's tile settings button. The settings SHALL hold:
+- **Magnitude**: `|A|` (volts or amperes), **dB** (20·log10 of |A| per volt or ampere, shown as dBV for a voltage tile and dBA for a current tile) or **dBm** (10·log10 of the power into the reference impedance per milliwatt: |V|²/R for a voltage, |I|²·R for a current). Default dB.
+- **Reference impedance** for dBm, in ohms. Shown only while dBm is chosen. It accepts a positive number with an optional SI prefix (for example `50`, `600`, `1k`). Default 50 Ω. A value that is not a positive number SHALL be highlighted as a warning and SHALL NOT be applied.
+- **Phase**: degrees or radians. Default degrees.
+- **Frequency axis**: logarithmic or linear. Default logarithmic for a study whose `variation` is `dec` or `oct`, linear for `lin`. Logarithmic SHALL be unavailable while the run's sweep starts at 0 Hz.
+- **Grid**: see "Plot grid".
+
+Changing a setting SHALL redraw the tile in the new units at once, without running the study again. The tile's axis labels, crosshair, Y cursor values and readout SHALL use the new units. A change of magnitude unit or impedance SHALL refit the magnitude axis, and a change of phase unit SHALL refit the phase axis. A change of frequency axis SHALL keep the shown frequency range where it is valid on the new axis, and fit otherwise. The settings SHALL be the tile's own and SHALL NOT change other tiles, including tiles in its x-group. They SHALL be saved with the layout (see "Workspace layout persistence"). While dBm is chosen, the magnitude axis label SHALL name the impedance (for example `dBm (50Ω)`).
+
+#### Scenario: Switch to dBm
+- **WHEN** an AC voltage tile whose trace is 1 V at some frequency is switched to dBm at 50 Ω
+- **THEN** its magnitude there is shown as about `13dBm`, and the magnitude axis label reads `dBm (50Ω)`
+
+#### Scenario: dBm at 600 Ω
+- **WHEN** the impedance of that tile is changed to `600`
+- **THEN** the same point is shown as about `2.2dBm` and the axis label reads `dBm (600Ω)`
+
+#### Scenario: Current in dB
+- **WHEN** an AC tile's traces are currents and its magnitude is dB
+- **THEN** its magnitude axis and readouts are in `dBA`
+
+#### Scenario: Phase in radians
+- **WHEN** the user switches a tile's phase to radians
+- **THEN** a phase of −45° is shown as about `-0.785rad`
+
+#### Scenario: No refetch for a unit change
+- **WHEN** the user switches a tile's magnitude from dB to |A|
+- **THEN** the tile redraws without a new waveform request to the server
+
+#### Scenario: Linear sweep defaults to a linear axis
+- **WHEN** an `ac` study with `variation` `lin` runs and adds a tile
+- **THEN** the tile's frequency axis is linear
+
+#### Scenario: Settings are per tile
+- **WHEN** two AC tiles share an x-group and the user switches one to radians
+- **THEN** the other tile still shows degrees
+
+#### Scenario: Invalid impedance
+- **WHEN** the user enters `-50` as the impedance
+- **THEN** the input is highlighted as a warning and the tile keeps its previous impedance
+
+### Requirement: Plot grid
+Every waveform tile, `tran` and AC alike, SHALL have a grid setting, shown by default, that the user can turn on or off in the tile's settings. With the grid off, the tile SHALL draw no grid lines and SHALL still draw its axes, ticks and tick labels. The setting SHALL be the tile's own, SHALL NOT affect PNG export differently from the screen (a PNG SHALL show the grid as the tile does), and SHALL be saved with the layout. For a `tran` tile, the settings SHALL hold only the grid.
+
+#### Scenario: Turn the grid off
+- **WHEN** the user turns the grid off on a `tran` tile
+- **THEN** the tile draws no grid lines, keeps its tick labels, and other tiles keep their grids
+
+#### Scenario: PNG follows the grid
+- **WHEN** a tile with its grid off is exported as PNG
+- **THEN** the image has no grid lines
+
+### Requirement: AC export
+An AC tile that is plotting a run SHALL offer the export menu of "Waveform export", with **CSV (visible range)** and **CSV (X1–X2)** taken over frequency. Files SHALL be named by the same rule, with `<type>` `ac`. **PNG** SHALL save the tile as shown, in its units and frequency scale, with its readout as shown (see "Waveform export"). **CSV** SHALL save the visible traces' raw complex response over the chosen frequency range, whatever the tile's units and whether a trace's magnitude or phase is hidden, with the header row `frequency,<probe>_re,<probe>_im,...`, two columns per visible trace in trace order, and one row per sample in frequency order, at full precision.
+
+For an AC run, `GET /api/runs/<run_id>/csv` SHALL take `probe` and `kind` as for a `tran` run, and `f0` and `f1` (each defaulting to the run's first or last frequency) in place of `t0` and `t1`. It SHALL return the run's samples with `f0 <= frequency <= f1`, in that form, marked as a download named by the same rule. `t0` or `t1` SHALL be rejected for an AC run, and `f0` or `f1` for a `tran` run. Exporting SHALL write no file on the server or under the root.
+
+#### Scenario: Export the whole sweep
+- **WHEN** the user chooses CSV (whole run) on an AC tile for `/out` of the `ac` study named `Bode`, whose magnitude is shown in dB
+- **THEN** the browser saves `bode_ac__out.csv` with the header `frequency,/out_re,/out_im` and every frequency of the run, with real and imaginary parts, not dB
+
+#### Scenario: Export between the cursors
+- **WHEN** X1 is at 10 kHz and X2 at 100 Hz on an AC tile and the user chooses CSV (X1–X2)
+- **THEN** the saved file has every sample from 100 Hz to 10 kHz
+
+#### Scenario: Server CSV of several probes
+- **WHEN** a client requests `GET /api/runs/<run_id>/csv?probe=/in&probe=/out&f0=100&f1=1000` for an AC run
+- **THEN** the response has the header `frequency,/in_re,/in_im,/out_re,/out_im` and one row per sample from 100 Hz to 1 kHz
+
+#### Scenario: Time range refused for an AC run
+- **WHEN** a CSV request for an AC run gives `t0`
+- **THEN** the server rejects it with an error and returns no data

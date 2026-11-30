@@ -24,9 +24,14 @@ kicadspice can find an operating point and run a transient, but it can't show a 
     - log or linear frequency axis;
     - grid on or off.
   - **Grid toggle on every tile.** It also applies to `tran` tiles.
-  - **Chips:** each chip can show magnitude, phase or both.
+  - **Chips:** each chip can show magnitude, phase or both, with `V`/`I` and `∠` toggles.
+  - **Readout:** the Y cursor values go on the selected trace's line.
   - **Carried over:** zooming, panning, x-groups, the crosshair, X and Y cursors and export work as for `tran`, along the frequency axis.
   - **Not carried over:** gate measurements.
+- **All waveform tiles.**
+  - The PNG export includes the cursor readout while it is shown, for `tran` tiles too.
+  - A tile's error or status message hides its plot label, chips and readout, so the message is never covered.
+- **Diagnostics name studies by name.** CLI config diagnostics name a study by its `name` rather than its `id`.
 - **AC editing in the UI.**
   - `ac` studies can be added, edited and run.
   - An `ac` study has an Analysis section; a new study starts at `dec, 20, 10, 1Meg`.
@@ -71,6 +76,6 @@ None.
   - `app.css`, `icons.js`: the tile settings control's icon.
 - **Tests:**
   - `tests/test_rawfile.py`, `test_cli.py`, `test_harness.py`, `test_waveform.py`, `test_web.py`;
-  - a new RC low-pass asset under `tests/assets/`, with more filter assets to come;
+  - an RC low-pass asset and a config for the Sallen-Key low-pass asset under `tests/assets/`;
   - simulation tests need ngspice 47.
 - **Docs:** `docs/usage.md` (AC studies, AC sources, CSV format, a note on points per decade for phase unwrapping) and `docs/api.md` (AC run summary and endpoint shapes).

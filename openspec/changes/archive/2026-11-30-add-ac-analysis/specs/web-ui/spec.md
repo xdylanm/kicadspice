@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: AC analysis editing
-For a study of type `ac`, the config panel SHALL show an **Analysis** section with a choice of `variation` (**Decade** `dec`, **Octave** `oct`, **Linear** `lin`) and inputs for `points`, `fstart` and `fstop`. `fstart` and `fstop` SHALL accept any text, including SPICE values such as `1Meg`. `points` SHALL accept any text and SHALL be saved as a JSON integer when the text is a whole number, and as the text entered otherwise, so that validation rejects it with its message. The `points` input SHALL be labelled "points per decade" for `dec`, "points per octave" for `oct` and "points" for `lin`. A value the user did not edit SHALL be saved exactly as loaded. Clearing `points`, `fstart` or `fstop` SHALL leave the key absent, so the save is rejected by validation with its message. Fields of `analysis` that the UI does not edit SHALL be preserved on save. This section SHALL NOT be shown for other study types.
+For a study of type `ac`, the config panel SHALL show an **Analysis** section with a choice of `variation` (**Decade** `dec`, **Octave** `oct`, **Linear** `lin`) and inputs for `points`, `fstart` and `fstop`. `fstart` and `fstop` SHALL accept any text, including SPICE values such as `1Meg`. `points` SHALL accept any text and SHALL be saved as a JSON integer when the text is a whole number, and as the text entered otherwise, so that validation rejects it with its message. The `points` input SHALL be labelled "points/dec" for `dec`, "points/oct" for `oct` and "points" for `lin`. A value the user did not edit SHALL be saved exactly as loaded. Clearing `points`, `fstart` or `fstop` SHALL leave the key absent, so the save is rejected by validation with its message. Fields of `analysis` that the UI does not edit SHALL be preserved on save. This section SHALL NOT be shown for other study types.
 
 #### Scenario: Edit the sweep
 - **WHEN** the user sets an `ac` study's variation to Octave, `points` to `12`, `fstart` to `100` and `fstop` to `10Meg` and saves
@@ -9,7 +9,7 @@ For a study of type `ac`, the config panel SHALL show an **Analysis** section wi
 
 #### Scenario: Points label follows the variation
 - **WHEN** an `ac` study's variation is changed from Decade to Linear
-- **THEN** the `points` input's label changes from "points per decade" to "points"
+- **THEN** the `points` input's label changes from "points/dec" to "points"
 
 #### Scenario: Invalid points rejected on save
 - **WHEN** the user enters `2.5` for `points` and saves
@@ -112,7 +112,7 @@ An AC tile (a waveform tile of an `ac` study) SHALL behave as described in "Wave
 
 **Axes.** The tile SHALL plot each visible trace's magnitude against a value axis on the left and its phase against a value axis on the right, in the units chosen in "AC tile settings", over a frequency axis that is logarithmic or linear. A logarithmic frequency axis SHALL show tick labels at decades (for example `10Hz`, `100Hz`, `1kHz`) and grid lines at each decade and at 2 to 9 times it. A magnitude of zero SHALL draw a gap in dB and dBm.
 
-**Traces.** All traces of an AC tile SHALL be of one kind, voltage or current: the kind of its first trace. Each trace SHALL draw its magnitude as a solid line and its phase as a dashed line, both in the trace's colour. Besides its show/hide toggle, each chip SHALL have a magnitude toggle and a phase toggle, each a text-labelled button, that show or hide that part of the trace. A part that is hidden SHALL be left out of fitting and of the readout. While every visible trace hides its magnitude, the magnitude axis SHALL be hidden, and likewise for phase. Running an `ac` study SHALL add tiles as for a `tran` study, each starting with its magnitude and its phase shown.
+**Traces.** All traces of an AC tile SHALL be of one kind, voltage or current: the kind of its first trace. Each trace SHALL draw its magnitude as a solid line and its phase as a dashed line, both in the trace's colour. Besides its show/hide toggle, each chip SHALL have a magnitude toggle, labelled `|V|` for a voltage or `|I|` for a current, and a phase toggle, labelled `∠`, that show or hide that part of the trace. A toggle whose part is hidden SHALL be dimmed and SHALL NOT be struck through, since a struck-through chip name means the probe is not in the latest run. These two toggles are labelled controls, not icons, so "Material Symbols icons for icon-only controls" does not apply to them; the `∠` SHALL be drawn to the height of the chip's `close` icon. A part that is hidden SHALL be left out of fitting and of the readout. While every visible trace hides its magnitude, the magnitude axis SHALL be hidden, and likewise for phase. Running an `ac` study SHALL add tiles as for a `tran` study, each starting with its magnitude and its phase shown.
 
 **Navigation.** On a logarithmic axis, wheel zoom SHALL keep the frequency under the pointer at the same position and change the shown frequency ratio. Dragging SHALL pan by a constant frequency ratio. Box zoom and fit SHALL work as for time. Fit SHALL show the run's whole sweep.
 
@@ -120,7 +120,7 @@ An AC tile (a waveform tile of an `ac` study) SHALL behave as described in "Wave
 
 **Y cursors.** Y1 and Y2 SHALL be measured on the magnitude axis while the selected trace shows its magnitude, and on the phase axis otherwise. They SHALL move to the other axis when that changes, as they do when the selected trace changes unit.
 
-**X cursors and readout.** When first shown, X1 and X2 SHALL be placed at one third and two thirds of the visible frequency range as the axis draws it (on a logarithmic axis, by ratio). The readout's first line SHALL show X1 and X2, the ratio X2/X1, and on a logarithmic axis its size in decades or on a linear axis ΔX, then Y1, Y2 and ΔY. Its second line SHALL show the selected trace's magnitude and phase at X1 and at X2, in the tile's units, refined on release from the server (see "AC cursor values"). An AC tile SHALL NOT show gate measurements.
+**X cursors and readout.** When first shown, X1 and X2 SHALL be placed at one third and two thirds of the visible frequency range as the axis draws it (on a logarithmic axis, by ratio). While X1 and X2 are shown, the readout's first line SHALL show X1 and X2, the ratio X2/X1, and on a logarithmic axis its size in decades or on a linear axis ΔX. Its second line, labelled with the selected trace, SHALL show that trace's magnitude and phase at X1 and at X2, in the tile's units, refined on release from the server (see "AC cursor values"), followed by Y1, Y2 and ΔY while the Y cursors are shown. While only the Y cursors are shown, the readout SHALL be that trace's line with Y1, Y2 and ΔY alone. An AC tile SHALL NOT show gate measurements.
 
 **Units.** Values SHALL be written by the rule of "Unit display": frequencies with SI prefixes and `Hz`, magnitudes as `V`/`A` with SI prefixes in |A|, and as `dBV`, `dBA` or `dBm` without an SI prefix, and phase as `°` or `rad`.
 
@@ -147,6 +147,10 @@ An AC tile (a waveform tile of an `ac` study) SHALL behave as described in "Wave
 #### Scenario: Cursor readout
 - **WHEN** X1 is released at 100 Hz and X2 at 10 kHz on the low-pass tile with magnitude in dB
 - **THEN** the readout's first line shows `100Hz`, `10kHz`, a ratio of 100 and 2 decades, and the second line shows `/out`'s magnitude and phase at each, near `0dBV` and `-6°` at X1 and `-20dBV` and `-84°` at X2
+
+#### Scenario: Y cursors on the trace's line
+- **WHEN** X and Y cursors are both shown on the low-pass tile with `/out` selected
+- **THEN** the first line shows only X1, X2, X2/X1 and the decades, and `/out`'s line shows its values at X1 and X2 followed by Y1, Y2 and ΔY
 
 #### Scenario: No gate measurements
 - **WHEN** X1 and X2 are shown on an AC tile
@@ -206,7 +210,7 @@ Every waveform tile, `tran` and AC alike, SHALL have a grid setting, shown by de
 - **THEN** the image has no grid lines
 
 ### Requirement: AC export
-An AC tile that is plotting a run SHALL offer the export menu of "Waveform export", with **CSV (visible range)** and **CSV (X1–X2)** taken over frequency. Files SHALL be named by the same rule, with `<type>` `ac`. **PNG** SHALL save the tile as shown, in its units and frequency scale. **CSV** SHALL save the visible traces' raw complex response over the chosen frequency range, whatever the tile's units and whether a trace's magnitude or phase is hidden, with the header row `frequency,<probe>_re,<probe>_im,...`, two columns per visible trace in trace order, and one row per sample in frequency order, at full precision.
+An AC tile that is plotting a run SHALL offer the export menu of "Waveform export", with **CSV (visible range)** and **CSV (X1–X2)** taken over frequency. Files SHALL be named by the same rule, with `<type>` `ac`. **PNG** SHALL save the tile as shown, in its units and frequency scale, with its readout as shown (see "Waveform export"). **CSV** SHALL save the visible traces' raw complex response over the chosen frequency range, whatever the tile's units and whether a trace's magnitude or phase is hidden, with the header row `frequency,<probe>_re,<probe>_im,...`, two columns per visible trace in trace order, and one row per sample in frequency order, at full precision.
 
 For an AC run, `GET /api/runs/<run_id>/csv` SHALL take `probe` and `kind` as for a `tran` run, and `f0` and `f1` (each defaulting to the run's first or last frequency) in place of `t0` and `t1`. It SHALL return the run's samples with `f0 <= frequency <= f1`, in that form, marked as a download named by the same rule. `t0` or `t1` SHALL be rejected for an AC run, and `f0` or `f1` for a `tran` run. Exporting SHALL write no file on the server or under the root.
 
@@ -666,7 +670,7 @@ For a study of type `tran`, the config panel SHALL show an **Analysis** section 
 - **THEN** no `tstep`, `tstop`, `tstart` or UIC input is shown
 
 ### Requirement: Waveform tile
-A waveform tile SHALL show one or more traces of one `tran` or `ac` study (see "Chart traces"), each a probe of that study: a voltage or a current. A tile of an `ac` study is an AC tile and plots against frequency instead of time, as set out in "AC waveform tiles"; where that requirement differs from this one, it governs AC tiles. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. The plot's horizontal grid lines SHALL follow the left axis's ticks, or the right axis's while every trace on the left axis is hidden. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` or `ac` study runs and its tab has no waveform tile, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the tab's bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the tab already has a waveform tile, running the study SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The tab's add-tile action (see "Workspace tiles") SHALL offer each probe of the study that no waveform tile in its tab shows as a trace, named by the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
+A waveform tile SHALL show one or more traces of one `tran` or `ac` study (see "Chart traces"), each a probe of that study: a voltage or a current. A tile of an `ac` study is an AC tile and plots against frequency instead of time, as set out in "AC waveform tiles"; where that requirement differs from this one, it governs AC tiles. Its plot label SHALL show the study's name and type and a chip for each trace naming its probe: the net name for a voltage, `I(<entry>)` for a current. It SHALL NOT show the study's id. Its body SHALL plot each visible trace against time, with a time axis in seconds and SI-prefixed tick labels. Voltage traces SHALL be plotted against a value axis in volts and current traces against a value axis in amperes. The axis for the first trace's unit SHALL be on the left; while the tile also has a trace of the other unit, that unit's axis SHALL be on the right. The plot's horizontal grid lines SHALL follow the left axis's ticks, or the right axis's while every trace on the left axis is hidden. Readouts and measurements of a trace SHALL use its unit. The tile SHALL show the study's run status; while the study runs, that it is running; after a failed run, the error message in place of the plot; for a study that has not run since the page loaded, that it has not run yet; and when the latest run recorded none of its traces' probes, that its probes are not in the latest run. While the tile shows any of these in place of the plot, it SHALL hide its plot label, chips and readout, so that the status can be read in full. A trace whose probe the latest run did not record SHALL draw no line, and its chip SHALL say that it is not in the latest run, while the tile's other traces are plotted. The plot SHALL show the data for its visible time range at its current width in pixels, and SHALL request new data when the range, its size or its traces change. When a `tran` or `ac` study runs and its tab has no waveform tile, the UI SHALL add one waveform tile per probe, each with that probe as its only trace, at the end of the tab's bottom-right area (see "Split areas"), all in one new x-group: first the voltage probes, then the current probes, each kind in the study's order. When the tab already has a waveform tile, running the study SHALL update its tiles in place, keeping their areas, positions, heights and traces, and SHALL NOT add tiles. The tab's add-tile action (see "Workspace tiles") SHALL offer each probe of the study that no waveform tile in its tab shows as a trace, named by the probe; a tile added this way SHALL start with that probe as its only trace, in a new x-group of its own. The plot's colours SHALL follow the UI's light or dark theme, including when the theme changes while the page is open.
 
 #### Scenario: Run adds one tile per probe
 - **WHEN** the user runs `tran` study `tr` with probes `/in` and `/out` and `tr`'s tab has no tile
@@ -697,8 +701,8 @@ A waveform tile SHALL show one or more traces of one `tran` or `ac` study (see "
 - **THEN** the tile plots `/out`, draws no line for `/mid`, and the `/mid` chip says it is not in the latest run
 
 #### Scenario: Error shown in waveform tiles
-- **WHEN** a `tran` study with waveform tiles fails to run
-- **THEN** each of its tiles shows the error status and message in place of the plot
+- **WHEN** a `tran` study with waveform tiles, plotted by an earlier run, fails to run
+- **THEN** each of its tiles shows the error status and message in place of the plot, and none of its plot label, chips or readout covers the message
 
 #### Scenario: Add a waveform tile manually
 - **WHEN** `tr` has run, no tile shows its probe `/out`, and the user adds a tile for `tr` `/out`
@@ -1026,3 +1030,66 @@ Switching tabs, in any pane, SHALL keep each tab's tiles, x-groups, time ranges,
 #### Scenario: State kept across tabs
 - **WHEN** `Step`'s tab has a group zoomed to 0.2 ms–0.3 ms with X cursors shown and a value axis zoomed, and the user activates `Bias`'s tab and then `Step`'s again
 - **THEN** `Step`'s tab shows 0.2 ms–0.3 ms with the X cursors where they were and the value axis still zoomed
+
+### Requirement: Waveform export
+Each waveform tile that is plotting a run SHALL offer an export menu, opened from its side bar, with **PNG**, **CSV (visible range)**, **CSV (whole run)** and, while its group shows X1 and X2, **CSV (X1–X2)**. A tile with no run to plot SHALL NOT offer export.
+
+Exported files SHALL be named `<kebab-name>_<type>_<sanitized-probe>.<ext>`, where a tile with several visible traces joins their sanitized probes, in trace order, with `_`, using the study's current name and type and the same `<kebab-name>` and `<sanitized-probe>` rules (including the fallback to the id for a name with no letters or digits) as the CLI's CSV files, but never with an id suffix.
+
+**PNG** SHALL save an image of the tile's plot as currently shown (time range, value ranges, each visible trace in its colour, the shown cursors, and the study name, study type and the visible traces' probes as a title, without the study id), with a key naming each visible trace in its colour when there are several, always drawn in the light theme's colours whatever theme the UI uses, and without the hover crosshair. Cursors in the PNG SHALL be drawn in their dimmed style with their labels, none highlighted. While the tile shows a readout (see "X cursors" and "Y cursors"), the PNG SHALL show it below the plot with the same lines, labels and values, its labels in the cursors' colours.
+
+**CSV** SHALL save a file of the visible traces' full-resolution samples over the chosen time range, produced by the server, with the header row `time,<probe>,...`, one column per visible trace in trace order, where `<probe>` is the net name for a voltage and `I(<entry>)` for a current, and one row per sample in time order, values at full precision. Hidden traces SHALL NOT be exported.
+
+The server SHALL provide `GET /api/runs/<run_id>/csv` with query parameters `probe` (required, and repeated once per column for several probes), `kind` (`voltage` or `current`, default `voltage`; given once to apply to every probe, or once per probe in the same order), `t0` and `t1` (each defaulting to the run's first or last time). It SHALL return the run's samples with `t0 <= time <= t1` as `text/csv`, marked as a download with a file name built by the same rule from the study's name and type as they were when it ran. A window that holds no samples SHALL return only the header row. An unknown or discarded run id, or a probe the run did not record as that `kind`, SHALL be answered "not found". `t0` not less than `t1`, or a number of `kind` values that is neither one nor the number of probes, SHALL be rejected with an error. With several probes, the file name SHALL join their sanitized probes with `_`. Exporting SHALL write no file on the server or under the root.
+
+#### Scenario: Export the visible range
+- **WHEN** the group of a tile for probe `/out` of the `tran` study named `Step response` shows 0.2–0.3 ms and the user chooses CSV (visible range)
+- **THEN** the browser saves `step-response_tran__out.csv` with header `time,/out` and every sample of the run from 0.2 ms to 0.3 ms, even where the plot was decimated
+
+#### Scenario: Export a current
+- **WHEN** the user chooses CSV (whole run) on the tile for current probe `Q1:c` of the `tran` study named `Step response`
+- **THEN** the browser saves `step-response_tran_I_Q1_c_.csv` with header `time,I(Q1:c)`
+
+#### Scenario: Server download name
+- **WHEN** a client requests `GET /api/runs/<run_id>/csv?probe=/out` for a run of the `tran` study named `Step response`
+- **THEN** the response is marked as a download named `step-response_tran__out.csv`
+
+#### Scenario: Export the whole run
+- **WHEN** the user chooses CSV (whole run) on a zoomed tile
+- **THEN** the saved file has every sample of the run from its first time to its last
+
+#### Scenario: Export the gate
+- **WHEN** the group shows X1 at 0.6 ms and X2 at 0.4 ms and the user chooses CSV (X1–X2)
+- **THEN** the saved file has every sample from 0.4 ms to 0.6 ms
+
+#### Scenario: Gate export needs X cursors
+- **WHEN** the tile's group does not show X1 and X2
+- **THEN** the export menu does not offer CSV (X1–X2)
+
+#### Scenario: PNG in light colours
+- **WHEN** the UI is in dark mode and the user chooses PNG on a tile for probe `/out` of the `tran` study named `Step response` showing X cursors
+- **THEN** the browser saves `step-response_tran__out.png` showing the plot as zoomed, with its X cursors and a title naming `Step response`, `tran` and `/out` but not the study id, on a light background
+
+#### Scenario: Nothing written by export
+- **WHEN** the user exports a PNG and each kind of CSV
+- **THEN** no file is created or changed on the server or under the root
+
+#### Scenario: Invalid CSV window
+- **WHEN** a CSV request has `t0` equal to `t1`, or names a probe the run did not record
+- **THEN** the server rejects it, or answers "not found", and returns no data
+
+#### Scenario: Export several traces
+- **WHEN** a tile for the `tran` study named `Step response` has visible traces `/in` and `I(L1)` and hidden trace `/out`, and the user chooses CSV (whole run)
+- **THEN** the browser saves `step-response_tran__in_I_L1_.csv` with header `time,/in,I(L1)` and every sample of the run
+
+#### Scenario: Server CSV of several probes
+- **WHEN** a client requests `GET /api/runs/<run_id>/csv?probe=/in&probe=L1&kind=voltage&kind=current`
+- **THEN** the response has the header `time,/in,I(L1)` and one row per sample with both values
+
+#### Scenario: PNG of several traces
+- **WHEN** the user chooses PNG on a tile with visible traces `/in` and `/out`
+- **THEN** the image draws both traces in their colours with a key naming `/in` and `/out`
+
+#### Scenario: PNG with the cursor readout
+- **WHEN** a tile shows X1 and X2 and the user chooses PNG
+- **THEN** the image shows the readout's lines below the plot, with the same values as the tile

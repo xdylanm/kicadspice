@@ -10,9 +10,12 @@ A study MAY declare a `sources` list. Each entry SHALL be an object with:
 - a non-empty `name`;
 - a `type` of `"V"`;
 - a `nets` list of exactly two node names (positive, negative);
-- an optional `DC` (default 0).
+- an optional `DC` (default 0);
+- an optional `AC`.
 
 `DC` SHALL be either a number or a non-empty string holding a SPICE value such as `"450m"`. A string `DC` SHALL be validated by the netlist parser as a single value. A string that is not a valid SPICE value, or that would add anything other than a value to the source line, SHALL be rejected with a message naming the source. Source names SHALL be unique within a study.
+
+`AC` SHALL be either a magnitude, given as a value by the same rule as `DC`, or an object `{"mag", "phase"}`, where `mag` is required and `phase` (in degrees) is optional, each a value by the same rule as `DC`. An object with any other key, without `mag`, or with an invalid value SHALL be rejected with a message naming the source and the offending field. A source with `AC` SHALL be rendered with `AC <mag>` after its DC part, followed by ` <phase>` when a phase is given, and before any stimulus. A source without `AC` SHALL be rendered with no AC part. `AC` SHALL be accepted in a study of any supported type, and only an `ac` analysis uses it.
 
 An entry MAY declare a `stimulus` object with a `type` naming one of the ngspice independent-source functions below, and a `params` object of named parameters. Parameter names SHALL be lowercase and SHALL be rendered in the order listed. Parameters marked * are required:
 
@@ -57,6 +60,26 @@ When an optional positional parameter is given while an earlier optional one is 
 - **WHEN** a source declares `"DC": 12`
 - **THEN** it is accepted and rendered exactly as before this change
 
+#### Scenario: AC magnitude only
+- **WHEN** a source `in` on nets `["/in", "GND"]` declares `"DC": 0` and `"AC": 1`
+- **THEN** the harness contains `Vin /in GND DC 0 AC 1`
+
+#### Scenario: AC magnitude and phase
+- **WHEN** a source declares `"AC": {"mag": "500m", "phase": -90}`
+- **THEN** the harness contains that source with `AC 500m -90` after its DC part
+
+#### Scenario: AC with a stimulus
+- **WHEN** a source declares `"DC": 0`, `"AC": 1` and a `SIN` stimulus with `vo` 0 and `va` 1
+- **THEN** the harness contains `DC 0 AC 1 SIN(0 1)` on that source's line
+
+#### Scenario: Invalid AC rejected
+- **WHEN** a source declares `"AC": "1 90"`, `"AC": {"phase": 90}`, `"AC": {"mag": 1, "deg": 90}` or `"AC": true`
+- **THEN** the config is rejected with a message naming the source and its `AC` field, and no simulation runs
+
+#### Scenario: AC accepted in a tran study
+- **WHEN** a `tran` study declares a source with `"AC": 1` and a `PULSE` stimulus
+- **THEN** the config is accepted and the transient result is the same as without the `AC` key
+
 #### Scenario: SPICE strings in stimulus parameters
 - **WHEN** a source declares a `PULSE` stimulus with `v1` 0, `v2` `"3.3"`, `td` `"1u"`, `tr` `"10n"`, `tf` `"10n"`, `pw` `"2u"` and `per` `"5u"`
 - **THEN** the config is accepted and the harness contains `PULSE(0 3.3 1u 10n 10n 2u 5u)`
@@ -99,6 +122,10 @@ When a study of any supported type declares one or more `sources`, the command S
 #### Scenario: Operating-point study with harness sources
 - **WHEN** an `"op"` study declares DC-only sources that supply the rails of a DUT whose netlist contains no supply sources, and probes a node
 - **THEN** the study succeeds and the probed value reflects those rails
+
+#### Scenario: AC study driven by a harness source
+- **WHEN** an `"ac"` study on `rc_lowpass` declares a source on its input with `"AC": 1` and probes the output
+- **THEN** the study succeeds, and the output's magnitude at the corner frequency is within 1% of 1/√2 and its phase within 1° of −45°
 
 #### Scenario: Parameter overrides apply inside the harness
 - **WHEN** a study declares both `parameters` and `sources`
