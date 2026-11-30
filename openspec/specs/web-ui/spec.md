@@ -38,7 +38,7 @@ The server SHALL list every `.kicad_sch` file under the root as a project, givin
 - **THEN** the listing includes it marked as having no config, so the UI can offer to create one
 
 ### Requirement: Create a project config
-The server SHALL create a project config by writing `<name>.json` beside an existing `<name>.kicad_sch`. The new file SHALL reference the schematic by its file name as `project` and SHALL contain one `op` study with id `op`, name `Operating point` and no probes, written as `"probes": {"voltage": [], "current": []}`, so the file passes the same validation as the CLI. The server SHALL NOT overwrite an existing config and SHALL report an error when the schematic does not exist.
+The server SHALL create a project config by writing `<name>.json` beside an existing `<name>.kicad_sch`. The new file SHALL reference the schematic by its file name as `project` and SHALL contain one `op` study with id `op`, name `Operating point` and no probes, written as `"probes": {"voltage": [], "current": []}`, so the file passes the same validation as the CLI. When the project's netlist resolves and can be read, that study SHALL also have `parameters` holding one `{"param": <name>, "value": <value>}` entry per top-level `.param` definition the netlist information gives, in the same order, with the same spelling and value text. When the netlist has no top-level `.param`, is absent, or cannot be read, the study SHALL have no `parameters`, and creating the config SHALL still succeed. The server SHALL NOT overwrite an existing config and SHALL report an error when the schematic does not exist.
 
 #### Scenario: Create beside a schematic
 - **WHEN** a user creates a project for `a/b.kicad_sch` and `a/b.json` does not exist
@@ -47,6 +47,14 @@ The server SHALL create a project config by writing `<name>.json` beside an exis
 #### Scenario: Config already exists
 - **WHEN** a user creates a project for a schematic whose `<name>.json` already exists
 - **THEN** the request fails with an error and the existing file is unchanged
+
+#### Scenario: Starter study gets the netlist's .param entries
+- **WHEN** a user creates a project for the `param_divider` schematic and its config does not exist
+- **THEN** the starter `op` study has `parameters` `[{"param": "n", "value": "2"}, {"param": "m", "value": "2"}, {"param": "R_base", "value": "10k"}]`, and `kicadspice run` accepts the config
+
+#### Scenario: Starter study without .param entries
+- **WHEN** a user creates a project for a schematic whose netlist has no top-level `.param`, or has no netlist
+- **THEN** the config is written with a starter `op` study that has no `parameters`
 
 ### Requirement: Load and save a project config
 The server SHALL return a project's config as parsed JSON together with an identifier of the file's modification state. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis` and `sources`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's modification state differs from the identifier supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
@@ -72,7 +80,7 @@ The server SHALL return a project's config as parsed JSON together with an ident
 - **THEN** the supplied config replaces the file's contents
 
 ### Requirement: Netlist introspection for pickers
-For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request.
+For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request.
 
 #### Scenario: Nets and components listed
 - **WHEN** the UI requests the netlist information for `basic_R_divider`
@@ -105,6 +113,18 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 #### Scenario: Settings returned as written
 - **WHEN** the netlist contains `XRV1 a b c POT R={2*rr} POS=0.5u`
 - **THEN** the response gives `XRV1` the parameter values `{"R": "{2*rr}", "POS": "0.5u"}`
+
+#### Scenario: .param definitions listed
+- **WHEN** the UI requests the netlist information for `param_divider`
+- **THEN** the response gives the `.param` definitions `{"n": "2", "m": "2", "R_base": "10k"}`, in that order
+
+#### Scenario: Netlist without .param definitions
+- **WHEN** the UI requests the netlist information for `basic_R_divider`
+- **THEN** the response gives no `.param` definitions
+
+#### Scenario: .param defined twice
+- **WHEN** the netlist contains `.param n=2` followed later by `.param N={2*m}`
+- **THEN** the response gives `n` once, spelled `n`, with the value `{2*m}`
 
 ### Requirement: Editing and running op and tran studies
 The UI SHALL let the user add, edit and delete studies of type `op`, `tran` or `ac`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, labelled "DC" and "AC", the AC with an optional phase (see "AC values on parts and sources")). When adding a study the user SHALL choose its type, `op`, `tran` or `ac`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes, and a new `ac` study SHALL start with `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` and no probes. The type of an existing study SHALL be shown and SHALL NOT be editable.
@@ -328,6 +348,60 @@ Pressing Ctrl+Z (Cmd+Z on macOS) SHALL undo the most recent reset not yet undone
 #### Scenario: Text undo untouched
 - **WHEN** the user resets an entry, then types in a param setting input and presses Ctrl+Z there
 - **THEN** only the browser's text undo happens in that input and the reset is not undone
+
+### Requirement: .param entry editing
+The study editor's Parameters section SHALL have a **+ Add .param** button next to **+ Add parameter** and **+ Add model parameter**. Activating it SHALL add a `.param` entry to the study's `parameters` as an unsaved edit. A `.param` entry SHALL be saved as `{"param": <name>, "value": <value>}`, and component and model entries SHALL be unaffected. A `.param` entry in the editor SHALL show:
+- A name picker. When the netlist is available, it SHALL offer the netlist's top-level `.param` names, leaving out names chosen by the study's other `.param` entries (matched case-insensitively). It SHALL accept any text, so a study can add a variable the netlist does not define, and SHALL offer no suggestions while the netlist is unavailable.
+- A value input.
+- A Remove control that removes the entry.
+
+A `.param` entry SHALL NOT show `params`, DC or AC inputs. A `.param` entry loaded from a config SHALL be shown as a `.param` entry, and saving SHALL keep its `param` and `value` as they are.
+
+When the user commits a name on a `.param` entry (by picking it or by typing it and leaving or confirming the input), the netlist is available, the netlist defines that name (matched case-insensitively), and the entry's value is empty, the UI SHALL set the entry's value to the netlist's value, as text unchanged, as an unsaved edit. A non-empty value SHALL NOT be overwritten. A commit that leaves the name unchanged (matched case-insensitively, ignoring surrounding spaces, against the name the input held when it gained focus) SHALL NOT change the entry. Nothing SHALL be set when a config is loaded.
+
+A `.param` entry SHALL show the same **reset** button as component and model entries, with the tooltip and accessible name "Restore value to netlist value", while the netlist is available and defines the entry's name. Activating it SHALL set the entry's value to the netlist's value. The button SHALL be disabled when the value already equals it. Such a reset SHALL be an unsaved edit and SHALL join the reset undo history, so Ctrl+Z (Cmd+Z on macOS) restores the entry's previous value under the same rules as other resets.
+
+When the user adds a study, of any type, while the netlist is available, the new study's `parameters` SHALL start with one `.param` entry per top-level `.param` definition the netlist information gives, in that order, with the name spelled and the value written as given. A study added while the netlist is unavailable, or whose netlist has no top-level `.param`, SHALL start without them. Existing studies SHALL never get `.param` entries added automatically: loading a config, opening a project, or the netlist information becoming available SHALL NOT add any, and a `.param` entry the user removes SHALL stay removed.
+
+#### Scenario: New study starts with the netlist's .param entries
+- **WHEN** on `param_divider` the user adds a `tran` study
+- **THEN** its `parameters` are `[{"param": "n", "value": "2"}, {"param": "m", "value": "2"}, {"param": "R_base", "value": "10k"}]`, shown as `.param` entries, as an unsaved edit
+
+#### Scenario: Existing studies not changed
+- **WHEN** a `param_divider` config whose study has no `.param` entries is loaded, or the user removes a `.param` entry from a study and saves and reloads
+- **THEN** no `.param` entry is added to that study and the config is not marked as having unsaved edits
+
+#### Scenario: Add a .param entry
+- **WHEN** the user clicks **+ Add .param** on a study of `param_divider`, picks `n`, changes the filled-in value `2` to `3` and saves
+- **THEN** the study's `parameters` in the file contains `{"param": "n", "value": "3"}`, and `kicadspice run` accepts the config
+
+#### Scenario: Name suggestions
+- **WHEN** a study of `param_divider` already has a `.param` entry for `n`, and the user opens the name picker of another `.param` entry
+- **THEN** the picker offers `m` and `R_base` but not `n`
+
+#### Scenario: New variable accepted
+- **WHEN** the user types `k` (not defined in the netlist) as a `.param` entry's name, enters `3` and saves
+- **THEN** the saved entry is `{"param": "k", "value": "3"}`
+
+#### Scenario: Value filled from the netlist
+- **WHEN** on a study of `param_divider` the user adds a `.param` entry and types `r_base` as its name, then leaves the input
+- **THEN** the entry's value is `10k`
+
+#### Scenario: Value not overwritten
+- **WHEN** a `.param` entry has value `47k` and the user commits the name `R_base`
+- **THEN** the entry's value stays `47k`
+
+#### Scenario: Reset a .param entry
+- **WHEN** a `.param` entry for `R_base` has value `47k` and the user clicks its reset button, then presses Ctrl+Z with focus outside any text input
+- **THEN** the value becomes `10k` after the reset and `47k` again after the undo
+
+#### Scenario: No .param suggestions or reset without netlist information
+- **WHEN** the netlist is unavailable
+- **THEN** a `.param` entry's name picker offers no suggestions, accepts typed text, and shows no reset button
+
+#### Scenario: Loaded .param entry kept
+- **WHEN** a config whose study has `{"param": "n", "value": "3"}` is loaded, another field is edited, and the config is saved
+- **THEN** the saved study still contains that entry unchanged, and loading did not mark the config as having unsaved edits
 
 ### Requirement: Run studies
 The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>`, except that a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource"), and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is not `op`, `tran` or `ac`.

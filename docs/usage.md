@@ -406,10 +406,44 @@ any others); **Ctrl+Z** (Cmd+Z), outside a text field, undoes resets,
 latest first. Nothing is filled when a config is loaded or the netlist is
 unavailable, and filled values are unsaved edits like any other.
 
+### `.param` entries
+
+A circuit written with top-level `.param` variables (`R1 n1 n2 {n*R_base}`) can
+be driven from a study with an entry that names a `param` and its `value`
+(see `tests/assets/param_divider`):
+
+```json
+"parameters": [
+    {"param": "R_base", "value": "10k"},
+    {"param": "n", "value": "2"},
+    {"ref": "R1", "value": "{n*R_base}"}
+]
+```
+
+Entries apply in list order, to the study's private netlist copy (harness
+netlists included), so a later entry can use a variable an earlier one set.
+If the netlist already has a top-level `.param` of that name (any case), its
+value is replaced; otherwise a new `.param` line is added after the last one
+(or right after the title line when there is none). New variables therefore
+come after the existing `.param` lines, and ngspice evaluates them in order.
+A value that is an expression needs braces (`{n*2}`, not `n*2`); netlistmod
+decides what it accepts and its reason is passed through in the study's error.
+A value that fails in ngspice (say, an undefined name) fails only that study,
+with ngspice's output. A `.param` entry takes only `param` and `value`.
+
+In the web UI, **+ Add .param** adds an entry. Its name picker suggests the
+netlist's `.param` names (minus those the study already uses) and accepts any
+text; committing a name the netlist defines fills an empty value with the
+netlist's. The restore button (tooltip "Restore value to netlist value") puts
+the netlist's value back, and Ctrl+Z undoes it like other resets. A study added
+in the UI, and the starter study of a newly created config, starts with one
+`.param` entry per netlist `.param`; existing studies are never changed.
+
 `parameters` is optional; a study without it runs unmodified. Each entry
 must be an object with either a non-empty `ref` (and at least one of `value`, `params`,
-`dc`, `ac`: `value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings)
-or a non-empty `model` with `params` (never both `ref` and `model`).
+`dc`, `ac`: `value`, `dc`, `ac` non-empty strings; `params` a non-empty object of non-empty strings),
+a non-empty `model` with `params`, or a non-empty `param` with a non-empty string `value`
+(exactly one of `ref`, `model`, `param`).
 A structurally malformed entry is a config-level failure reported before any
 study runs.
 

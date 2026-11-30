@@ -130,10 +130,10 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
     config_path = _config_path(schematic)
     if config_path.exists():
         raise Conflict(f"{config_path.name} already exists.")
-    config = {
-        "project": schematic.name,
-        "studies": [{"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}],
-    }
+    study: dict[str, Any] = {"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}
+    if parameters := _starter_params(schematic):
+        study["parameters"] = parameters
+    config = {"project": schematic.name, "studies": [study]}
     _write_config(config_path, config)
     return {"config": config, "version": version_of(config_path)}
 
@@ -218,6 +218,24 @@ def _param_settings(params: Any) -> dict[str, str]:
     return settings
 
 
+def _param_defs(netlist: Netlist) -> dict[str, str]:
+    """Top-level `.param` name -> value text in netlist order; first spelling, last assignment's value."""
+    return {
+        assignments[0].name: _setting_text(assignments[-1])
+        for assignments in netlist.params.values()
+    }
+
+
+def _starter_params(schematic: Path) -> list[dict[str, str]]:
+    """`.param` entries for a new study from the netlist's definitions; empty if it can't be read."""
+    try:
+        netlist = Netlist.load(_netlist_path(schematic), dialect=Dialect.NGSPICE)
+        defs = _param_defs(netlist)
+    except (ConfigError, SpiceNetlistError, OSError):
+        return []
+    return [{"param": name, "value": value} for name, value in defs.items()]
+
+
 def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     """Net names and component designators for the pickers, or ``available: false`` with a reason."""
     schematic = _schematic(root, relative)
@@ -233,6 +251,7 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
             statements[0].name: _unique_names(p.name for st in statements for p in st.params)
             for statements in netlist.models.values()
         }
+        param_defs = _param_defs(netlist)
         param_values = {
             "components": {
                 element.designator: settings
@@ -246,7 +265,7 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
         }
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values}
+    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values, "param_defs": param_defs}
 
 
 def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:

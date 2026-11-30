@@ -46,6 +46,8 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
     Whether the element supports the setting is netlistmod's call; its error is re-raised
     naming the ref and parameter so the study's error explains what failed.
     """
+    if "param" in parameter:
+        return _apply_param_entry(netlist, parameter)
     if "model" in parameter:
         return _apply_model_parameter(netlist, parameter)
     ref = parameter["ref"]
@@ -78,6 +80,15 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
         except SpiceNetlistError as error:
             raise type(error)(f"Cannot set parameter {name!r}={setting!r} on {ref!r}: {error}") from error
     return netlist
+
+
+def _apply_param_entry(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
+    """Apply a `.param` entry: netlistmod replaces the top-level `.param` or adds it (default placement)."""
+    name, value = parameter["param"], parameter["value"]
+    try:
+        return netlist.params.set(name, value)
+    except SpiceNetlistError as error:
+        raise type(error)(f"Cannot set .param {name!r}={value!r}: {error}") from error
 
 
 def _apply_model_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
@@ -541,6 +552,9 @@ def validate_config(data: dict[str, Any]) -> None:
                         f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "must be an object."
                     )
+                if "param" in parameter:
+                    _validate_param_entry(label, param_index, parameter)
+                    continue
                 if "model" in parameter:
                     _validate_model_entry(label, param_index, parameter)
                     continue
@@ -587,11 +601,24 @@ def validate_config(data: dict[str, Any]) -> None:
                         )
 
 
+def _validate_param_entry(study_name: str, index: int, parameter: dict[str, Any]) -> None:
+    """Structural checks for a `{"param", "value"}` entry (the netlist is not consulted)."""
+    prefix = f"Study {study_name!r} has a malformed 'parameters' entry at index {index}: "
+    if "ref" in parameter or "model" in parameter:
+        raise ConfigError(prefix + "must name exactly one of 'ref', 'model' or 'param'.")
+    if not _is_text(parameter["param"]):
+        raise ConfigError(prefix + "'param' must be a non-empty string.")
+    if not _is_text(parameter.get("value")):
+        raise ConfigError(prefix + "a .param entry needs 'value': a non-empty string.")
+    if "params" in parameter or _source_settings(parameter):
+        raise ConfigError(prefix + "a .param entry takes only 'value', not 'params', 'dc' or 'ac'.")
+
+
 def _validate_model_entry(study_name: str, index: int, parameter: dict[str, Any]) -> None:
     """Structural checks for a `{"model", "params"}` entry."""
     prefix = f"Study {study_name!r} has a malformed 'parameters' entry at index {index}: "
     if "ref" in parameter:
-        raise ConfigError(prefix + "must name either a 'ref' or a 'model', not both.")
+        raise ConfigError(prefix + "must name exactly one of 'ref', 'model' or 'param'.")
     if not _is_text(parameter["model"]):
         raise ConfigError(prefix + "'model' must be a non-empty string.")
     if "value" in parameter or _source_settings(parameter):

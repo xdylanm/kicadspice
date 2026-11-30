@@ -1,0 +1,12 @@
+{
+    "project":"param_divider.kicad_sch",
+    "description":"A voltage divider whose resistors are written with top-level .param variables: R1 = n*R_base and R2 = m*R_base.",
+    "studies":[
+        {
+            "id":"op",
+            "name":"DC analysis",
+            "type":"op",
+            "probes": ["/Vout"]
+        }
+    ]
+}

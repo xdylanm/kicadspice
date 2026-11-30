@@ -1,0 +1,18 @@
+{
+    "project": "sallen_key_param.kicad_sch",
+    "description": "Unity-gain Sallen-Key low-pass written with .param R=10k C=10n m=1 n={sqrt(2)} (after Levido): R1 = m*R, R2 = R/m, C2 = n*C (feedback), C1 = C/n (ground). f0 = 1/(2*pi*R*C) near 1591.5 Hz for any m and n, and Q = n/(m + 1/m). The TL072 model comes from the openjellybean library (jellybean.lib beside the netlist, not committed). The netlist has no sources: each study adds the input and the +/-12 V rails as harness sources.",
+    "studies": [
+        {
+            "id": "bode",
+            "name": "Bode",
+            "type": "ac",
+            "probes": {"voltage": ["/OUT"]},
+            "sources": [
+                {"name": "in", "type": "V", "nets": ["/IN", "GND"], "DC": 0, "AC": 1},
+                {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+                {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12}
+            ],
+            "analysis": {"variation": "dec", "points": 50, "fstart": "1", "fstop": "10Meg"}
+        }
+    ]
+}
