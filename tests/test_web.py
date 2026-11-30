@@ -309,6 +309,105 @@ def test_model_entry_round_trips_through_the_api(client):
     assert reloaded["config"]["studies"][0]["parameters"] == [entry]
 
 
+# --- .param entries -----------------------------------------------------------------------
+
+PARAM_DIVIDER = "param_divider/param_divider.kicad_sch"
+PARAM_STARTER = [{"param": "n", "value": "2"}, {"param": "m", "value": "2"}, {"param": "R_base", "value": "10k"}]
+
+
+def test_netlist_info_lists_param_defs_in_order(tmp_path):
+    shutil.copytree(ASSETS / "param_divider", tmp_path / "param_divider")
+    defs = projects.netlist_info(tmp_path, PARAM_DIVIDER)["param_defs"]
+    assert list(defs.items()) == [("n", "2"), ("m", "2"), ("R_base", "10k")]
+
+
+def test_netlist_info_param_defs_keep_braces(tmp_path):
+    shutil.copytree(ASSETS / "sallen_key_param", tmp_path / "sallen_key_param")
+    defs = projects.netlist_info(tmp_path, "sallen_key_param/sallen_key_param.kicad_sch")["param_defs"]
+    assert defs["n"] == "{sqrt(2)}" and list(defs) == ["R", "C", "m", "n"]
+
+
+def test_netlist_info_without_param_defs(root):
+    assert projects.netlist_info(root, DIVIDER)["param_defs"] == {}
+
+
+def test_netlist_info_param_defined_twice(tmp_path):
+    relative = _brace_project(tmp_path)
+    (tmp_path / "brace" / "brace.cir").write_text("t\n.param n=2\nR1 a 0 1k\n.param N={2*m}\n.end\n")
+    assert projects.netlist_info(tmp_path, relative)["param_defs"] == {"n": "{2*m}"}
+
+
+def test_create_config_starts_with_the_netlists_params(tmp_path):
+    shutil.copytree(ASSETS / "param_divider", tmp_path / "param_divider")
+    config_path = tmp_path / "param_divider" / "param_divider.json"
+    config_path.unlink()
+    created = projects.create_config(tmp_path, PARAM_DIVIDER)
+    assert created["config"]["studies"][0]["parameters"] == PARAM_STARTER
+    cli.validate_config(json.loads(config_path.read_text()))
+
+
+def test_create_config_without_params_or_netlist_has_no_parameters(root):
+    config_file(root).unlink()
+    assert "parameters" not in projects.create_config(root, DIVIDER)["config"]["studies"][0]
+    (root / "bjt_inverter" / "bjt_inverter.json").unlink()
+    (root / "bjt_inverter" / "bjt_inverter.cir").unlink()
+    created = projects.create_config(root, "bjt_inverter/bjt_inverter.kicad_sch")
+    assert "parameters" not in created["config"]["studies"][0]
+
+
+def test_param_entry_round_trips_through_the_api(client):
+    entry = {"param": "n", "value": "3"}
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    config = loaded["config"]
+    config["studies"][0]["parameters"] = [entry]
+    saved = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": config, "version": loaded["version"]})
+    assert saved.status_code == 200
+    reloaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    assert reloaded["config"]["studies"][0]["parameters"] == [entry]
+    cli.validate_config(reloaded["config"])
+
+
+def test_editors_define_param_entry_helpers():
+    src = _static("editors.js")
+    assert 'const isParamEntry = (p) => "param" in p;' in src
+    assert 'isComponentEntry(p)).map((p) => p.ref' in src  # ref suggestions ignore .param and model entries
+    assert "function paramDefOptions(index)" in src and "i !== index && isParamEntry(p)" in src
+    assert "function fillParamValue(parameter, text, was)" in src
+    fill = src[src.index("function fillParamValue"):src.index("function fillParamValue") + 400]
+    assert "sameName(was.trim(), text.trim())" in fill and '(parameter.value ?? "") !== ""' in fill
+    assert 'parameters.push({ param: "", value: "" })' in src
+    for name in ("isParamEntry", "addParamEntry", "paramDefOptions", "fillParamValue"):
+        assert name in src[src.index("return {", src.index("function useStudyEditors") if "function useStudyEditors" in src else 0):]
+
+
+def test_param_entry_reset_and_undo_use_value():
+    src = _static("editors.js")
+    assert "paramDefValue(parameter.param) !== null" in src  # canReset
+    assert "parameter.value === paramDefValue(parameter.param)" in src  # resetIsNoop
+    assert "before: parameter.value" in src and "if (isParamEntry(entry)) entry.value = step.before;" in src
+
+
+def test_param_entry_template_and_add_button():
+    import re
+    src = _static("app.js")
+    assert '<button @click="addParamEntry">+ Add .param</button>' in src
+    start = src.index('<template v-else-if="isParamEntry(p)">')
+    block = src[start:src.index("</template>", start)]
+    assert 'v-model="p.param"' in block and 'paramDefOptions(i)' in block and "commit-on-blur" in block
+    assert "fillParamValue(p, text, was)" in block and 'v-model="p.value"' in block
+    assert 'title="Restore value to netlist value" aria-label="Restore value to netlist value"' in block
+    assert block.index("reset-params") < block.index("Remove parameter entry")
+    assert not re.search(r"aria-label=\"(DC|AC)\"|\+ param", block)
+
+
+def test_add_study_starts_with_the_netlists_params_only():
+    src = _static("app.js")
+    body = src[src.index("function addStudy(type"):src.index("function addStudyFrom")]
+    assert "netlist.value.param_defs" in body and "{ param, value }" in body
+    assert "netlist.value.available" in body
+    assert "param_defs" not in src.replace(body, "")  # nothing is added on load or when netlist info arrives
+
+
 # --- run --------------------------------------------------------------------------------
 
 
@@ -1002,7 +1101,7 @@ def _css_rules(css):
 def test_reset_button_precedes_delete_button_in_param_entry_rows():
     src = _static("app.js")
     starts = [i for i in range(len(src)) if src.startswith('class="reset-params"', i)]
-    assert len(starts) == 2
+    assert len(starts) == 3
     for i in starts:
         tail = src[i:src.index("</div>", i)]
         assert "Remove parameter entry" in tail

@@ -96,11 +96,33 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     return unused("current", [...currentEntries.value, ...harness.filter((h) => !currentEntries.value.some((c) => sameName(c, h)))]);
   });
   function refOptions(index) {
-    const used = (study.value.parameters || []).filter((p, i) => i !== index && !isModelEntry(p)).map((p) => p.ref || "");
+    const used = (study.value.parameters || []).filter((p, i) => i !== index && isComponentEntry(p)).map((p) => p.ref || "");
     return components.value.filter((c) => !used.some((u) => sameName(u, c)));
   }
 
   const isModelEntry = (p) => "model" in p;
+  const isParamEntry = (p) => "param" in p;
+  const isComponentEntry = (p) => !isModelEntry(p) && !isParamEntry(p);
+  // Netlist top-level `.param` names not chosen by the study's other `.param` entries.
+  function paramDefOptions(index) {
+    const used = (study.value.parameters || []).filter((p, i) => i !== index && isParamEntry(p)).map((p) => p.param || "");
+    return Object.keys(paramDefs()).filter((n) => !used.some((u) => sameName(u, n)));
+  }
+  // The netlist's `.param` definitions (name -> value text), empty while the netlist is unavailable.
+  const paramDefs = () => (netlist.value && netlist.value.available && netlist.value.param_defs) || {};
+  // The netlist's value text for a `.param` name (case-insensitive), or null if it defines none.
+  function paramDefValue(name) {
+    const defs = paramDefs();
+    const key = Object.keys(defs).find((k) => sameName(k, (name || "").trim()));
+    return key === undefined ? null : defs[key];
+  }
+  // On commit of a `.param` name: fill an empty value from the netlist; never overwrite a value.
+  function fillParamValue(parameter, text, was) {
+    if (was !== undefined && sameName(was.trim(), text.trim())) return;
+    if ((parameter.value ?? "") !== "") return;
+    const value = paramDefValue(text);
+    if (value !== null) parameter.value = value;
+  }
   // Model names not chosen by the study's other model entries.
   function modelOptions(index) {
     const used = (study.value.parameters || []).filter((p, i) => i !== index && isModelEntry(p)).map((p) => p.model || "");
@@ -130,12 +152,23 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     const values = partValues(parameter, text);
     if (values) autopopulate(parameter, values);
   }
-  const canReset = (parameter) => partValues(parameter) !== null;
-  const resetIsNoop = (parameter) => { const v = partValues(parameter); return !v || sameParams(parameter.params, v); };
+  const canReset = (parameter) => (isParamEntry(parameter) ? paramDefValue(parameter.param) !== null : partValues(parameter) !== null);
+  const resetIsNoop = (parameter) => {
+    if (isParamEntry(parameter)) return paramDefValue(parameter.param) === null || parameter.value === paramDefValue(parameter.param);
+    const v = partValues(parameter);
+    return !v || sameParams(parameter.params, v);
+  };
 
   // Reset-only undo history: {parameter (the entry), before (copy of its params or undefined)}.
   const resetHistory = [];
   function resetEntry(parameter) {
+    if (isParamEntry(parameter)) {
+      const value = paramDefValue(parameter.param);
+      if (value === null || parameter.value === value) return;
+      resetHistory.push({ parameter: toRaw(parameter), before: parameter.value });
+      parameter.value = value;
+      return;
+    }
     const values = partValues(parameter);
     if (!values || sameParams(parameter.params, values)) return;
     resetHistory.push({ parameter: toRaw(parameter), before: parameter.params ? { ...parameter.params } : undefined });
@@ -149,7 +182,8 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
       const entries = ((config.value && config.value.studies) || []).flatMap((st) => st.parameters || []);
       const entry = entries.find((p) => toRaw(p) === step.parameter);
       if (!entry) continue; // its entry was removed
-      if (step.before === undefined) delete entry.params; else entry.params = step.before;
+      if (isParamEntry(entry)) entry.value = step.before;
+      else if (step.before === undefined) delete entry.params; else entry.params = step.before;
       return true;
     }
     return false;
@@ -171,6 +205,10 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   function addParameter() {
     if (!study.value.parameters) study.value.parameters = [];
     study.value.parameters.push({ ref: "" });
+  }
+  function addParamEntry() {
+    if (!study.value.parameters) study.value.parameters = [];
+    study.value.parameters.push({ param: "", value: "" });
   }
   function addModelParameter() {
     if (!study.value.parameters) study.value.parameters = [];
@@ -400,7 +438,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, isParamEntry, addParamEntry, paramDefOptions, fillParamValue, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     partAc, setPartAc, partAcKnown, sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,

@@ -12,10 +12,10 @@ invalid or failing stimulus preview (or a `width` out of range).
 |---|---|
 | `GET /api/info` | `{"root"}`: the resolved `--root` (the UI keys its stored layouts by it) |
 | `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]` |
-| `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one empty `op` study |
+| `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one `op` study, which starts with one `{"param", "value"}` entry per top-level netlist `.param` when the netlist can be read (no `parameters` otherwise) |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
-| `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components", "currents", "models", "params"}` or `{"available": false, "reason"}` |
+| `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs"}` or `{"available": false, "reason"}` |
 | `GET /api/projects/netlist/status?path=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}}` (below) |
 | `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
@@ -47,6 +47,14 @@ and a brace expression keeps its braces:
 ```json
 "params": {"components": {"XRV1": {"R": "100k", "POS": "{2*rr}"}},
            "models": {"__RV1": {"r": "100k", "position": "0.5"}}}
+```
+
+`param_defs` maps each top-level `.param` name (first spelling) to its value text
+(braces kept; the last assignment wins), in netlist order; it is `{}` when there
+are none:
+
+```json
+"param_defs": {"n": "2", "m": "2", "R_base": "10k"}
 ```
 
 `version` is an opaque token (the config file's mtime in nanoseconds); send

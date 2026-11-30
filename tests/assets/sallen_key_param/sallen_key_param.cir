@@ -1,0 +1,11 @@
+.title KiCad schematic
+.include "jellybean.lib"
+.param R=10k C=10n m=1 n={sqrt(2)}
+C1 Net-_U1A-+_ GND {C/n}
+R1 /IN Net-_C2-Pad1_ {m*R}
+XU1 /OUT /OUT Net-_U1A-+_ -12V GND Net-_U1B--_ Net-_U1B--_ +12V TL072_OJ
+R2 Net-_C2-Pad1_ Net-_U1A-+_ {R/m}
+C2 Net-_C2-Pad1_ /OUT {n*C}
+C4 GND -12V 100n
+C3 +12V GND 100n
+.end

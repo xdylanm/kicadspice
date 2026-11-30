@@ -229,6 +229,14 @@ const App = {
                 <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
               </div>
             </template>
+            <template v-else-if="isParamEntry(p)">
+              <div class="row">
+                <Combo v-model="p.param" :options="paramDefOptions(i)" placeholder=".param name (e.g. R_base)" label=".param name" commit-on-blur @commit="(text, was) => fillParamValue(p, text, was)" />
+                <input class="value" v-model="p.value" placeholder="value (e.g. 10k or {2*n})" aria-label=".param value">
+                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore value to netlist value" aria-label="Restore value to netlist value"><Icon name="restore_page"/></button>
+                <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
+              </div>
+            </template>
             <template v-else>
             <div class="row">
               <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
@@ -268,6 +276,7 @@ const App = {
           </div>
           <button @click="addParameter">+ Add parameter</button>
           <button @click="addModelParameter">+ Add model parameter</button>
+          <button @click="addParamEntry">+ Add .param</button>
 
           <h3>Test harness sources</h3>
           <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">
@@ -548,6 +557,8 @@ const App = {
       const created = { id, name: "New study", type, probes: { voltage: [], current: [] } };
       if (type === "tran") created.analysis = { ...NEW_TRAN_ANALYSIS };
       if (type === "ac") created.analysis = { ...NEW_AC_ANALYSIS };
+      const defs = netlist.value && netlist.value.available ? netlist.value.param_defs || {} : {};
+      if (Object.keys(defs).length) created.parameters = Object.entries(defs).map(([param, value]) => ({ param, value }));
       config.value.studies.push(created);
       selectedId.value = id;
     }
