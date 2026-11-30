@@ -41,7 +41,7 @@ function loadPanels() {
   return panels;
 }
 // Study types the config panel edits (the UI runs RUNNABLE_TYPES).
-const EDITABLE_TYPES = ["op", "tran"];
+const EDITABLE_TYPES = ["op", "tran", "ac"];
 const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
 // What the UI calls a study: its name. The id is internal and never shown.
 const studyName = (study) => study.name || "Untitled";
@@ -55,6 +55,8 @@ function newStudyId(taken) {
   }
 }
 const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
+const NEW_AC_ANALYSIS = { variation: "dec", points: 20, fstart: "10", fstop: "1Meg" };
+const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
@@ -160,7 +162,7 @@ const App = {
       <div class="config-body">
       <template v-if="study">
         <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
-        <div v-if="!editable" class="muted note">Read-only: only op and tran studies can be edited here.</div>
+        <div v-if="!editable" class="muted note">Read-only: only op, tran and ac studies can be edited here.</div>
         <template v-if="editable">
           <div class="field"><label for="f-name">Name</label>
             <input id="f-name" class="grow" v-model="study.name"></div>
@@ -196,6 +198,20 @@ const App = {
                 @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
             </div>
           </template>
+          <template v-if="study.type === 'ac'">
+            <h3>Analysis</h3>
+            <div class="analysis">
+              <label class="src">sweep
+                <select :value="(study.analysis || {}).variation || ''" @change="setAnalysis(study, 'variation', $event.target.value)" aria-label="variation">
+                  <option value="dec">Decade</option><option value="oct">Octave</option><option value="lin">Linear</option>
+                </select></label>
+              <label class="src points">{{ pointsLabel(study) }}
+                <input :value="analysisValue(study, 'points')" @input="setPoints(study, $event.target.value)" placeholder="e.g. 20" :aria-label="pointsLabel(study)"></label>
+              <label v-for="k in ['fstart', 'fstop']" :key="k" class="src">{{ k }}
+                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k"></label>
+            </div>
+          </template>
 
           <h3>Parameters</h3>
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
@@ -223,11 +239,22 @@ const App = {
               <input v-if="showValue(p)" class="value" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
                 :class="{ warn: isSource(p.ref) }" :title="isSource(p.ref) ? 'V and I elements are set with DC/AC; clear this to remove it.' : ''">
               <template v-if="showSource(p)">
-                <label v-for="k in ['dc', 'ac']" :key="k" class="src" :class="{ warn: !isSource(p.ref) }"
+                <label class="src" :class="{ warn: !isSource(p.ref) }"
                   :title="isSource(p.ref) ? '' : 'Only V and I elements take DC/AC; netlistmod will reject this. Clear it to remove.'">
-                  {{ k.toUpperCase() }}
-                  <input :value="sourceValue(p, k)" @input="setSource(p, k, $event.target.value)" :placeholder="k.toUpperCase()" :aria-label="k.toUpperCase()">
+                  DC
+                  <input :value="sourceValue(p, 'dc')" @input="setSource(p, 'dc', $event.target.value)" placeholder="DC" aria-label="DC">
                 </label>
+                <template v-if="partAcKnown(p)">
+                  <label class="src" :class="{ warn: !isSource(p.ref) }"
+                    :title="isSource(p.ref) ? '' : 'Only V and I elements take DC/AC; netlistmod will reject this. Clear it to remove.'">
+                    AC
+                    <input :value="partAc(p, 'mag')" @input="setPartAc(p, 'mag', $event.target.value)" placeholder="AC" aria-label="AC">
+                  </label>
+                  <label class="src" :class="{ warn: !isSource(p.ref) }" title="AC phase in degrees">phase
+                    <input :value="partAc(p, 'phase')" @input="setPartAc(p, 'phase', $event.target.value)" :disabled="!partAc(p, 'mag')"
+                      placeholder="0" aria-label="AC phase"></label>
+                </template>
+                <span v-else class="badge warn" title="This AC value is preserved but not editable here.">AC</span>
               </template>
               <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
             </div>
@@ -267,6 +294,15 @@ const App = {
                 <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" label="negative net" /></span>
               <label class="src">DC
                 <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" aria-label="source DC"></label>
+              <template v-if="sourceAcKnown(s)">
+                <label class="src">AC
+                  <input :value="sourceAc(s, 'mag')" @input="setSourceAc(s, 'mag', $event.target.value)" placeholder="none"
+                    title="AC magnitude for ac studies, e.g. 1" aria-label="source AC"></label>
+                <label class="src">phase
+                  <input :value="sourceAc(s, 'phase')" @input="setSourceAc(s, 'phase', $event.target.value)" :disabled="!sourceAc(s, 'mag')"
+                    placeholder="0" title="AC phase in degrees" aria-label="source AC phase"></label>
+              </template>
+              <span v-else class="badge warn" title="This source's AC value is preserved but not editable here.">AC</span>
               <StimulusSparkline v-if="s.stimulus && stimulusKnown(s)" :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
             </div>
             <div v-if="expandedSource === s && s.stimulus && stimulusKnown(s)" class="stim-editor">
@@ -322,7 +358,7 @@ const App = {
         <template v-else-if="study.sources && study.sources.length">
           <h3>Test harness sources</h3>
           <div v-for="(s, i) in study.sources" :key="i" class="muted">
-            {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="s.stimulus">, {{ summaryOf(s, Infinity) }}</span>
+            {{ s.name }}: {{ (s.nets || []).join(' / ') }}<span v-if="'DC' in s">, DC {{ s.DC }}</span><span v-if="sourceAcValue(s) !== undefined">, AC {{ acText(sourceAcValue(s)) }}</span><span v-if="s.stimulus">, {{ summaryOf(s, Infinity) }}</span>
           </div>
         </template>
       </template>
@@ -511,6 +547,7 @@ const App = {
       const id = newStudyId(new Set(config.value.studies.map((s) => s.id)));
       const created = { id, name: "New study", type, probes: { voltage: [], current: [] } };
       if (type === "tran") created.analysis = { ...NEW_TRAN_ANALYSIS };
+      if (type === "ac") created.analysis = { ...NEW_AC_ANALYSIS };
       config.value.studies.push(created);
       selectedId.value = id;
     }
@@ -571,7 +608,7 @@ const App = {
           if (!live()) return;
           const target = config.value.studies.find((s) => s.id === id);
           const tree = layout.value.trees[id];
-          if (target && target.type === "tran") {
+          if (target && WAVEFORM_TYPES.includes(target.type)) {
             if (!hasWaveformTiles(tree, id)) addWaveformTiles(layout.value, id, probeItems(target));
           } else if (!findTile(tree, id)) addTile(layout.value, id);
           statuses[id] = "running"; delete results[id];

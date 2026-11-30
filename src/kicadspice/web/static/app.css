@@ -156,6 +156,9 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .analysis .src { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; flex: 1 1 110px; min-width: 0; }
 .analysis .src input:not([type="checkbox"]) { flex: 1; min-width: 0; width: 70px; }
 .analysis .uic { flex: 0 0 auto; }
+.analysis .src.points { flex: 1 1 190px; white-space: nowrap; }
+.analysis .src.points input { min-width: 48px; }
+.analysis .src select { font-size: 14px; color: var(--text); }
 .actions select { max-width: 100%; }
 h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -206,7 +209,7 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .wave .plot { flex: 1; min-height: 0; }
 .wave .plot .u-over { cursor: grab; touch-action: none; }
 .wave .plot .u-over:active { cursor: grabbing; }
-.wave .state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px 12px; background: var(--bg); }
+.wave .state { position: absolute; inset: 0; z-index: 3; /* covers the plot label, chips and readout */ display: flex; align-items: center; justify-content: center; padding: 8px 12px; background: var(--bg); }
 .wave .state.errtext { align-items: flex-start; justify-content: flex-start; overflow: auto; }
 .plot-box { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 /* Keep the padding, gap and control sizes in step with BAR_* in workspace.js: controls that do not fit fold into "…". */
@@ -225,6 +228,16 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .menu-list button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 3px 12px; white-space: nowrap; }
 .menu-list button:hover:not(:disabled), .menu-list button:focus-visible { background: var(--row-hover); }
 .menu-list button.current { background: var(--row-selected); font-weight: 600; }
+/* A waveform tile's settings: a small panel beside its side bar (fixed: tiles clip their overflow). */
+.tile-settings { position: fixed; z-index: 20; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; min-width: 190px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 12px rgb(0 0 0 / 25%); font-size: 12px; }
+.tile-settings > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); }
+.tile-settings > label select, .tile-settings > label input { font-size: 13px; color: var(--text); }
+.tile-settings > label.check { justify-content: flex-start; color: var(--text); }
+.tile-settings .ohms { display: inline-flex; align-items: center; gap: 2px; color: var(--text); }
+.tile-settings .ohms input { width: 64px; }
+.tile-settings > label.warn { color: var(--warn-text); }
+.tile-settings > label.warn input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 .menu-list li.sep { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; }
 .menu-list button[role=menuitemcheckbox] { padding-left: 24px; position: relative; }
 .menu-list button.checked::before { content: "\2713"; position: absolute; left: 8px; }
@@ -258,6 +271,15 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .trace-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .trace-chip .chip-btn { display: inline-flex; align-items: center; padding: 0 1px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
 .trace-chip .chip-btn:hover:not(:disabled) { background: transparent; color: var(--text); }
+/* An AC chip's magnitude and phase toggles: V/I and ∠ buttons, dimmed while that part is hidden. */
+.trace-chip .chip-btn.part { color: var(--trace); }
+/* Each toggle fills the same 1lh box as the eye and close icons, so all sit on one line at one width. */
+.trace-chip .chip-btn.part .glyph { display: inline-flex; align-items: center; height: 1lh; font-weight: 700; }
+/* |V| or |I|: the bars are borders, so they hug the letter and end flush with the button's edge. */
+.trace-chip .chip-btn.part .bars { display: block; line-height: 9px; padding: 0 1.5px; border-inline: 1.5px solid currentColor; }
+/* A thin, dim rule between the trace's name and its controls. */
+.trace-chip .sep { flex: none; width: 1px; height: 1lh; margin: 0 4px 0 3px; background: var(--muted); opacity: .3; }
+.trace-chip .chip-btn.part.off { color: var(--muted); opacity: .45; }
 /* Dragging a trace: tiles that accept it are outlined, the one under the pointer more strongly. */
 .tile.trace-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .tile.trace-target.trace-over { outline-style: solid; background: color-mix(in srgb, var(--accent) 10%, transparent); }

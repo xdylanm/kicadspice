@@ -1,0 +1,29 @@
+{
+    "project": "sallen_key.kicad_sch",
+    "description": "Unity-gain Sallen-Key low-pass (R1 = R2 = 10k, C1 = 22n, C2 = 47n): f0 near 495 Hz, Q near 0.73. The TL072 model comes from the openjellybean library (jellybean.lib beside the netlist, not committed). The netlist has no sources: each study adds the input and the +/-12 V rails as harness sources.",
+    "studies": [
+        {
+            "id": "bode",
+            "name": "Bode",
+            "type": "ac",
+            "probes": {"voltage": ["/OUT"]},
+            "sources": [
+                {"name": "in", "type": "V", "nets": ["/IN", "GND"], "DC": 0, "AC": 1},
+                {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+                {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12}
+            ],
+            "analysis": {"variation": "dec", "points": 50, "fstart": "1", "fstop": "10Meg"}
+        },
+        {
+            "id": "bias",
+            "name": "Bias",
+            "type": "op",
+            "probes": {"voltage": ["/OUT"]},
+            "sources": [
+                {"name": "in", "type": "V", "nets": ["/IN", "GND"], "DC": 0},
+                {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+                {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12}
+            ]
+        }
+    ]
+}

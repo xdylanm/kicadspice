@@ -1,5 +1,7 @@
 """Windowing and min/max decimation of waveforms."""
 
+import math
+
 import pytest
 
 from kicadspice.waveform import window, window_many
@@ -96,3 +98,26 @@ def test_window_many_full_resolution_keeps_every_sample():
     assert result.points == 300
     assert result.time == times[99:401]
     assert result.series[0] == values[99:401] and result.series[1] == other[99:401]
+
+
+def test_log_columns_keep_a_narrow_peak():
+    """Equal-ratio columns: a one-sample peak in the top decade survives decimation."""
+    frequencies = [10 ** (k / 10000) for k in range(60001)]  # 1 Hz to 1 MHz, 10000 points per decade
+    peak = 45000
+    values = [1.0] * len(frequencies)
+    values[peak] = 50.0
+    result = window_many(frequencies, [values], frequencies[0], frequencies[-1], 300, log=True)
+    assert result.decimated
+    assert frequencies[peak] in result.time
+    assert len(result.time) <= 2 * 300 + 2
+
+
+def test_log_window_must_start_above_zero():
+    with pytest.raises(ValueError):
+        window_many([0.0, 1.0, 2.0], [[1.0, 2.0, 3.0]], 0.0, 2.0, 10, log=True)
+
+
+def test_linear_columns_unchanged_by_the_log_flag_default():
+    times = [i / 1000 for i in range(10001)]
+    values = [math.sin(t * 50) for t in times]
+    assert window_many(times, [values], 0, 10, 100) == window_many(times, [values], 0, 10, 100, log=False)

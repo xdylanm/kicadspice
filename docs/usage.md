@@ -265,6 +265,59 @@ written file path, nested by kind as for `"op"` studies. A current probe's file
 is named after its label: current `Q1:c` of the study "Step response" is written
 to `step-response_tran_I_Q1_c_.csv` with the header `time,I(Q1:c)`.
 
+## AC Analysis Studies
+
+A study with `"type": "ac"` runs a small-signal `.ac` sweep and writes each
+probe's complex response to a CSV file. Something has to drive the circuit
+with an AC magnitude: a harness source with `AC` (see "Test Harness Sources")
+or a `V`/`I` part given `ac` in `parameters`. This is `tests/assets/rc_lowpass`:
+
+```json
+{
+    "id": "bode",
+    "name": "Bode",
+    "type": "ac",
+    "probes": {"voltage": ["/out"]},
+    "sources": [{"name": "in", "type": "V", "nets": ["/in", "GND"], "DC": 0, "AC": 1}],
+    "analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}
+}
+```
+
+`analysis` becomes `.ac dec 20 10 1Meg`. All four fields are required:
+
+* `variation` is `dec` (points per decade), `oct` (points per octave) or `lin`
+  (points in total).
+* `points` is a whole number of at least 1.
+* `fstart` and `fstop` are numbers or single SPICE values such as `"1Meg"`.
+* `fstop` must be greater than `fstart`. A `dec` or `oct` sweep must start above
+  0 Hz; a `lin` sweep may start at 0.
+
+A bad value is a config-level failure that names the study and the field.
+
+Each probe's CSV holds the raw complex response, one row per frequency, never
+converted to magnitude or phase:
+
+```text
+frequency,/out_re,/out_im
+10.0,0.9999002045725757,-0.009989267655685868
+...
+```
+
+Files are named as for `tran` studies, with `ac` as the type, so the example writes
+`bode_ac__out.csv`. The text and JSON output list the file paths as for `tran`.
+
+Current probes in an `ac` study must be branch currents: a voltage source (a harness
+source as `V<name>`, e.g. `Vin`, written as `I(Vin)_re,I(Vin)_im`), an inductor, or an
+E or H source. ngspice has no AC current for other devices: resistors and capacitors
+read 0, and transistor terminals read their DC operating point. So probing `R1` or
+`Q1:c` fails that study with an error saying so. To see such a current, add a 0 V
+voltage source in series in the schematic and probe that source.
+
+The web UI plots magnitude and phase, with the phase unwrapped over the
+whole sweep, so a response that falls through −180° keeps falling instead of
+jumping by 360°. Unwrapping assumes the phase moves less than 180° between two
+points. If a fast phase change looks wrong, add points per decade.
+
 ## Parameter Overrides
 
 A study may declare a `parameters` list to override named components' values
@@ -317,8 +370,15 @@ magnitude with `dc` and `ac` (keys are case-insensitive):
 
 Within an entry, `value` is applied first, then `dc`, then `ac`, then `params`.
 Whether `ref` can take them is up to netlistmod (e.g. `dc` on a resistor fails
-that study with netlistmod's message). `ac` only affects the netlist; `op`
-studies report the DC solution.
+that study with netlistmod's message). `ac` only matters to `ac` studies; `op`
+studies report the DC solution. To set the AC phase too (in degrees), give `ac`
+as an object:
+
+```json
+"parameters": [{"ref": "V1", "ac": {"mag": "1", "phase": "90"}}]
+```
+
+This writes `AC 1 90` on `V1`'s line. A plain string sets the magnitude only.
 
 A KiCad potentiometer is exported as a top-level `.model` card used by an `A`
 element (`.model __RV1 potentiometer( r=100k position=0.5 )`), which takes no
@@ -400,6 +460,13 @@ supply rails that are excluded from the schematic's simulation:
 The harness emits `V<name>`, so a name must not collide with a component left
 in the netlist (name `1` against an existing `V1`). The `DC` key must be
 spelled `DC`; other spellings are ignored.
+
+For `ac` studies, add `AC`: a magnitude, or `{"mag", "phase"}` with the phase in
+degrees, each a number or a single SPICE value. `"AC": 1` writes
+`Vin /in GND DC 0 AC 1`, and `"AC": {"mag": "500m", "phase": -90}` writes
+`AC 500m -90`. `AC` is accepted in `op` and `tran` studies too, where ngspice
+ignores it, so sources can be copied between study types. A source can have
+both `AC` and a `stimulus`.
 Stimulus types and parameters (ngspice manual §4.1, in SPICE order; `*` = required):
 
 | Type | Parameters |
@@ -442,7 +509,8 @@ include paths.
 ## Web UI
 
 `kicadspice serve` starts a browser UI for creating a project config, editing
-`op` and `tran` studies, running them and plotting `tran` waveforms:
+`op`, `tran` and `ac` studies, running them, and plotting `tran` waveforms and
+`ac` frequency responses:
 
 ```bash
 kicadspice serve --root ~/projects          # http://127.0.0.1:8000/
@@ -461,8 +529,9 @@ In the UI:
    writes one beside it, with a `project` entry and one empty `op` study.
 2. The window has three panels, left to right: **Studies**, **Config** and
    **Workspace**. The studies panel lists the studies: **+ Add study…** creates
-   an `op` or a `tran` study (a new `tran` study starts with `tstep` `1u` and
-   `tstop` `1m`). Every new study gets a generated id that is never shown, and
+   an `op`, `tran` or `ac` study (a new `tran` study starts with `tstep` `1u` and
+   `tstop` `1m`, a new `ac` study with a decade sweep of 20 points from `10` to
+   `1Meg`). Every new study gets a generated id that is never shown, and
    each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
    the play-circle button on a row. Status shows
    per study as each run finishes. The config panel edits the selected study:
@@ -476,8 +545,8 @@ In the UI:
    chosen from the netlist's nets, current probes from its current probe
    entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`); type to
    autocomplete, or enter any text. Parameter rows take a `ref` (autocompleted from the netlist's
-   components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC and
-   AC fields; if they are left on another kind of ref they are
+   components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC,
+   AC and AC phase fields (the phase is enabled once AC has a value); if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. **+ Add model parameter**
    adds a model row instead: pick a model from the netlist's `.model` cards
    (e.g. `__RV1`), then **+ param** rows whose names are suggested from that
@@ -485,10 +554,12 @@ In the UI:
    `<name>.cir` netlist has not been exported yet, these are free text.
    For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
    SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
-   checkbox. Values you don't touch are saved exactly as loaded.
-4. **Test harness sources** (op and tran studies): add rows with a name, a positive and
-   a negative net (default `GND`) and a DC value (any SPICE value, e.g. `12` or
-   `450m`). **Copy sources from…** merges another study's sources into this
+   checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or
+   Linear), `points` (labelled per decade, per octave or in total), `fstart` and
+   `fstop`. Values you don't touch are saved exactly as loaded.
+4. **Test harness sources** (op, tran and ac studies): add rows with a name, a positive and
+   a negative net (default `GND`), a DC value (any SPICE value, e.g. `12` or
+   `450m`) and, for `ac` studies, an AC magnitude and phase. **Copy sources from…** merges another study's sources into this
    one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
    `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
    with a netlist element, is highlighted as a warning (not blocking). Each row's
@@ -583,7 +654,7 @@ In the UI:
    Running an `op` study whose tab has no tile adds a values tile at the end
    of the tab's bottom-right area (see below): a table of each probed net's
    voltage and each probed current, under Voltage and Current headings. Running
-   a `tran` study whose tab has no tiles adds one **waveform tile** per probe,
+   a `tran` or `ac` study whose tab has no tiles adds one **waveform tile** per probe,
    voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
    Re-running updates the tiles in place. A tab with no tiles says the study
    hasn't run and has a **Run** button; a study of another type says it can't
@@ -591,7 +662,7 @@ In the UI:
    with its run status and its controls: use the up and down arrows to reorder,
    &times; to close, and drag the gap between tiles to resize. **+ Add tile…** at
    the right of each pane's tab strip brings back a closed tile of that pane's
-   active tab's study: its values tile for an `op` study, or, for a `tran` study, any probe
+   active tab's study: its values tile for an `op` study, or, for a `tran` or `ac` study, any probe
    no chart in the tab shows (one at a time); it is disabled when every tile
    is shown. When a tile is too
    short for all its controls, the ones that don't fit move into the **…** menu
@@ -629,8 +700,10 @@ In the UI:
    or a **New group**. Groups are numbered within each tab. Switching tabs
    keeps each tab's zoom, cursors and plots; a hidden tab fetches nothing
    until it is shown. Each tile's value axes are its own. The side bar also holds the
-   run status, **Fit**, the cursor toggles, **Export**, **Add trace**, and move up, move down
-   and close. The label at the top left of the plot shows the study, as
+   run status, **Fit**, the cursor toggles, **Export**, **Add trace**, **Tile settings**
+   (the sliders icon), and move up, move down and close. Tile settings turns
+   the tile's grid off or on; for an `ac` tile it also holds the units (see
+   below). The label at the top left of the plot shows the study, as
    `Step · tran`, then the pointer position (`—, —` while the pointer is elsewhere); the
    chips are stacked one per row at the top right, like a legend.
 
@@ -687,18 +760,54 @@ In the UI:
    become exact when you let go. Select another trace to read it instead.
 
    **Export** in a tile's side bar saves a **PNG** of the plot as shown (always in
-   light colours, with its dimmed, labelled cursors, a title and, for several
-   traces, a key) or a **CSV** of every sample of
+   light colours, with its dimmed, labelled cursors, a title, for several
+   traces a key, and the cursor readout below the plot while it is shown) or a **CSV** of every sample of
    the visible traces (one column each) over the visible range, the whole run, or X1–X2 (offered while
    the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
    `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
    is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
    is written on the server. Several traces join their names:
    `step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
+
+   **AC tiles (Bode plots).** A tile of an `ac` study plots each trace's
+   magnitude (solid) against the left axis and its unwrapped phase (dashed, same
+   colour) against the right axis, over frequency. Everything above works the
+   same along the frequency axis: x-groups, zoom, pan, crosshair, cursors,
+   trace chips and export. The differences:
+
+   * **Tile settings** sets, for that tile only:
+     * the magnitude: `|A|` (V or A), dB (shown as dBV for voltages and dBA for
+       currents) or dBm, with a reference impedance (default 50 Ω, e.g. `600`
+       or `1k`) that the axis title shows, as in `dBm (50Ω)`;
+     * the phase: degrees or radians;
+     * the frequency axis: logarithmic (the default for `dec` and `oct` sweeps)
+       or linear;
+     * the grid.
+
+     Changing units redraws at once, without running again. 1 V into 50 Ω reads
+     about 13dBm.
+   * On a log axis, the wheel zooms around the pointer's frequency and dragging
+     pans by a constant ratio. The X cursors start at a third and two thirds of
+     the decades shown.
+   * Each chip has **|V|** (or **|I|** for a current) and **∠** buttons that hide
+     or show the magnitude or the phase of the trace; a hidden part's button is
+     dimmed.
+   * All traces in an AC tile are of one kind (all voltages or all currents), so
+     **Add trace** and trace drags offer only that kind.
+   * The crosshair label shows frequency, magnitude and phase, e.g.
+     `1kHz, -3.01dBV, -45°`.
+   * The readout's first line shows X1, X2, their ratio, and the decades
+     between them (log axis) or ΔX (linear). The selected trace's line shows
+     its magnitude and phase at X1 and X2, then Y1, Y2 and ΔY, since the Y
+     cursors sit on that trace's axis. There are no gate statistics.
+   * **Export → CSV** writes the raw complex response (`frequency,/out_re,/out_im`)
+     over the visible range, the whole sweep or X1–X2, whatever units the tile
+     shows.
 8. The workspace layout (the panes and their sizes, which pane is active,
    each pane's tabs in order and its active tab, and in each tab
    the areas and their sizes, tiles, their traces, which
-   are hidden and which is selected, x-groups, order, heights) is kept by the browser for each project (never in the
+   are hidden and which is selected, each tile's settings (grid, and an `ac` tile's units and
+   frequency axis), x-groups, order, heights) is kept by the browser for each project (never in the
    config file) and restored when you reopen the project. Studies added to
    the config outside the UI get empty tabs at the end of the active pane's
    strip; tabs of studies removed outside the UI are dropped, along with any

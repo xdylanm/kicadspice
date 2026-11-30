@@ -321,9 +321,9 @@ def test_run_op_study_returns_voltage(root):
 
 def test_run_rejects_unsupported_study_type(root):
     rich = json.loads(json.dumps(RICH))
-    rich["studies"][1]["type"] = "ac"
+    rich["studies"][1]["type"] = "noise"
     config_file(root).write_text(json.dumps(rich))
-    with pytest.raises(projects.InvalidConfig, match="'ac'"):
+    with pytest.raises(projects.InvalidConfig, match="'noise'"):
         projects.run_project_study(root, DIVIDER, "tran")
 
 
@@ -924,7 +924,7 @@ SPEC_ICONS = [
     "left_panel_open", "left_panel_close", "settings", "bottom_panel_open", "bottom_panel_close",
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
-    "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right",
+    "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
 ]
 
 

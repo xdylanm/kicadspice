@@ -95,7 +95,7 @@ def test_probe_lists_reads_both_forms():
 def test_malformed_probes_rejected(probes, named):
     with pytest.raises(ConfigError) as error:
         validate_config(config([op(probes)]))
-    assert "'op'" in str(error.value) and named in str(error.value)
+    assert "'Op'" in str(error.value) and named in str(error.value)
 
 
 def test_probes_object_and_list_accepted():

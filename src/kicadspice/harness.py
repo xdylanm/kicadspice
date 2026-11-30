@@ -198,9 +198,9 @@ class SourceError(ValueError):
     """A harness source declaration that is malformed."""
 
 
-def validate_sources(study_id: str, sources: Any) -> None:
+def validate_sources(study_name: str, sources: Any) -> None:
     """Validate a study's `sources` list, raising SourceError with an actionable message."""
-    where = f"Study {study_id!r}"
+    where = f"Study {study_name!r}"
     if not isinstance(sources, list):
         raise SourceError(f"{where} has a 'sources' field that must be a list.")
     seen: set[str] = set()
@@ -222,6 +222,8 @@ def validate_sources(study_id: str, sources: Any) -> None:
             raise SourceError(f"{label} must have a 'nets' list of exactly two node names.")
         if "DC" in source:
             _validate_dc(label, source["DC"])
+        if "AC" in source:
+            _validate_ac(label, source["AC"])
         if "stimulus" in source:
             _validate_stimulus(label, source["stimulus"])
 
@@ -232,6 +234,35 @@ def _validate_dc(label: str, value: Any) -> None:
         raise SourceError(f"{label} has an invalid 'DC' value {value!r}: expected a number or a SPICE value.")
     if isinstance(value, str) and not is_bare_value(value):
         raise SourceError(f"{label} has an invalid 'DC' value {value!r}: not a single SPICE value.")
+
+
+def _validate_ac(label: str, value: Any) -> None:
+    """A magnitude (by the `DC` rule), or ``{"mag", "phase"}`` with a required `mag` and each a value by that rule."""
+    if isinstance(value, dict):
+        unknown = sorted(set(value) - {"mag", "phase"})
+        if unknown:
+            raise SourceError(f"{label} has an 'AC' with unknown key {unknown[0]!r}; it takes 'mag' and 'phase'.")
+        if "mag" not in value:
+            raise SourceError(f"{label} has an 'AC' object without the required 'mag'.")
+        for key in ("mag", "phase"):
+            if key in value and not _is_value(value[key]):
+                raise SourceError(
+                    f"{label} has an invalid 'AC.{key}' value {value[key]!r}: expected a number or a single SPICE value."
+                )
+        return
+    if not _is_value(value):
+        raise SourceError(
+            f"{label} has an invalid 'AC' value {value!r}: expected a number, a single SPICE value, "
+            "or an object with 'mag' and 'phase'."
+        )
+
+
+def render_ac(value: Any) -> str:
+    """The ``AC <mag> [<phase>]`` part of a source line for a validated `AC`."""
+    if isinstance(value, dict):
+        phase = f" {value['phase']}" if "phase" in value else ""
+        return f"AC {value['mag']}{phase}"
+    return f"AC {value}"
 
 
 _ready_lock = threading.Lock()
@@ -354,6 +385,8 @@ def render_source(source: dict[str, Any]) -> str:
     """Render one declared source as a SPICE element line."""
     positive, negative = source["nets"]
     line = f"V{source['name']} {positive} {negative} DC {source.get('DC', 0)}"
+    if "AC" in source:
+        line += " " + render_ac(source["AC"])
     stimulus = source.get("stimulus")
     if stimulus:
         line += " " + render_function(stimulus)

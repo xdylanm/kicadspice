@@ -1,9 +1,11 @@
-"""In-memory results of UI tran runs, and the private scratch directory their working files use.
+"""In-memory results of UI tran and ac runs, and the private scratch directory their working files use.
 
 Only the latest run of each study (project path, study id) is kept. A run's samples are parsed
 from the raw file once and held as ``array('d')``; the raw file itself is deleted after reading.
 """
 
+import cmath
+import math
 import shutil
 import tempfile
 import threading
@@ -42,11 +44,14 @@ def probe_label(name: str, kind: str) -> str:
 
 @dataclass
 class Run:
+    """A kept ``tran`` run."""
+
     run_id: str
     times: array
     # (kind, lowercase name) -> (name, values)
     probes: dict[tuple[str, str], tuple[str, array]] = field(default_factory=dict)
     stem: str = ""  # <kebab-name>_<type> of the study when it ran
+    type = "tran"
 
     def probe(self, name: str, kind: str = "voltage") -> tuple[str, array]:
         try:
@@ -147,6 +152,131 @@ class Run:
         return rows()
 
 
+def unwrap_degrees(values: list[complex]) -> list[float]:
+    """The phase of each value in degrees, unwrapped over the sequence.
+
+    The first phase lies in (-180, 180]; each later one adds the multiple of 360 that keeps its
+    step from the previous phase within 180 degrees.
+    """
+    result: list[float] = []
+    for value in values:
+        wrapped = math.degrees(cmath.phase(value))
+        if wrapped == -180.0:
+            wrapped = 180.0
+        if result:
+            wrapped += 360.0 * round((result[-1] - wrapped) / 360.0)
+        result.append(wrapped)
+    return result
+
+
+@dataclass
+class AcProbe:
+    name: str
+    re: array
+    im: array
+    magnitude: array
+    phase: array  # unwrapped, degrees
+
+
+@dataclass
+class AcRun:
+    """A kept ``ac`` run: the complex response of each probe, plus its magnitude and unwrapped phase."""
+
+    run_id: str
+    frequency: array
+    probes: dict[tuple[str, str], AcProbe] = field(default_factory=dict)  # (kind, lowercase name)
+    stem: str = ""
+    variation: str = "dec"
+    type = "ac"
+
+    def probe(self, name: str, kind: str = "voltage") -> AcProbe:
+        try:
+            return self.probes[(check_kind(kind), name.lower())]
+        except KeyError:
+            raise RunNotFound(f"{kind.capitalize()} probe {probe_label(name, kind)!r} is not in run {self.run_id}.") from None
+
+    def summary(self) -> dict[str, Any]:
+        probes: dict[str, dict[str, Any]] = {kind: {} for kind in PROBE_KINDS}
+        for (kind, _), probe in self.probes.items():
+            probes[kind][probe.name] = {"min": min(probe.magnitude), "max": max(probe.magnitude)}
+        return {
+            "run_id": self.run_id,
+            "f0": self.frequency[0],
+            "f1": self.frequency[-1],
+            "points": len(self.frequency),
+            "variation": self.variation,
+            "probes": probes,
+        }
+
+    def waveforms(
+        self, traces: list[tuple[str, str]], f0: float, f1: float, width: int, log: bool
+    ) -> dict[str, Any]:
+        """Several traces' magnitude and phase, windowed and decimated on one shared frequency array."""
+        found = [(self.probe(name, kind), kind) for name, kind in traces]
+        series = [s for probe, _ in found for s in (probe.magnitude, probe.phase)]
+        result = window_many(self.frequency, series, f0, f1, width, log)
+        return {
+            "run_id": self.run_id,
+            "f0": f0,
+            "f1": f1,
+            "scale": "log" if log else "lin",
+            "decimated": result.decimated,
+            "points": result.points,
+            "frequency": result.time,
+            "traces": [
+                {"probe": probe.name, "kind": kind, "magnitude": result.series[2 * i], "phase": result.series[2 * i + 1]}
+                for i, (probe, kind) in enumerate(found)
+            ],
+        }
+
+    def measure(self, name: str, frequencies: list[float], log: bool, kind: str = "voltage") -> dict[str, Any]:
+        """Magnitude and unwrapped phase at each frequency, interpolated linearly in log10(f) or in f."""
+        probe = self.probe(name, kind)
+        if log:
+            axis = [math.log10(f) for f in self.frequency] if self.frequency[0] > 0 else None
+        else:
+            axis = list(self.frequency)
+
+        def at(f: float) -> dict[str, Any]:
+            if axis is None or (log and f <= 0):
+                return {"f": f, "magnitude": None, "phase": None}
+            x = math.log10(f) if log else f
+            return {"f": f, "magnitude": value_at(axis, probe.magnitude, x), "phase": value_at(axis, probe.phase, x)}
+
+        return {"run_id": self.run_id, "probe": probe.name, "kind": kind, "values": [at(f) for f in frequencies]}
+
+    def csv_name(self, traces: list[tuple[str, str]]) -> str:
+        labels = [sanitize_probe_name(probe_label(self.probe(name, kind).name, kind)) for name, kind in traces]
+        return f"{self.stem}_{'_'.join(labels)}.csv"
+
+    def csv_rows(self, traces: list[tuple[str, str]], f0: float | None, f1: float | None) -> Iterator[str]:
+        """The CSV text, header first: frequency, then re and im of each trace, for ``f0 <= f <= f1``."""
+        found = [(self.probe(name, kind), kind) for name, kind in traces]
+        header = ",".join(
+            f"{_csv_field(probe_label(probe.name, kind) + '_re')},{_csv_field(probe_label(probe.name, kind) + '_im')}"
+            for probe, kind in found
+        )
+        start = 0 if f0 is None else bisect_left(self.frequency, f0)
+        stop = len(self.frequency) if f1 is None else bisect_right(self.frequency, f1)
+        frequency = self.frequency
+
+        def rows() -> Iterator[str]:
+            yield f"frequency,{header}\r\n"
+            chunk: list[str] = []
+            for i in range(start, stop):
+                fields = [repr(frequency[i])]
+                for probe, _ in found:
+                    fields += [repr(probe.re[i]), repr(probe.im[i])]
+                chunk.append(",".join(fields) + "\r\n")
+                if len(chunk) == 4096:
+                    yield "".join(chunk)
+                    chunk.clear()
+            if chunk:
+                yield "".join(chunk)
+
+        return rows()
+
+
 def _csv_field(text: str) -> str:
     """Quote a CSV field the way ``csv.writer`` does by default."""
     if any(c in text for c in ',"\r\n'):
@@ -169,8 +299,8 @@ class RunStore:
     def __init__(self, scratch: Path) -> None:
         self.scratch = scratch
         self._lock = threading.Lock()
-        self._latest: dict[tuple[str, str], Run] = {}
-        self._by_id: dict[str, Run] = {}
+        self._latest: dict[tuple[str, str], Run | AcRun] = {}
+        self._by_id: dict[str, Run | AcRun] = {}
 
     def discard(self, key: tuple[str, str]) -> None:
         with self._lock:
@@ -201,15 +331,45 @@ class RunStore:
             for name, values in by_name.items()
         }
         run = Run(run_id, array("d", times), probes, stem=stem)
+        self._keep(key, run)
+        return run
+
+    def add_ac(
+        self,
+        key: tuple[str, str],
+        run_id: str,
+        frequencies: list[float],
+        found: dict[str, dict[str, list[complex]]],
+        stem: str = "",
+        variation: str = "dec",
+    ) -> AcRun:
+        """Keep an AC run; ``found`` maps each kind and probe to its complex response."""
+        if not frequencies:
+            raise LookupError("The AC results contain no frequencies.")
+        probes = {
+            (kind, name.lower()): AcProbe(
+                name,
+                array("d", (v.real for v in values)),
+                array("d", (v.imag for v in values)),
+                array("d", (abs(v) for v in values)),
+                array("d", unwrap_degrees(values)),
+            )
+            for kind, by_name in found.items()
+            for name, values in by_name.items()
+        }
+        run = AcRun(run_id, array("d", frequencies), probes, stem=stem, variation=variation)
+        self._keep(key, run)
+        return run
+
+    def _keep(self, key: tuple[str, str], run: "Run | AcRun") -> None:
         with self._lock:
             old = self._latest.pop(key, None)
             if old is not None:
                 self._by_id.pop(old.run_id, None)
             self._latest[key] = run
-            self._by_id[run_id] = run
-        return run
+            self._by_id[run.run_id] = run
 
-    def get(self, run_id: str) -> Run:
+    def get(self, run_id: str) -> "Run | AcRun":
         with self._lock:
             run = self._by_id.get(run_id)
         if run is None:

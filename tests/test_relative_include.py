@@ -21,7 +21,7 @@ def project(tmp_path):
 
 
 def listing(folder: Path) -> list[str]:
-    """Files in the folder, ignoring the CSV results that `kicadspice run` writes for tran studies."""
+    """Files in the folder, ignoring the CSV results that `kicadspice run` writes for tran and ac studies."""
     return sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if p.suffix != ".csv")
 
 
@@ -34,11 +34,12 @@ def run_studies(folder: Path, name: str, studies: list[dict], capsys) -> tuple[i
 
 OP = {"id": "op", "name": "OP", "type": "op", "probes": ["out"]}
 TRAN = {"id": "tran", "name": "Tran", "type": "tran", "probes": ["out"], "analysis": {"tstep": 1e-4, "tstop": 1e-3}}
+AC = {"id": "ac", "name": "AC", "type": "ac", "probes": ["out"], "analysis": {"variation": "dec", "points": 5, "fstart": 10, "fstop": "10k"}}
 
 
 @needs_sim
 @pytest.mark.parametrize("name", ["relative_include", "relative_include_models"])
-@pytest.mark.parametrize("study", [OP, TRAN, {**TRAN, "sources": [SOURCE]}, {**OP, "sources": [SOURCE]}])
+@pytest.mark.parametrize("study", [OP, TRAN, AC, {**TRAN, "sources": [SOURCE]}, {**OP, "sources": [SOURCE]}, {**AC, "sources": [SOURCE]}])
 def test_relative_include_resolves(project, capsys, name, study):
     before = listing(project)
     code, result = run_studies(project, name, [study], capsys)

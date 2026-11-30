@@ -1,6 +1,9 @@
-// One waveform plot (one or more traces against time) on uPlot, with map-like navigation and an
-// overlay of the hover crosshair and the X / Y cursors. Traces are scaled by unit: the first trace's
-// unit has the left value axis, the other unit (when present) the right one.
+// One waveform plot (one or more series against time, or against frequency for an AC run) on uPlot,
+// with map-like navigation and an overlay of the hover crosshair and the X / Y cursors. Series are
+// scaled by unit: the first series' unit has the left value axis, the other unit (when present) the
+// right one. An AC tile draws each trace as two series, magnitude on the "mag" scale and phase on the
+// "phase" scale. `spec` sets the x axis (log or linear, its unit), the grid, and each value scale's
+// tick labels.
 //
 // The plot never changes its own ranges or cursors in response to a gesture: it reports what the
 // gesture asks for (onXRange / onYRange / onFit / onHover / onCursorDrag / onCursorRelease) and
@@ -52,8 +55,36 @@ export function siTicks(splits, unit) {
   return splits.map((v) => `${(v / scale).toFixed(decimals)}${prefix}${unit}`);
 }
 
-// The value of the line through (time, values) at t, or null outside it.
-export function interpolate(time, values, t) {
+// Tick labels as plain numbers with a unit and no SI prefix (dB, degrees, radians), with as many
+// decimals as the step needs, e.g. plainTicks([-40, -20, 0], "dBV") -> ["-40dBV", "-20dBV", "0dBV"].
+export function plainTicks(splits, unit) {
+  const finite = splits.filter(Number.isFinite);
+  if (!finite.length) return splits.map(() => "");
+  const step = finite.length > 1 ? Math.abs(finite[1] - finite[0]) : 0;
+  const decimals = step > 0 ? Math.min(6, Math.max(0, Math.ceil(-Math.log10(step) - 1e-9))) : 0;
+  return splits.map((v) => `${v.toFixed(decimals)}${unit}`);
+}
+
+// One plain value with a unit, e.g. plainFormat(-3.0103, "dBV") -> "-3.01dBV".
+export function plainFormat(value, unit = "", digits = 3) {
+  if (value === 0) return `0${unit}`;
+  const magnitude = Math.abs(value);
+  const decimals = magnitude >= 100 ? Math.max(0, digits - 3) : magnitude >= 10 ? Math.max(0, digits - 2) : digits - 1;
+  return `${Number(value.toFixed(Math.max(0, decimals)))}${unit}`;
+}
+
+// A log axis's labels: one per decade (10Hz, 100Hz, 1kHz, ...), blank at the minor 2..9 splits.
+export function decadeTicks(splits, unit) {
+  return splits.map((v) => {
+    if (!(v > 0)) return "";
+    const exponent = Math.log10(v);
+    return Math.abs(exponent - Math.round(exponent)) < 1e-6 ? siFormat(10 ** Math.round(exponent), unit) : "";
+  });
+}
+
+// The value of the line through (time, values) at t, or null outside it. With `log`, the line is
+// straight in log10 of the x value, as a logarithmic axis draws it.
+export function interpolate(time, values, t, log = false) {
   const n = time.length;
   if (!n || !(t >= time[0]) || !(t <= time[n - 1])) return null;
   let lo = 0;
@@ -63,8 +94,12 @@ export function interpolate(time, values, t) {
     if (time[mid] <= t) lo = mid; else hi = mid;
   }
   if (time[hi] === t) return values[hi];
-  const span = time[hi] - time[lo];
-  return span > 0 ? values[lo] + (values[hi] - values[lo]) * (t - time[lo]) / span : values[lo];
+  const a = values[lo];
+  const b = values[hi];
+  if (a === null || b === null || a === undefined || b === undefined) return null;
+  const x = log && time[lo] > 0 ? Math.log10 : (v) => v;
+  const span = x(time[hi]) - x(time[lo]);
+  return span > 0 ? a + (b - a) * (x(t) - x(time[lo])) / span : a;
 }
 
 function themeTokens() {
@@ -215,33 +250,46 @@ export const LABEL_BAND = 20;
 // uPlot's own padding beside a side with no value axis (half its default axis size).
 const AUTO_PAD = 25;
 
-// traces: [{ unit, hidden }], one series each. axes: { min(side) -> px, report(side, px) } for each
+// The default spec: a linear time axis in seconds with a grid, SI tick labels on every value scale.
+// spec = { xLog, xUnit, grid, format: { [unit]: (splits) => labels }, label: { [unit]: axis title },
+//          formatKey: a string that changes whenever `format` does (formats are compared by it) }
+export const TIME_SPEC = { xLog: false, xUnit: "s", grid: true, format: {}, label: {}, formatKey: "" };
+const specOf = (spec) => ({ ...TIME_SPEC, ...(spec || {}) });
+const specKey = (s) => JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label]);
+
+// traces: [{ unit, hidden, colour?, dash? }], one series each (colour: a palette index, the series'
+// position by default; dash: drawn dashed). axes: { min(side) -> px, report(side, px) } for each
 // value axis side ("left" / "right"): each axis is as wide as its labels need (reported through
 // `report`), but at least `min(side)`, so tiles can share the widest axes and their plots line up. A
 // side without a shown axis is padded to `min(side)` instead. A value scale whose traces are all
 // hidden has no range, so uPlot hides its axis.
-function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = null) {
+function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = null, spec = TIME_SPEC) {
   const { left, right } = axisUnits(traces);
   const shown = (unit) => traces.some((t) => t.unit === unit && !t.hidden);
+  const format = (unit) => spec.format[unit] || ((splits) => siTicks(splits, unit));
   const axis = (unit, extra) => ({
     stroke: theme.text, font: AXIS_FONT, gap: AXIS_GAP,
-    grid: { ...GRID, stroke: theme.grid }, ticks: { ...TICKS, stroke: theme.axis }, border: { show: true, stroke: theme.axis, width: 1 },
-    values: (_, splits) => siTicks(splits, unit), ...extra,
+    grid: { ...GRID, stroke: theme.grid, show: spec.grid }, ticks: { ...TICKS, stroke: theme.axis }, border: { show: true, stroke: theme.axis, width: 1 },
+    values: (_, splits) => format(unit)(splits), ...extra,
   });
   const valueAxis = (unit, side) => axis(unit, {
     scale: unit, side: SIDES[side],
     // The right axis draws no grid of its own while the left axis (whose grid is the plot's) is
     // shown; with every left-axis trace hidden, it draws the grid.
-    ...(side === "right" && shown(left) ? { grid: { show: false } } : {}),
+    ...(side === "right" && (shown(left) || !spec.grid) ? { grid: { show: false } } : {}),
+    ...(spec.label[unit] ? { label: spec.label[unit], labelSize: 16, labelFont: AXIS_FONT, labelGap: 0 } : {}),
     size: (_, values) => {
       const need = values ? yAxisWidth(values) : Y_AXIS_MIN;
       if (values && axes) axes.report(side, need);
       return Math.max(need, axes ? axes.min(side) : 0);
     },
   });
-  const scales = { x: { time: false, auto: false, range: () => ranges.x } };
+  // A log axis can only show a positive range: until one is set, it shows one decade.
+  const logRange = () => (ranges.x[0] > 0 && ranges.x[1] > ranges.x[0] ? ranges.x : [1, 10]);
+  const scales = { x: spec.xLog ? { distr: 3, log: 10, auto: false, range: logRange } : { time: false, auto: false, range: () => ranges.x } };
   const units = right ? [left, right] : [left];
-  for (const unit of units) scales[unit] = { auto: false, range: () => (shown(unit) ? ranges[unit] : [null, null]) };
+  // A scale with no range yet (an AC tile's mag and phase before their first fit) shows [0, 1].
+  for (const unit of units) scales[unit] = { auto: false, range: () => (shown(unit) ? ranges[unit] || (ranges[unit] = [0, 1]) : [null, null]) };
   const pad = (side) => (_, __, sides) => (sides[SIDES[side]] ? 0 : Math.max(AUTO_PAD, axes ? axes.min(side) : 0));
   return {
     width: size.width, height: size.height,
@@ -251,9 +299,13 @@ function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = 
     padding: [LABEL_BAND, pad("right"), null, pad("left")],
     scales,
     series: [{}, ...traces.map((t, i) => ({
-      scale: t.unit, show: !t.hidden, stroke: theme.traces[i % TRACE_COLOURS] || theme.trace, width: 1.25, points: { show: false },
+      scale: t.unit, show: !t.hidden, stroke: theme.traces[(t.colour ?? i) % TRACE_COLOURS] || theme.trace, width: 1.25, points: { show: false },
+      ...(t.dash ? { dash: [6, 3] } : {}),
     }))],
-    axes: [axis("s", { size: 36 }), ...units.map((unit, i) => valueAxis(unit, i ? "right" : "left"))],
+    axes: [
+      axis(spec.xUnit, { size: 36, values: (_, splits) => (spec.xLog ? decadeTicks(splits, spec.xUnit) : siTicks(splits, spec.xUnit)) }),
+      ...units.map((unit, i) => valueAxis(unit, i ? "right" : "left")),
+    ],
     hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme, rects)] },
   };
 }
@@ -271,11 +323,16 @@ function aligned(data, count) {
 // selected trace, whose scale Shift+wheel zooms. onAxisWidth reports the width each side's value-axis
 // labels need (0 for a side with no shown axis); setAxisMin sets the widths they are drawn at no less
 // than. onLayout reports the plotting area's left edge, width and top edge (CSS px) when they change.
-// traces: [{ unit, hidden }], one per series in order (see setTraces).
-export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", hidden: false }]) {
-  let traces = initialTraces.map((t) => ({ unit: t.unit, hidden: Boolean(t.hidden) }));
+// traces: [{ unit, hidden, colour?, dash? }], one per series in order (see setTraces). spec: see TIME_SPEC.
+const seriesSpec = (t) => ({ unit: t.unit, hidden: Boolean(t.hidden), colour: t.colour, dash: Boolean(t.dash) });
+export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", hidden: false }], initialSpec = TIME_SPEC) {
+  let traces = initialTraces.map(seriesSpec);
+  let spec = specOf(initialSpec);
   let data = aligned([], traces.length);
   const ranges = { x: [0, 1], V: [0, 1], A: [0, 1] };
+  // The x axis's coordinate: log10 of the value on a log axis, so zoom and pan act on ratios there.
+  const fx = (v) => (spec.xLog ? Math.log10(v) : v);
+  const ix = (v) => (spec.xLog ? 10 ** v : v);
   let overlay = NO_OVERLAY;
   let dragging = false; // a cursor drag is in progress; hot stays on the dragged cursor
   let hot = null; // the cursor under the pointer here, or being dragged
@@ -312,7 +369,7 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     el.style.background = theme.bg;
     const size = plotSize(el);
     labelNeed.left = 0; labelNeed.right = 0;
-    const opts = plotOptions(theme, size, ranges, drawState, traces, rects, yAxis);
+    const opts = plotOptions(theme, size, ranges, drawState, traces, rects, yAxis, spec);
     opts.hooks.draw.push(afterDraw);
     data = aligned(data, traces.length);
     u = new uPlot(opts, data, el);
@@ -383,8 +440,9 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
         handlers.onYRange(unit, v - (v - y0) * factor, v + (y1 - v) * factor);
         return;
       }
-      const [x0, x1] = ranges.x;
-      handlers.onXRange(p.t - (p.t - x0) * factor, p.t + (x1 - p.t) * factor);
+      const [x0, x1] = ranges.x.map(fx);
+      const at0 = fx(p.t);
+      handlers.onXRange(ix(at0 - (at0 - x0) * factor), ix(at0 + (x1 - at0) * factor));
     }, { passive: false });
 
     on(over, "pointermove", (event) => {
@@ -424,8 +482,8 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
           });
           return;
         }
-        const dt = ((p.px - start.px) / start.w) * (startX[1] - startX[0]);
-        handlers.onXRange(startX[0] - dt, startX[1] - dt);
+        const dt = ((p.px - start.px) / start.w) * (fx(startX[1]) - fx(startX[0]));
+        handlers.onXRange(ix(fx(startX[0]) - dt), ix(fx(startX[1]) - dt));
         for (const [unit, startY] of panY) {
           const dv = ((p.py - start.py) / start.h) * (startY[1] - startY[0]);
           handlers.onYRange(unit, startY[0] + dv, startY[1] + dv);
@@ -482,11 +540,12 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     // (the data is kept for the traces that are still there by position; set it again after); a
     // change in which are hidden only shows or hides series, and the axes whose traces are all hidden.
     setTraces(next) {
-      const spec = next.map((t) => ({ unit: t.unit, hidden: Boolean(t.hidden) }));
-      const same = spec.length === traces.length && spec.every((t, i) => t.unit === traces[i].unit);
-      const changed = spec.map((t, i) => same && t.hidden !== traces[i].hidden);
+      const wanted = next.map(seriesSpec);
+      const same = wanted.length === traces.length
+        && wanted.every((t, i) => t.unit === traces[i].unit && t.colour === traces[i].colour && t.dash === traces[i].dash);
+      const changed = wanted.map((t, i) => same && t.hidden !== traces[i].hidden);
       const old = traces;
-      traces = spec;
+      traces = wanted;
       if (!same) { data = aligned([data[0]], traces.length); rebuild(); return; }
       if (!changed.some(Boolean)) return;
       const axesBefore = old.map((t) => t.unit).filter((unit, i, all) => all.indexOf(unit) === i).map((unit) => old.some((t) => t.unit === unit && !t.hidden));
@@ -495,13 +554,20 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
       if (axesBefore.some((shownBefore, i) => shownBefore !== axesAfter[i])) { rebuild(); return; }
       changed.forEach((c, i) => { if (c) u.setSeries(i + 1, { show: !traces[i].hidden }); });
     },
+    // A new spec (x scale, grid, tick formats) rebuilds the plot; the data and ranges are kept.
+    setSpec(next) {
+      const wanted = specOf(next);
+      if (specKey(wanted) === specKey(spec)) return;
+      spec = wanted;
+      rebuild();
+    },
     setX(min, max) { ranges.x = [min, max]; rescale("x"); },
     setY(unit, min, max) { ranges[unit] = [min, max]; rescale(unit); },
     // Redraw the crosshair and cursors only; the trace paths are kept.
     setOverlay(next) { overlay = { ...NO_OVERLAY, ...next }; if (u) u.redraw(false, false); },
     get data() { return data; },
     get xRange() { return ranges.x; },
-    yRange(unit) { return ranges[unit]; },
+    yRange(unit) { return ranges[unit] || [0, 1]; },
     // Draw each side's value axis at least px wide ({ left, right }); the axes are re-measured and the plot re-laid out.
     setAxisMin(next) {
       const left = (next && next.left) || 0;
@@ -517,9 +583,9 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     get plotWidth() { return Math.round(u ? u.bbox.width / (window.devicePixelRatio || 1) : el.clientWidth); },
     // A PNG of the plot as shown, in the light theme, with the cursors but no crosshair, under a title
     // and, with several visible traces, a key. labels: each trace's name, in order.
-    toPng({ title, labels = [] }) {
+    toPng({ title, labels = [], readout = [] }) {
       const size = { width: el.clientWidth, height: el.clientHeight };
-      return renderPng(size, data, ranges, { ...overlay, hover: null, hot: null }, title, traces, labels, { ...axisMin });
+      return renderPng(size, data, ranges, { ...overlay, hover: null, hot: null }, title, traces, labels, { ...axisMin }, spec, readout);
     },
     destroy() {
       scheme.removeEventListener("change", onScheme);
@@ -534,31 +600,68 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
 const TITLE_PX = 24;
 const KEY_SWATCH_PX = 14;
 const KEY_GAP_PX = 14;
+const READOUT_PX = 18;
+
+// Draw the cursor readout under the plot: one line per entry of `readout`
+// ({ colour, name, items: [{ label, text, cls }] }), its fields lined up in columns as in the tile.
+function drawReadout(ctx, readout, top, dpr) {
+  ctx.font = `${11 * dpr}px ui-monospace, monospace`;
+  const bold = `600 ${11 * dpr}px ui-monospace, monospace`;
+  const pad = 10 * dpr;
+  const gap = 4 * dpr;
+  const columns = Math.max(...readout.map((line) => line.items.length));
+  const nameWidth = Math.max(0, ...readout.map((line) => { ctx.font = bold; return line.name ? ctx.measureText(line.name).width : 0; }));
+  const labelWidths = [];
+  const textWidths = [];
+  for (let k = 0; k < columns; k += 1) {
+    ctx.font = bold;
+    labelWidths.push(Math.max(0, ...readout.map((line) => (line.items[k] ? ctx.measureText(line.items[k].label).width : 0))));
+    ctx.font = `${11 * dpr}px ui-monospace, monospace`;
+    textWidths.push(Math.max(0, ...readout.map((line) => (line.items[k] ? ctx.measureText(line.items[k].text).width : 0))));
+  }
+  const colours = { xc: LIGHT_TOKENS.cursor, yc: LIGHT_TOKENS.ycursor };
+  readout.forEach((line, row) => {
+    const y = top + (row + 0.5) * READOUT_PX * dpr;
+    let x = 8 * dpr;
+    if (line.name) { ctx.font = bold; ctx.fillStyle = LIGHT_TOKENS.traces[(line.colour || 0) % TRACE_COLOURS]; ctx.fillText(line.name, x, y); }
+    x += nameWidth;
+    line.items.forEach((item, k) => {
+      x += pad;
+      ctx.font = bold; ctx.fillStyle = colours[item.cls] || LIGHT_TOKENS.axis; ctx.fillText(item.label, x, y);
+      x += labelWidths[k] + gap;
+      ctx.font = `${11 * dpr}px ui-monospace, monospace`; ctx.fillStyle = LIGHT_TOKENS.text;
+      ctx.fillText(item.text, x + textWidths[k] - ctx.measureText(item.text).width, y); // right-aligned
+      x += textWidths[k];
+    });
+    for (let k = line.items.length; k < columns; k += 1) x += pad + labelWidths[k] + gap + textWidths[k];
+  });
+}
 
 // Redraw the plot offscreen in LIGHT_TOKENS and compose it under a title (and a key of the visible
-// traces when there are several); resolves to a PNG Blob.
-async function renderPng(size, data, ranges, overlay, title, traces, labels, axisMin) {
+// traces when there are several), with the cursor readout below it when there is one; resolves to a PNG Blob.
+async function renderPng(size, data, ranges, overlay, title, traces, labels, axisMin, spec = TIME_SPEC, readout = []) {
   const holder = document.createElement("div");
   Object.assign(holder.style, { position: "fixed", left: "-10000px", top: "0", width: `${size.width}px`, height: `${size.height}px` });
   document.body.appendChild(holder);
   try {
     let drawn;
     const ready = new Promise((resolve) => { drawn = resolve; });
-    const copy = { x: [...ranges.x], V: [...ranges.V], A: [...ranges.A] };
+    const copy = Object.fromEntries(Object.entries(ranges).map(([key, range]) => [key, [...range]]));
     const axes = { min: (side) => axisMin[side] || 0, report: () => {} };
-    const opts = plotOptions(LIGHT_TOKENS, size, copy, () => overlay, traces, {}, axes);
+    const opts = plotOptions(LIGHT_TOKENS, size, copy, () => overlay, traces, {}, axes, spec);
     opts.padding[0] = null; // the PNG has its own title row instead of the label band
     opts.hooks.draw.push(() => drawn());
     const u = new uPlot(opts, data, holder);
     await ready;
     const source = u.ctx.canvas;
     const dpr = window.devicePixelRatio || 1;
-    const visible = traces.map((t, i) => ({ ...t, i, label: labels[i] || "" })).filter((t) => !t.hidden);
+    const visible = traces.map((t, i) => ({ ...t, i: t.colour ?? i, label: labels[i] || "" })).filter((t) => !t.hidden);
     const rows = visible.length > 1 ? 2 : 1;
     const head = Math.round(TITLE_PX * dpr) * rows;
+    const foot = readout.length ? Math.round(READOUT_PX * dpr) * readout.length + Math.round(4 * dpr) : 0;
     const canvas = document.createElement("canvas");
     canvas.width = source.width;
-    canvas.height = source.height + head;
+    canvas.height = source.height + head + foot;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = LIGHT_TOKENS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -575,7 +678,9 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
       for (const t of visible) {
         const colour = LIGHT_TOKENS.traces[t.i % TRACE_COLOURS];
         ctx.strokeStyle = colour;
+        ctx.setLineDash(t.dash ? [6 * dpr, 3 * dpr] : []);
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + KEY_SWATCH_PX * dpr, y); ctx.stroke();
+        ctx.setLineDash([]);
         x += (KEY_SWATCH_PX + 4) * dpr;
         ctx.fillStyle = colour;
         ctx.fillText(t.label, x, y);
@@ -583,6 +688,12 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
       }
     }
     ctx.drawImage(source, 0, head);
+    if (readout.length) {
+      ctx.fillStyle = LIGHT_TOKENS.grid;
+      ctx.fillRect(0, head + source.height, canvas.width, Math.max(1, Math.round(dpr)));
+      ctx.textBaseline = "middle";
+      drawReadout(ctx, readout, head + source.height + Math.round(4 * dpr), dpr);
+    }
     u.destroy();
     return await new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))), "image/png"));
   } finally {
@@ -594,7 +705,7 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
 export function fitRange(values) {
   let min = Infinity;
   let max = -Infinity;
-  for (const v of values) { if (v < min) min = v; if (v > max) max = v; }
+  for (const v of values) { if (v === null || !Number.isFinite(v)) continue; if (v < min) min = v; if (v > max) max = v; }
   if (!Number.isFinite(min)) return [-1, 1];
   if (max - min < 1e-12 * Math.max(1, Math.abs(max))) {
     const pad = Math.max(0.5, Math.abs(max) * 0.1);

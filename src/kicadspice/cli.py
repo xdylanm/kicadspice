@@ -57,11 +57,16 @@ def _apply_parameter(netlist: Netlist, parameter: dict[str, Any]) -> Netlist:
     settings = _source_settings(parameter)
     for name in _SOURCE_SETTINGS:
         if name in settings:
+            setting = settings[name]
             try:
-                setter = netlist.set_dc if name == "dc" else netlist.set_ac
-                netlist = setter(ref, settings[name])
+                if name == "dc":
+                    netlist = netlist.set_dc(ref, setting)
+                elif isinstance(setting, dict):
+                    netlist = netlist.set_ac(ref, setting["mag"], setting.get("phase"))
+                else:
+                    netlist = netlist.set_ac(ref, setting)
             except SpiceNetlistError as error:
-                raise type(error)(f"Cannot set {name} {settings[name]!r} on {ref!r}: {error}") from error
+                raise type(error)(f"Cannot set {name} {setting!r} on {ref!r}: {error}") from error
     # Subcircuit calls take per-instance overrides; every other line takes set_param.
     is_subcircuit_call = ref[:1].upper() == "X"
     for name, setting in parameter.get("params", {}).items():
@@ -103,25 +108,25 @@ def normalized_probes(probes: Any) -> dict[str, list[str]]:
     return {"voltage": voltages, "current": currents}
 
 
-def _validate_probes(study_id: str, probes: Any) -> None:
+def _validate_probes(study_name: str, probes: Any) -> None:
     def is_names(value: Any) -> bool:
         return isinstance(value, list) and all(_is_text(item) for item in value)
 
     if isinstance(probes, list):
         if not is_names(probes):
-            raise ConfigError(f"Study {study_id!r} has a 'probes' list that must contain only non-empty strings.")
+            raise ConfigError(f"Study {study_name!r} has a 'probes' list that must contain only non-empty strings.")
         return
     if not isinstance(probes, dict):
         raise ConfigError(
-            f"Study {study_id!r} has a 'probes' field that must be an object with 'voltage' and 'current' lists."
+            f"Study {study_name!r} has a 'probes' field that must be an object with 'voltage' and 'current' lists."
         )
     for key, value in probes.items():
         if key not in PROBE_KINDS:
             raise ConfigError(
-                f"Study {study_id!r} has an unknown probe kind {key!r} in 'probes'; the accepted kinds are 'voltage' and 'current'."
+                f"Study {study_name!r} has an unknown probe kind {key!r} in 'probes'; the accepted kinds are 'voltage' and 'current'."
             )
         if not is_names(value):
-            raise ConfigError(f"Study {study_id!r} has a 'probes.{key}' that must be a list of non-empty strings.")
+            raise ConfigError(f"Study {study_name!r} has a 'probes.{key}' that must be a list of non-empty strings.")
 
 
 def _prepare_netlist(
@@ -281,6 +286,77 @@ def run_transient(
     return {kind: {name: list(zip(times, values)) for name, values in by_name.items()} for kind, by_name in found.items()}
 
 
+def ac_directive(analysis: dict[str, Any]) -> str:
+    """The `.ac` line for a validated analysis object."""
+    return f".ac {analysis['variation']} {analysis['points']} {analysis['fstart']} {analysis['fstop']}"
+
+
+def simulate_ac(
+    netlist_path: Path,
+    probes: list[str] | dict[str, list[str]],
+    analysis: dict[str, Any],
+    parameters: list[dict[str, Any]] | None,
+    sources: list[dict[str, Any]] | None,
+    work_dir: Path,
+    simulator: dict[str, Any] | None = None,
+) -> tuple[list[float], dict[str, dict[str, list[complex]]]]:
+    """Run an AC analysis with its working files in ``work_dir``.
+
+    Returns the frequency axis in hertz and ``{"voltage": {net: values}, "current": {entry: values}}``,
+    each value the probe's complex response at that frequency.
+    """
+    voltages, currents = probe_lists({"probes": probes})
+    temporary_netlist, vectors = _prepare(
+        netlist_path, ac_directive(analysis), parameters, str(work_dir), sources, simulator, currents
+    )
+    _check_ac_currents(vectors)
+    search_dir = netlist_path.parent.resolve()
+    raw = read_raw(run_ngspice(temporary_netlist, "AC analysis", init=simulator_init(simulator), search_dir=search_dir))
+    if not raw.is_complex:
+        raise LookupError("The AC results are not complex-valued.")
+    try:
+        frequencies = [complex(f).real for f in raw.get_wave("frequency")]
+    except KeyError:
+        raise LookupError("The AC results contain no frequency axis.") from None
+    return frequencies, _read_probes(raw, voltages, vectors, "AC", lambda wave: [complex(v) for v in wave])
+
+
+def _check_ac_currents(vectors: list[current_probes.CurrentVector]) -> None:
+    """Refuse current probes that ngspice cannot give an AC response for.
+
+    In an AC plot ngspice's device vectors (``@r1[i]``, ``@q1[ic]``, ...) hold zero or the DC
+    operating point, never the small-signal current; only branch currents (``i(v1)``) are AC values.
+    """
+    device = [vector.entry for vector in vectors if vector.needs_save]
+    if not device:
+        return
+    labels = ", ".join(current_probes.label(entry) for entry in device)
+    raise current_probes.CurrentProbeError(
+        f"Current {labels} cannot be probed in an AC study: ngspice gives an AC current only for a branch "
+        "(a voltage source, a harness source, an inductor, or an E or H source); for other devices its AC "
+        "results hold zero or the DC operating point. Add a 0 V voltage source in series in the schematic "
+        "and probe that source's current instead."
+    )
+
+
+def run_ac(
+    netlist_path: Path,
+    probes: list[str] | dict[str, list[str]],
+    analysis: dict[str, Any],
+    parameters: list[dict[str, Any]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
+    simulator: dict[str, Any] | None = None,
+) -> dict[str, dict[str, list[tuple[float, complex]]]]:
+    """Run an AC analysis: each probe's (frequency, complex value) response, nested by kind."""
+    with TemporaryDirectory() as output_directory:
+        frequencies, found = simulate_ac(
+            netlist_path, probes, analysis, parameters, sources, Path(output_directory), simulator
+        )
+    return {
+        kind: {name: list(zip(frequencies, values)) for name, values in by_name.items()} for kind, by_name in found.items()
+    }
+
+
 _UNSAFE_PROBE_CHARS = re.compile(r"[^A-Za-z0-9._-]")
 
 
@@ -318,14 +394,16 @@ def load_config(config_path: Path) -> dict[str, Any]:
 
 
 REQUIRED_STUDY_FIELDS = ("id", "name", "type", "probes")
-SUPPORTED_STUDY_TYPES = {"op", "tran"}
+SUPPORTED_STUDY_TYPES = {"op", "tran", "ac"}
 REQUIRED_TRAN_ANALYSIS_FIELDS = ("tstep", "tstop")
+REQUIRED_AC_ANALYSIS_FIELDS = ("variation", "points", "fstart", "fstop")
+AC_VARIATIONS = ("dec", "oct", "lin")
 
 
 TRAN_TIME_FIELDS = ("tstep", "tstop", "tstart")
 
 
-def _validate_tran_analysis(study_id: str, analysis: dict[str, Any]) -> None:
+def _validate_tran_analysis(study_name: str, analysis: dict[str, Any]) -> None:
     """Time values go into the `.tran` line as written, so each must be one SPICE value (netlistmod decides)."""
     for field in TRAN_TIME_FIELDS:
         if field not in analysis:
@@ -333,16 +411,70 @@ def _validate_tran_analysis(study_id: str, analysis: dict[str, Any]) -> None:
         value = analysis[field]
         if isinstance(value, bool) or not isinstance(value, (int, float, str)):
             raise ConfigError(
-                f"Study {study_id!r} has an invalid 'analysis.{field}' value {value!r}: expected a number or a SPICE value."
+                f"Study {study_name!r} has an invalid 'analysis.{field}' value {value!r}: expected a number or a SPICE value."
             )
         if isinstance(value, str) and not is_bare_value(value):
             raise ConfigError(
-                f"Study {study_id!r} has an invalid 'analysis.{field}' value {value!r}: not a single SPICE value."
+                f"Study {study_name!r} has an invalid 'analysis.{field}' value {value!r}: not a single SPICE value."
             )
     if "uic" in analysis and not isinstance(analysis["uic"], bool):
         raise ConfigError(
-            f"Study {study_id!r} has an invalid 'analysis.uic' value {analysis['uic']!r}: expected true or false."
+            f"Study {study_name!r} has an invalid 'analysis.uic' value {analysis['uic']!r}: expected true or false."
         )
+
+
+_SPICE_NUMBER = re.compile(r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([A-Za-z]*)")
+_SCALE = {"t": 1e12, "g": 1e9, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15}
+
+
+def spice_number(value: Any) -> float | None:
+    """The number a value netlistmod accepted as one bare value stands for, or None if it is not a plain number.
+
+    Applies the SPICE scale suffix (case-insensitive; ``meg`` and ``mil`` before ``m``) and ignores
+    any unit letters after it, as ngspice does. This is not netlist parsing: netlistmod validates
+    the text first (see ``is_bare_value``); this only turns an accepted value into a number.
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    match = _SPICE_NUMBER.fullmatch(value.strip())
+    if not match:
+        return None
+    number, suffix = float(match.group(1)), match.group(2).lower()
+    if suffix.startswith("meg"):
+        return number * 1e6
+    if suffix.startswith("mil"):
+        return number * 25.4e-6
+    return number * _SCALE.get(suffix[:1], 1.0)
+
+
+def _validate_ac_analysis(study_name: str, analysis: dict[str, Any]) -> None:
+    """The `.ac` fields: a known variation, a positive integer point count, and an increasing frequency range."""
+    def invalid(field: str, reason: str) -> ConfigError:
+        return ConfigError(
+            f"Study {study_name!r} has an invalid 'analysis.{field}' value {analysis[field]!r}: {reason}."
+        )
+
+    if analysis["variation"] not in AC_VARIATIONS:
+        raise invalid("variation", "expected 'dec', 'oct' or 'lin'")
+    points = analysis["points"]
+    if isinstance(points, bool) or not isinstance(points, int) or points < 1:
+        raise invalid("points", "expected a whole number of at least 1")
+    for field in ("fstart", "fstop"):
+        value = analysis[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise invalid(field, "expected a number or a SPICE value")
+        if isinstance(value, str) and not is_bare_value(value):
+            raise invalid(field, "not a single SPICE value")
+    fstart, fstop = spice_number(analysis["fstart"]), spice_number(analysis["fstop"])
+    if fstart is not None:
+        if analysis["variation"] != "lin" and fstart <= 0:
+            raise invalid("fstart", f"a '{analysis['variation']}' sweep must start above 0 Hz")
+        if fstart < 0:
+            raise invalid("fstart", "must not be negative")
+    if fstart is not None and fstop is not None and fstop <= fstart:
+        raise invalid("fstop", f"must be greater than 'analysis.fstart' ({analysis['fstart']!r})")
 
 
 def validate_config(data: dict[str, Any]) -> None:
@@ -368,58 +500,80 @@ def validate_config(data: dict[str, Any]) -> None:
         if study_id in seen_ids:
             raise ConfigError(f"Duplicate study id {study_id!r}.")
         seen_ids.add(study_id)
-        _validate_probes(study_id, study["probes"])
+        label = study["name"]  # messages name the study as the user sees it, even when names repeat
+        _validate_probes(label, study["probes"])
         if study["type"] not in SUPPORTED_STUDY_TYPES:
             raise ConfigError(
-                f"Study {study_id!r} has unsupported type {study['type']!r}; only 'op' and 'tran' are supported."
+                f"Study {label!r} has unsupported type {study['type']!r}; only 'op', 'tran' and 'ac' are supported."
             )
         if study["type"] == "tran":
             analysis = study.get("analysis")
             if not isinstance(analysis, dict):
-                raise ConfigError(f"Study {study_id!r} is missing the required 'analysis' object for a 'tran' study.")
+                raise ConfigError(f"Study {label!r} is missing the required 'analysis' object for a 'tran' study.")
             for analysis_field in REQUIRED_TRAN_ANALYSIS_FIELDS:
                 if analysis_field not in analysis:
                     raise ConfigError(
-                        f"Study {study_id!r} is missing the required 'analysis.{analysis_field}' field."
+                        f"Study {label!r} is missing the required 'analysis.{analysis_field}' field."
                     )
-            _validate_tran_analysis(study_id, analysis)
+            _validate_tran_analysis(label, analysis)
+        if study["type"] == "ac":
+            analysis = study.get("analysis")
+            if not isinstance(analysis, dict):
+                raise ConfigError(f"Study {label!r} is missing the required 'analysis' object for an 'ac' study.")
+            for analysis_field in REQUIRED_AC_ANALYSIS_FIELDS:
+                if analysis_field not in analysis:
+                    raise ConfigError(
+                        f"Study {label!r} is missing the required 'analysis.{analysis_field}' field."
+                    )
+            _validate_ac_analysis(label, analysis)
         if "sources" in study:
             try:
-                validate_sources(study_id, study["sources"])
+                validate_sources(label, study["sources"])
             except SourceError as error:
                 raise ConfigError(str(error)) from error
         if "parameters" in study:
             parameters = study["parameters"]
             if not isinstance(parameters, list):
-                raise ConfigError(f"Study {study_id!r} has a 'parameters' field that must be a list.")
+                raise ConfigError(f"Study {label!r} has a 'parameters' field that must be a list.")
             for param_index, parameter in enumerate(parameters):
                 if not isinstance(parameter, dict):
                     raise ConfigError(
-                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "must be an object."
                     )
                 if "model" in parameter:
-                    _validate_model_entry(study_id, param_index, parameter)
+                    _validate_model_entry(label, param_index, parameter)
                     continue
                 if not parameter.get("ref"):
                     raise ConfigError(
-                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "missing a non-empty 'ref'."
                     )
                 if "value" not in parameter and "params" not in parameter and not _source_settings(parameter):
                     raise ConfigError(
-                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "needs a 'value', 'params', 'dc' or 'ac'."
                     )
                 if "value" in parameter and not _is_text(parameter["value"]):
                     raise ConfigError(
-                        f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "'value' must be a non-empty string."
                     )
                 for key, setting in parameter.items():
-                    if key.lower() in _SOURCE_SETTINGS and not _is_text(setting):
+                    if key.lower() == "ac" and isinstance(setting, dict):
+                        if not (
+                            _is_text(setting.get("mag"))
+                            and set(setting) <= {"mag", "phase"}
+                            and ("phase" not in setting or _is_text(setting["phase"]))
+                        ):
+                            raise ConfigError(
+                                f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
+                                f"{key!r} as an object must have a non-empty string 'mag', an optional "
+                                "non-empty string 'phase' and no other key."
+                            )
+                    elif key.lower() in _SOURCE_SETTINGS and not _is_text(setting):
                         raise ConfigError(
-                            f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                            f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                             f"{key!r} must be a non-empty string."
                         )
                 if "params" in parameter:
@@ -428,14 +582,14 @@ def validate_config(data: dict[str, Any]) -> None:
                         _is_text(k) and _is_text(v) for k, v in settings.items()
                     ):
                         raise ConfigError(
-                            f"Study {study_id!r} has a malformed 'parameters' entry at index {param_index}: "
+                            f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                             "'params' must be a non-empty object of non-empty string names to non-empty string settings."
                         )
 
 
-def _validate_model_entry(study_id: str, index: int, parameter: dict[str, Any]) -> None:
+def _validate_model_entry(study_name: str, index: int, parameter: dict[str, Any]) -> None:
     """Structural checks for a `{"model", "params"}` entry."""
-    prefix = f"Study {study_id!r} has a malformed 'parameters' entry at index {index}: "
+    prefix = f"Study {study_name!r} has a malformed 'parameters' entry at index {index}: "
     if "ref" in parameter:
         raise ConfigError(prefix + "must name either a 'ref' or a 'model', not both.")
     if not _is_text(parameter["model"]):
@@ -493,18 +647,31 @@ def _write_tran_csv(output_dir: Path, file_name: str, probe: str, points: list[t
     return str(csv_path)
 
 
+def _write_ac_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, complex]]) -> str:
+    """Write one probe's complex response to ``output_dir/file_name`` and return the written path as a string."""
+    csv_path = output_dir / file_name
+    with csv_path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["frequency", f"{probe}_re", f"{probe}_im"])
+        writer.writerows((frequency, value.real, value.imag) for frequency, value in points)
+    return str(csv_path)
+
+
+WAVEFORM_TYPES = ("tran", "ac")
+
+
 def _csv_base(study: dict[str, Any], label: str) -> str:
     return f"{study_file_stem(study)}_{sanitize_probe_name(label)}"
 
 
 def plan_csv_names(studies: list[dict[str, Any]]) -> dict[tuple[str, str, str], str]:
-    """File name for every probe of the ``tran`` studies, keyed (study id, kind, probe as configured).
+    """File name for every probe of the ``tran`` and ``ac`` studies, keyed (study id, kind, probe as configured).
 
     A name that two or more probes would share gets ``_<sanitized id>`` added to each of them.
     """
     planned: list[tuple[tuple[str, str, str], str, dict[str, Any]]] = []
     for study in studies:
-        if study["type"] != "tran":
+        if study["type"] not in WAVEFORM_TYPES:
             continue
         voltage, current = probe_lists(study)
         for net in voltage:
@@ -539,17 +706,22 @@ def run_study(
     parameters = study.get("parameters", [])
     sources = study.get("sources") or None
     try:
-        if study["type"] == "tran":
-            waveforms = run_transient(netlist_path, study["probes"], study["analysis"], parameters, sources, simulator)
+        if study["type"] in WAVEFORM_TYPES:
+            if study["type"] == "tran":
+                waveforms: dict[str, dict[str, Any]] = run_transient(
+                    netlist_path, study["probes"], study["analysis"], parameters, sources, simulator
+                )
+                write = _write_tran_csv
+            else:
+                waveforms = run_ac(netlist_path, study["probes"], study["analysis"], parameters, sources, simulator)
+                write = _write_ac_csv
             probes: dict[str, Any] = {
                 "voltage": {
-                    net: _write_tran_csv(output_dir, names[(study["id"], "voltage", net)], net, points)
+                    net: write(output_dir, names[(study["id"], "voltage", net)], net, points)
                     for net, points in waveforms["voltage"].items()
                 },
                 "current": {
-                    entry: _write_tran_csv(
-                        output_dir, names[(study["id"], "current", entry)], current_probes.label(entry), points
-                    )
+                    entry: write(output_dir, names[(study["id"], "current", entry)], current_probes.label(entry), points)
                     for entry, points in waveforms["current"].items()
                 },
             }

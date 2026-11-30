@@ -21,6 +21,7 @@ from kicadspice.cli import (
     resolve_netlist,
     resolve_schematic,
     run_study,
+    simulate_ac,
     simulate_transient,
     study_file_stem,
     validate_config,
@@ -296,14 +297,14 @@ def export_project_netlist(root: Path, relative: str, kicad_cli: dict[str, Any])
     return netlist_status_info(root, relative, kicad_cli)
 
 
-RUNNABLE_TYPES = ("op", "tran")
+RUNNABLE_TYPES = ("op", "tran", "ac")
 
 
 def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore | None = None) -> dict[str, Any]:
-    """Run one saved study as ``kicadspice run --study`` would; a ``tran`` run is kept in ``runs``.
+    """Run one saved study as ``kicadspice run --study`` would; a ``tran`` or ``ac`` run is kept in ``runs``.
 
-    An ``op`` study returns its probed values. A ``tran`` study writes no CSV files: its working
-    files go in the store's scratch directory (deleted once read), and it returns a run summary.
+    An ``op`` study returns its probed values. A ``tran`` or ``ac`` study writes no CSV files: its
+    working files go in the store's scratch directory (deleted once read), and it returns a run summary.
     """
     schematic = _schematic(root, relative)
     config_path = _config_path(schematic)
@@ -319,11 +320,15 @@ def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore |
     if study is None:
         raise NotFound(f"No study with id {study_id!r} in {config_path.name}.")
     if study["type"] not in RUNNABLE_TYPES:
-        raise BadRequest(f"Study {study_id!r} has type {study['type']!r}; only 'op' and 'tran' studies can run from the UI.")
+        raise BadRequest(
+            f"Study {study_id!r} has type {study['type']!r}; only 'op', 'tran' and 'ac' studies can run from the UI."
+        )
     if study["type"] == "op":
         return run_study(netlist_path, study, config_path.parent, config.get("simulator"))
     if runs is None:
-        raise BadRequest("Tran studies can only run through the server.")
+        raise BadRequest("Tran and AC studies can only run through the server.")
+    if study["type"] == "ac":
+        return _run_ac(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
     return _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
 
 
@@ -346,3 +351,24 @@ def _run_tran(
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
     return {**head, "status": "ok", "type": "tran", **run.summary()}
+
+
+def _run_ac(
+    runs: RunStore, project: str, netlist_path: Path, study: dict[str, Any], simulator: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    key = (project, study["id"])
+    runs.discard(key)  # a failed re-run leaves no stale result behind
+    run_id = runs.new_run_id()
+    work_dir = runs.work_dir(run_id)
+    head = {"id": study["id"], "name": study["name"]}
+    try:
+        frequencies, found = simulate_ac(
+            netlist_path, study["probes"], study["analysis"], study.get("parameters", []), study.get("sources") or None, work_dir,
+            simulator,
+        )
+        run = runs.add_ac(key, run_id, frequencies, found, study_file_stem(study), study["analysis"]["variation"])
+    except STUDY_ERRORS as error:
+        return {**head, "status": "error", "error": str(error)}
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    return {**head, "status": "ok", "type": "ac", **run.summary()}
