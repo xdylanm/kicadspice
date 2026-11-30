@@ -111,14 +111,38 @@ This keeps one magnitude axis with one unit (dBV or dBA, V or A, dBm) on the lef
 
 ### D8. Readout, crosshair and Y cursors on an AC tile
 
-- **First readout line.** X1 and X2 frequencies, the ratio X2/X1, and its size in decades on a log axis or ΔX on a linear one. Then Y1, Y2 and ΔY.
-- **Second readout line.** The selected trace's magnitude and phase at X1 and at X2, in the tile's units. There are no gate statistics.
+- **First readout line.** X1 and X2 frequencies, the ratio X2/X1, and its size in decades on a log axis or ΔX on a linear one.
+- **Second readout line.** The selected trace's magnitude and phase at X1 and at X2, in the tile's units, then Y1, Y2 and ΔY. The Y cursors sit on that trace's magnitude or phase axis, so their values belong on its line, unlike a tran tile, where they head the first line. There are no gate statistics.
+- **Chip toggles.** `V` (or `I`) and `∠`, dimmed while hidden. They are not struck through, because a struck-through chip name already means the probe is not in the latest run.
 - **Crosshair.** The position field shows frequency, magnitude and phase of the selected trace. The horizontal line follows the magnitude, or the phase while the magnitude is hidden.
 - **Y cursors.** They sit on the selected trace's magnitude axis, or on its phase axis while its magnitude is hidden. They move to the other axis when that changes, as they do today when the selected trace's unit changes.
 
 ### D9. Test asset
 
-The test asset is `tests/assets/rc_lowpass/`: a KiCad project and netlist of a 1 kΩ / 159 nF RC low-pass (fc ≈ 1 kHz), with its own `rc_lowpass.json` config holding an `ac` study driven by a harness source `AC 1`. The analytic response (−3.01 dB and −45° at fc, a slope of −20 dB per decade) gives exact checks.
+The test asset is `tests/assets/rc_lowpass/`: a KiCad project and netlist of a 1 kΩ / 159 nF RC low-pass (fc ≈ 1 kHz), with its own `rc_lowpass.json` config holding an `ac` study driven by a harness source `AC 1`. The analytic response (−3.01 dB and −45° at fc, a slope of −20 dB per decade) gives exact checks. A second asset, `tests/assets/sallen_key/`, is a unity-gain Sallen-Key low-pass with a TL072 from openjellybean (f0 ≈ 495 Hz, Q ≈ 0.73), with ±12 V rails supplied as harness sources. Its tests check:
+- the response against the ideal second-order formula up to 10 kHz;
+- the phase unwrapping through the stopband, where leakage through C2 and the op-amp carries it to about −357° by 10 MHz.
+
+Its library is resolved per test as for `clk_pulse`.
+
+### D10. Numbers from SPICE values for the sweep checks
+
+netlistmod 0.9.0 exposes values only as text (`NumericValue.text`), with no conversion to a number. ngspice rejects `fstart <= 0` on a log sweep, but with `fstop < fstart` it only warns and runs a default sweep. So the CLI has to compare the frequencies itself.
+
+A small function in `cli.py` converts a value that netlistmod has already accepted as one bare value (`is_bare_value`) into a float:
+- the leading number;
+- an optional scale suffix, case-insensitive: `t g meg k m u n p f`, with `meg` checked before `m`, plus `mil`;
+- any trailing unit letters, ignored as ngspice ignores them.
+
+The converter does no netlist parsing, and netlistmod remains the validator of the text, so the "netlistmod is the only netlist boundary" rule holds.
+
+*Alternatives:* add a value-to-number API to netlistmod first (a cross-repo dependency for this change), or drop the ordering checks (a silent wrong sweep). The user chose the local converter.
+
+### D11. Only branch currents in AC studies
+
+ngspice 47's AC plot holds no small-signal value for device vectors. `@r1[i]` and `@c1[i]` read 0, and `@q1[ic]` holds the DC operating point, written as a lone real. This holds with `.save @r1[i]` and with `.options savecurrents` alike. Branch currents (`i(v1)`, inductors, E and H sources) are correct. So `simulate_ac` checks the resolved current vectors before running and fails the study for any device vector (`CurrentVector.needs_save`), naming the probes and suggesting a 0 V series source. The raw reader still accepts lone reals in a complex file, so other device vectors in a plot don't break reading.
+
+*Alternative:* derive a resistor's current from its node voltages and value. Rejected for now: it needs the element's value from netlistmod, and it covers only some devices.
 
 ## Risks / Trade-offs
 

@@ -3,13 +3,23 @@
 ### Requirement: AC analysis frequency-response CSV output
 When an `"ac"` study runs, the command SHALL perform one small-signal AC simulation with the statement `.ac <variation> <points> <fstart> <fstop>` built from the study's `analysis`, and, for each of the study's `probes`, write one CSV file of the probe's complex response. The header row SHALL be `frequency,<probe>_re,<probe>_im`, where `<probe>` is the net name for a voltage probe and `I(<entry>)` for a current probe. It SHALL be followed by one row per simulated frequency, in the simulator's order, holding the frequency in hertz and the real and imaginary parts of the probe's value (volts for a voltage, amperes for a current), at full precision. The command SHALL NOT convert the values to magnitude or phase, and SHALL NOT unwrap phase. Files SHALL be named and placed exactly as `"tran"` CSV files are (see "Transient analysis waveform CSV output"), with `<type>` `ac`, and SHALL share that requirement's clash rule with every other probe of the studies executed in one command. A voltage or current probe absent from the AC results SHALL cause that study to fail, isolated from other requested studies.
 
+A current probe in an `"ac"` study SHALL be a branch current: a voltage source (including a harness source, as `V<name>`), an inductor, or an E or H source. The simulator's AC results hold zero or the DC operating point for any other device current (a resistor, capacitor, B, F, G or current source, diode, or transistor terminal). So a current probe of any other element SHALL cause that study to fail before the simulator runs, isolated from other requested studies. The error SHALL name each such probe as `I(<entry>)`, say that the simulator gives an AC current only for a branch, and suggest adding a 0 V voltage source in series in the schematic and probing its current instead.
+
 #### Scenario: CSV file written per probe
 - **WHEN** an `"ac"` study named `Bode` with `analysis` `{"variation": "dec", "points": 10, "fstart": "10", "fstop": "100k"}` and probe `/out` succeeds
 - **THEN** the command writes `bode_ac__out.csv` in the effective output directory, with the header `frequency,/out_re,/out_im` and 41 rows from 10 Hz to 100 kHz
 
-#### Scenario: Current probe
-- **WHEN** an `"ac"` study named `Bode` with current probe `R1` succeeds
-- **THEN** the command writes `bode_ac_I_R1_.csv` with the header `frequency,I(R1)_re,I(R1)_im`
+#### Scenario: Branch current probe
+- **WHEN** an `"ac"` study named `Bode` with harness source `in` probes current `Vin` and succeeds
+- **THEN** the command writes `bode_ac_I_Vin_.csv` with the header `frequency,I(Vin)_re,I(Vin)_im` and the source's AC current at each frequency
+
+#### Scenario: Device current probe refused
+- **WHEN** an `"ac"` study probes current `R1`, a resistor, and another study in the configuration succeeds
+- **THEN** the first study reports an error naming `I(R1)` that explains that only branch currents have an AC response and suggests a 0 V series source, it writes no CSV file, and the other study still runs
+
+#### Scenario: Transistor terminal refused
+- **WHEN** an `"ac"` study probes current `Q1:c`
+- **THEN** that study reports an error naming `I(Q1:c)`, and the simulator is not run for it
 
 #### Scenario: Values are the raw complex response
 - **WHEN** the `rc_lowpass` AC study probes the output with a harness source of `AC 1` on the input
@@ -33,7 +43,7 @@ An `"ac"` study's `analysis` SHALL have:
 - a `points` that is a JSON integer of at least 1 (not a boolean);
 - an `fstart` and an `fstop`, each a JSON number (not a boolean) or a string that the netlist editing layer reads as one bare SPICE value, by the same rule as the transient analysis values.
 
-`fstop` SHALL be greater than `fstart`. For a `dec` or `oct` sweep, `fstart` SHALL be greater than zero. For a `lin` sweep, `fstart` SHALL NOT be negative. The values SHALL be compared as the netlist editing layer reads them, so `"1Meg"` compares as one million. A violation SHALL make the command fail before running any study, exit with a nonzero status, and write a diagnostic to standard error naming the study, the field and its value. Values SHALL be written into the `.ac` statement as given.
+`fstop` SHALL be greater than `fstart`. For a `dec` or `oct` sweep, `fstart` SHALL be greater than zero. For a `lin` sweep, `fstart` SHALL NOT be negative. The values SHALL be compared by their numeric value, with SPICE scale suffixes applied, so `"1Meg"` compares as one million. A violation SHALL make the command fail before running any study, exit with a nonzero status, and write a diagnostic to standard error naming the study, the field and its value. Values SHALL be written into the `.ac` statement as given.
 
 #### Scenario: SPICE values accepted
 - **WHEN** an `"ac"` study declares `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`
@@ -66,7 +76,7 @@ An `"ac"` study's `analysis` SHALL have:
 ## MODIFIED Requirements
 
 ### Requirement: Structured study configuration command
-The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (a `.kicad_sch` path) and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` object with optional `voltage` (net names) and `current` (current probe entries) lists, or, in the older form, a list of net names read as voltage probes (see the `current-probing` capability). Study names need not be unique. A study MAY carry a `description`; the command SHALL accept it whatever its value and SHALL NOT use it. A study's `type` SHALL be `"op"`, `"tran"` or `"ac"`. A study whose `type` is `"tran"` SHALL additionally declare an `analysis` object with transient timing parameters. A study whose `type` is `"ac"` SHALL additionally declare an `analysis` object with `variation`, `points`, `fstart` and `fstop` (see "AC analysis value validation"). The command SHALL accept an optional `--study <name>` flag; when given, every study whose `name` equals `<name>` exactly SHALL run, in configuration order. The command SHALL accept an optional `--study-id <id>` flag; when given, only the study whose `id` equals `<id>` SHALL run. `--study` and `--study-id` SHALL NOT be given together. When neither is given, every study in the configuration SHALL run. The command SHALL accept an optional `--output-dir <dir>` flag naming the directory where study output artifacts (such as transient waveform and AC response CSV files) are written; when omitted, output artifacts SHALL be written to the configuration file's directory.
+The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (a `.kicad_sch` path) and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` object with optional `voltage` (net names) and `current` (current probe entries) lists, or, in the older form, a list of net names read as voltage probes (see the `current-probing` capability). Study names need not be unique. A diagnostic about one study's content SHALL name the study by its `name`, even when another study has the same name, and SHALL NOT name it by its `id`; a diagnostic about duplicate ids names the id. A study MAY carry a `description`; the command SHALL accept it whatever its value and SHALL NOT use it. A study's `type` SHALL be `"op"`, `"tran"` or `"ac"`. A study whose `type` is `"tran"` SHALL additionally declare an `analysis` object with transient timing parameters. A study whose `type` is `"ac"` SHALL additionally declare an `analysis` object with `variation`, `points`, `fstart` and `fstop` (see "AC analysis value validation"). The command SHALL accept an optional `--study <name>` flag; when given, every study whose `name` equals `<name>` exactly SHALL run, in configuration order. The command SHALL accept an optional `--study-id <id>` flag; when given, only the study whose `id` equals `<id>` SHALL run. `--study` and `--study-id` SHALL NOT be given together. When neither is given, every study in the configuration SHALL run. The command SHALL accept an optional `--output-dir <dir>` flag naming the directory where study output artifacts (such as transient waveform and AC response CSV files) are written; when omitted, output artifacts SHALL be written to the configuration file's directory.
 
 #### Scenario: Run every study in a configuration
 - **WHEN** a user runs `kicadspice run config.json` with a configuration containing one or more studies
@@ -95,6 +105,10 @@ The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study config
 #### Scenario: AC study accepted
 - **WHEN** a study has `"type": "ac"` and `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`
 - **THEN** the configuration is accepted and the study runs an AC analysis
+
+#### Scenario: Diagnostics name the study
+- **WHEN** a study with id `og9dlm7g` and name `Bode` has an invalid `analysis.points`
+- **THEN** the diagnostic on standard error names `Bode` and not `og9dlm7g`
 
 #### Scenario: Only operating-point studies are supported
 - **WHEN** a study's `type` is none of `"op"`, `"tran"` and `"ac"`

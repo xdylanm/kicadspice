@@ -59,7 +59,7 @@ Each run SHALL add one `.options` line holding every option to the simulated cop
 - **THEN** validation fails with a message naming `simulator.options.reltol`, and no study runs
 
 ### Requirement: Runs are isolated from personal init files
-Every ngspice run that kicadspice starts SHALL read init settings only from the config's `simulator` object. This includes op and tran studies from `kicadspice run` and the web UI, and the web UI's stimulus preview. A `.spiceinit` in the user's home directory, in a directory named by `SPICE_USERINIT_DIR`, or beside the project's schematic or netlist SHALL NOT affect the run.
+Every ngspice run that kicadspice starts SHALL read init settings only from the config's `simulator` object. This includes op, tran and ac studies from `kicadspice run` and the web UI, and the web UI's stimulus preview. A `.spiceinit` in the user's home directory, in a directory named by `SPICE_USERINIT_DIR`, or beside the project's schematic or netlist SHALL NOT affect the run.
 
 #### Scenario: Home init file ignored
 - **WHEN** `~/.spiceinit` sets `set ngbehavior=lt` and a config with no `simulator` object is run
@@ -72,3 +72,7 @@ Every ngspice run that kicadspice starts SHALL read init settings only from the 
 #### Scenario: Config mode wins over home init file
 - **WHEN** `~/.spiceinit` sets `set ngbehavior=lt` and the config sets `"compatibility": "hs"`
 - **THEN** ngspice reports only the `hs` mode selected
+
+#### Scenario: AC run isolated
+- **WHEN** `~/.spiceinit` sets `set ngbehavior=lt` and an `ac` study of a config with no `simulator` object is run
+- **THEN** ngspice reports no compatibility mode selected for that run
