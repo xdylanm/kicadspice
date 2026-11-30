@@ -20,9 +20,9 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
 | `GET /api/runs/{run_id}/waveform?probe=&kind=&width=&t0=&t1=` | one probe's samples in a time window (below) |
-| `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below) |
-| `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below) |
-| `GET /api/runs/{run_id}/csv?probe=&kind=&t0=&t1=` | full-resolution samples of one or more probes as a CSV download (below) |
+| `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below); for an AC run `{"traces", "f0"?, "f1"?, "scale"?, "width"}` |
+| `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below); for an AC run `{"probe", "kind"?, "frequencies", "scale"?}` |
+| `GET /api/runs/{run_id}/csv?probe=&kind=&t0=&t1=` | full-resolution samples of one or more probes as a CSV download (below); `f0=&f1=` for an AC run |
 | `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
 | `GET /api/simulator` | `{"compatibility": {"dialects": [{"flag", "label"}], "whole": "a"}}`: the compatibility choices for the settings editor |
 | `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
@@ -123,6 +123,48 @@ columns, in order; `kind` is given once for all of them or once per probe (any
 other count is a `400`). The file name then joins the probes with `_`:
 `?probe=/Vin&probe=Q1:c&kind=voltage&kind=current` gives `time,/Vin,I(Q1:c)` in
 `transient-analysis_tran__Vin_I_Q1_c_.csv`.
+
+**AC runs.** An `ac` run is kept like a `tran` run and returns a summary with the sweep in
+hertz and each probe's smallest and largest magnitude |A|:
+
+```json
+{"id": "bode", "name": "Bode", "status": "ok", "type": "ac",
+ "run_id": "7d01…", "f0": 10, "f1": 1000000, "points": 101, "variation": "dec",
+ "probes": {"voltage": {"/out": {"min": 0.001, "max": 0.99995}}, "current": {}}}
+```
+
+The server keeps each probe's real and imaginary parts, its magnitude, and its
+phase in degrees unwrapped over the whole sweep: the first point lies in
+(−180°, 180°] and each later point is within 180° of the one before. A sweep with
+too few points per decade can unwrap wrongly where the phase changes fast.
+
+The run endpoints take frequencies instead of times. Sending a time field
+(`t0`, `t1`, `times`, `gate`, `options`) to an AC run, or a frequency field
+(`f0`, `f1`, `frequencies`, `scale`) to a `tran` run, is a `400` naming it.
+`GET /waveform` is a `400` for an AC run; use `POST /waveforms`.
+
+`waveforms` takes `f0` and `f1` (default: the whole sweep) and `scale`, `log`
+(the default) or `lin`. With `log` the decimation columns are equal in log10(f),
+and `f0` must be above 0. Each trace returns `magnitude` (|A|, volts or amperes)
+and unwrapped `phase` (degrees) on one `frequency` array. Decimation keeps both
+quantities' extremes:
+
+```json
+{"run_id": "7d01…", "f0": 10, "f1": 1000000, "scale": "log", "decimated": false, "points": 101,
+ "frequency": [10.0, 11.22, …],
+ "traces": [{"probe": "/out", "kind": "voltage", "magnitude": [0.99995, …], "phase": [-0.57, …]}]}
+```
+
+`measure` takes up to 16 `frequencies` and returns
+`{"run_id", "probe", "kind", "values": [{"f", "magnitude", "phase"}]}`. Values
+are interpolated linearly in log10(f) (`scale` `log`, the default) or in f
+(`lin`), and are `null` outside the sweep. There are no gate statistics.
+
+`csv` takes `f0` and `f1` (default: the whole sweep) and writes the raw complex
+response, never converted or unwrapped. The header is
+`frequency,<probe>_re,<probe>_im` with two columns per probe, and the file is
+named as for `kicadspice run`: `?probe=/in&probe=/out&f0=100&f1=1000` gives
+`frequency,/in_re,/in_im,/out_re,/out_im` in `bode_ac__in__out.csv`.
 
 `stimulus/functions` lists each function in SPICE order, as the UI's editor
 uses it: `{"name", "points", "random", "params": [{"name", "label",

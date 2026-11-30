@@ -328,7 +328,7 @@ def test_run_rejects_invalid_tran_analysis_value(tmp_path, capsys, field, value,
 
     captured = capsys.readouterr()
     assert f"'analysis.{field}'" in captured.err
-    assert "'tran'" in captured.err
+    assert "'Transient analysis'" in captured.err
     assert reason in captured.err
     assert captured.out == ""
 

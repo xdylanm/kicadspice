@@ -46,9 +46,11 @@ class Gate(BaseModel):
 class MeasureBody(BaseModel):
     probe: str
     kind: str = "voltage"
-    times: list[float] = []
-    gate: Gate | None = None
-    options: dict[str, Any] = {}
+    times: list[float] | None = None  # tran runs
+    gate: Gate | None = None  # tran runs
+    options: dict[str, Any] | None = None  # tran runs
+    frequencies: list[float] | None = None  # ac runs
+    scale: str | None = None  # ac runs: "log" (default) or "lin"
 
 
 class TraceRef(BaseModel):
@@ -58,8 +60,11 @@ class TraceRef(BaseModel):
 
 class WaveformsBody(BaseModel):
     traces: list[TraceRef] = Field(min_length=1, max_length=16)
-    t0: float | None = None
+    t0: float | None = None  # tran runs
     t1: float | None = None
+    f0: float | None = None  # ac runs
+    f1: float | None = None
+    scale: str | None = None  # ac runs: "log" (default) or "lin"
     width: int = Field(ge=1, le=10000)
 
 
@@ -80,6 +85,32 @@ def _kind(kind: str) -> None:
         raise projects.BadRequest(str(error)) from error
 
 MEASURE_OPTIONS: frozenset[str] = frozenset()  # none yet; edge timing etc. will add keys here
+
+
+def _only(run: runs.Run | runs.AcRun, given: dict[str, Any]) -> None:
+    """Reject parameters of the other run type: time fields on an AC run, frequency fields on a tran run."""
+    foreign = ("t0", "t1", "times", "gate", "options") if run.type == "ac" else ("f0", "f1", "frequencies", "scale")
+    for name in foreign:
+        if given.get(name) is not None:
+            raise projects.BadRequest(f"{name!r} does not apply to a {run.type} run.")
+
+
+def _log_scale(scale: str | None) -> bool:
+    if scale in (None, "log"):
+        return True
+    if scale == "lin":
+        return False
+    raise projects.BadRequest(f"Unknown scale {scale!r}; use 'log' or 'lin'.")
+
+
+def _ac_window(run: runs.AcRun, f0: float | None, f1: float | None, log: bool) -> tuple[float, float]:
+    start = run.frequency[0] if f0 is None else f0
+    stop = run.frequency[-1] if f1 is None else f1
+    if not start < stop:
+        raise projects.BadRequest("The window start f0 must be less than its end f1.")
+    if log and start <= 0:
+        raise projects.BadRequest("A logarithmic window must start above 0 Hz; use scale 'lin'.")
+    return start, stop
 
 
 def create_app(root: Path) -> FastAPI:
@@ -170,6 +201,8 @@ def create_app(root: Path) -> FastAPI:
         kind: str = "voltage",
     ) -> dict[str, Any]:
         run = store.get(run_id)
+        if isinstance(run, runs.AcRun):
+            raise projects.BadRequest(f"Run {run_id} is an AC run; use POST /api/runs/{run_id}/waveforms.")
         _kind(kind)
         start = run.times[0] if t0 is None else t0
         stop = run.times[-1] if t1 is None else t1
@@ -182,6 +215,11 @@ def create_app(root: Path) -> FastAPI:
         run = store.get(run_id)
         for trace in body.traces:
             _kind(trace.kind)
+        _only(run, body.model_dump())
+        if isinstance(run, runs.AcRun):
+            log = _log_scale(body.scale)
+            f0, f1 = _ac_window(run, body.f0, body.f1, log)
+            return run.waveforms([(t.probe, t.kind) for t in body.traces], f0, f1, body.width, log)
         start = run.times[0] if body.t0 is None else body.t0
         stop = run.times[-1] if body.t1 is None else body.t1
         if not start < stop:
@@ -192,17 +230,24 @@ def create_app(root: Path) -> FastAPI:
     def measure(run_id: str, body: MeasureBody) -> dict[str, Any]:
         run = store.get(run_id)
         _kind(body.kind)
-        unknown = sorted(set(body.options) - MEASURE_OPTIONS)
+        _only(run, body.model_dump())
+        if isinstance(run, runs.AcRun):
+            frequencies = body.frequencies or []
+            if len(frequencies) > MAX_MEASURE_TIMES:
+                raise projects.BadRequest(f"At most {MAX_MEASURE_TIMES} frequencies can be measured in one request.")
+            return run.measure(body.probe, frequencies, _log_scale(body.scale), body.kind)
+        times = body.times or []
+        unknown = sorted(set(body.options or {}) - MEASURE_OPTIONS)
         if unknown:
             raise projects.BadRequest(f"Unsupported measurement option {unknown[0]!r}.")
-        if len(body.times) > MAX_MEASURE_TIMES:
+        if len(times) > MAX_MEASURE_TIMES:
             raise projects.BadRequest(f"At most {MAX_MEASURE_TIMES} times can be measured in one request.")
         gate = None
         if body.gate is not None:
             if not body.gate.t0 < body.gate.t1:
                 raise projects.BadRequest("The gate start t0 must be less than its end t1.")
             gate = (body.gate.t0, body.gate.t1)
-        return run.measure(body.probe, body.times, gate, body.kind)
+        return run.measure(body.probe, times, gate, body.kind)
 
     @app.get("/api/runs/{run_id}/csv")
     def csv(
@@ -211,8 +256,11 @@ def create_app(root: Path) -> FastAPI:
         t0: float | None = None,
         t1: float | None = None,
         kind: list[str] = Query(default=["voltage"]),
+        f0: float | None = None,
+        f1: float | None = None,
     ) -> StreamingResponse:
         run = store.get(run_id)
+        _only(run, {"t0": t0, "t1": t1, "f0": f0, "f1": f1})
         for k in kind:
             _kind(k)
         if len(kind) == 1:
@@ -221,14 +269,19 @@ def create_app(root: Path) -> FastAPI:
             raise projects.BadRequest(
                 f"Give kind once, or once per probe: got {len(kind)} kinds for {len(probe)} probes."
             )
-        start = run.times[0] if t0 is None else t0
-        stop = run.times[-1] if t1 is None else t1
-        if not start < stop:
-            raise projects.BadRequest("The window start t0 must be less than its end t1.")
         traces = list(zip(probe, kind))
+        if isinstance(run, runs.AcRun):
+            _ac_window(run, f0, f1, log=False)
+            lower, upper = f0, f1
+        else:
+            start = run.times[0] if t0 is None else t0
+            stop = run.times[-1] if t1 is None else t1
+            if not start < stop:
+                raise projects.BadRequest("The window start t0 must be less than its end t1.")
+            lower, upper = t0, t1
         name = run.csv_name(traces)  # raises RunNotFound before the response starts
         return StreamingResponse(
-            run.csv_rows(traces, t0, t1),
+            run.csv_rows(traces, lower, upper),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{name}"'},
         )

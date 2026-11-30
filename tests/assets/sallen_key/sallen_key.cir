@@ -1,0 +1,10 @@
+.title KiCad schematic
+.include "jellybean.lib"
+C1 Net-_U1A-+_ GND 22n
+R1 /IN Net-_C2-Pad1_ 10k
+XU1 /OUT /OUT Net-_U1A-+_ -12V GND Net-_U1B--_ Net-_U1B--_ +12V TL072_OJ
+R2 Net-_C2-Pad1_ Net-_U1A-+_ 10k
+C2 Net-_C2-Pad1_ /OUT 47n
+C4 GND -12V 100n
+C3 +12V GND 100n
+.end

@@ -1,6 +1,7 @@
-"""Reader for real-valued ngspice ASCII raw files."""
+"""Reader for ngspice ASCII raw files: real-valued (op, tran) and complex-valued (ac)."""
 
 from pathlib import Path
+from typing import Any
 
 
 class RawReadError(Exception):
@@ -8,12 +9,16 @@ class RawReadError(Exception):
 
 
 class RawData:
-    """Variables of a raw file, keyed case-insensitively by name."""
+    """Variables of a raw file, keyed case-insensitively by name.
 
-    def __init__(self, traces: dict[str, list[float]]) -> None:
+    In a complex file (``is_complex``) every value is a ``complex``; otherwise every value is a ``float``.
+    """
+
+    def __init__(self, traces: dict[str, list[Any]], is_complex: bool = False) -> None:
         self._traces = {name.lower(): values for name, values in traces.items()}
+        self.is_complex = is_complex
 
-    def get_wave(self, name: str) -> list[float]:
+    def get_wave(self, name: str) -> list[Any]:
         try:
             return self._traces[name.lower()]
         except KeyError:
@@ -24,7 +29,7 @@ class RawData:
 
 
 def read_raw(path: Path) -> RawData:
-    """Parse an ngspice ASCII raw file with real-valued data."""
+    """Parse an ngspice ASCII raw file; a ``complex`` file gives each value as ``complex(re, im)``."""
     try:
         lines = Path(path).read_text(errors="replace").splitlines()
     except OSError as error:
@@ -63,8 +68,7 @@ def read_raw(path: Path) -> RawData:
     else:
         raise RawReadError("Raw file has no 'Values:' section.")
 
-    if "complex" in flags:
-        raise RawReadError("Complex-valued raw files are not supported.")
+    is_complex = "complex" in flags
     if n_vars is None or n_points is None or len(names) != n_vars:
         raise RawReadError("Raw file header is incomplete.")
 
@@ -73,17 +77,25 @@ def read_raw(path: Path) -> RawData:
     if len(tokens) < expected:
         raise RawReadError("Raw file is truncated: fewer values than the header declares.")
 
-    columns: list[list[float]] = [[] for _ in range(n_vars)]
+    columns: list[list[Any]] = [[] for _ in range(n_vars)]
+    parse = _complex_value if is_complex else float
     position = 0
     try:
         for _ in range(n_points):
             position += 1  # point index
             for column in columns:
-                column.append(float(tokens[position]))
+                column.append(parse(tokens[position]))
                 position += 1
     except ValueError as error:
         raise RawReadError(f"Raw file contains a non-numeric value: {error}") from error
-    return RawData(dict(zip(names, columns)))
+    return RawData(dict(zip(names, columns)), is_complex)
+
+
+def _complex_value(token: str) -> complex:
+    """One value of a complex raw file: ``re,im``, or a lone real (ngspice writes device vectors
+    such as ``@q1[ic]`` that way in an AC plot), read as ``complex(re, 0)``."""
+    real, comma, imaginary = token.partition(",")
+    return complex(float(real), float(imaginary) if comma else 0.0)
 
 
 def _to_int(text: str, label: str) -> int:

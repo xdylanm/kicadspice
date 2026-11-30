@@ -187,6 +187,25 @@ def test_cli_run_applies_mode_to_every_study_and_ignores_project_init(tmp_path, 
     assert sorted(p.name for p in project.iterdir()) == [".spiceinit", "p.cir", "p.json"]
 
 
+@needs_sim
+def test_ac_run_ignores_home_init_file(tmp_path, logs, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".spiceinit").write_text("set ngbehavior=lt\n")
+    monkeypatch.setenv("HOME", str(home))
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "p.cir").write_text(DIODE)
+    study = {
+        "id": "ac", "name": "AC", "type": "ac", "probes": ["d"],
+        "analysis": {"variation": "dec", "points": 2, "fstart": "10", "fstop": "1k"},
+    }
+    config = project / "p.json"
+    config.write_text(json.dumps(_config(None, [study])))
+    assert main(["run", "--output-dir", str(tmp_path / "out"), str(config)]) == 0
+    assert _modes(logs[-1]) == ""
+
+
 def _expected_flags(value: str) -> list[str]:
     dialect = value[:-1] if value.endswith("a") and value != "a" else ("" if value == "a" else value)
     flags = {"ltps": ["ps", "lt"]}.get(dialect, [dialect] if dialect else [])

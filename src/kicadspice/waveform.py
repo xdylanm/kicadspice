@@ -1,5 +1,6 @@
 """Windowing and min/max decimation of a sampled waveform, for plotting at a given pixel width."""
 
+import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from typing import NamedTuple
@@ -32,18 +33,21 @@ def window(times: Sequence[float], values: Sequence[float], t0: float, t1: float
 
 
 def window_many(
-    times: Sequence[float], series: Sequence[Sequence[float]], t0: float, t1: float, width: int
+    times: Sequence[float], series: Sequence[Sequence[float]], t0: float, t1: float, width: int, log: bool = False
 ) -> WindowMany:
     """Like ``window`` for several series sampled at ``times``, on one shared time array.
 
     When decimating, each series keeps its own per-column minimum and maximum, and the returned
     samples are the sorted union of those indices, so every series keeps its extremes and every
-    value is a recorded sample.
+    value is a recorded sample. With ``log`` the columns are equal in log10 of the x value (for a
+    logarithmic frequency axis), which needs ``0 < t0``.
     """
     if width < 1:
         raise ValueError("width must be at least 1")
     if not t0 < t1:
         raise ValueError("t0 must be less than t1")
+    if log and t0 <= 0:
+        raise ValueError("a logarithmic window must start above 0")
     start = bisect_left(times, t0)
     stop = bisect_right(times, t1)
     points = stop - start
@@ -53,7 +57,7 @@ def window_many(
     else:
         union: set[int] = set()
         for values in series:
-            union.update(_min_max_indices(times, values, start, stop, t0, t1, width))
+            union.update(_min_max_indices(times, values, start, stop, t0, t1, width, log))
         indices = sorted(union)
         decimated = True
     if start > 0:
@@ -66,15 +70,24 @@ def window_many(
 
 
 def _min_max_indices(
-    times: Sequence[float], values: Sequence[float], start: int, stop: int, t0: float, t1: float, width: int
+    times: Sequence[float],
+    values: Sequence[float],
+    start: int,
+    stop: int,
+    t0: float,
+    t1: float,
+    width: int,
+    log: bool = False,
 ) -> list[int]:
-    scale = width / (t1 - t0)
+    x = math.log10 if log else float
+    x0 = x(t0)
+    scale = width / (x(t1) - x0)
     last = width - 1
     indices: list[int] = []
     column = -1
     low = high = start
     for i in range(start, stop):
-        c = min(int((times[i] - t0) * scale), last)
+        c = min(int((x(times[i]) - x0) * scale), last)
         if c != column:
             if column >= 0:
                 indices.extend(_ordered(low, high))

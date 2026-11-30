@@ -194,6 +194,44 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     if (text === "") { keys.forEach((k) => delete parameter[k]); return; }
     parameter[keys.length ? keys[keys.length - 1] : name] = text;
   }
+  // --- AC values: a magnitude alone, or {mag, phase} (parts and harness sources alike) ---
+  // A stored AC is a bare value (string or number) or an object; one the UI can't show is read-only.
+  const acKnown = (value) => value === undefined || typeof value !== "object" || value === null
+    || ("mag" in value && Object.keys(value).every((k) => k === "mag" || k === "phase"));
+  function acPart(value, field) {
+    if (value === undefined || value === null) return "";
+    if (typeof value !== "object") return field === "mag" ? String(value) : "";
+    return field in value ? String(value[field]) : "";
+  }
+  // Edit one field of an AC value. Clearing the magnitude removes the AC (phase too); a phase
+  // needs a magnitude; with no phase the AC is saved as the magnitude alone. Untouched parts keep
+  // their JSON type.
+  function editAc(target, keys, newKey, field, text) {
+    const key = keys.length ? keys[keys.length - 1] : newKey;
+    const value = keys.length ? target[key] : undefined;
+    let mag = value !== null && typeof value === "object" ? value.mag : value;
+    let phase = value !== null && typeof value === "object" ? value.phase : undefined;
+    if (field === "mag") {
+      if (text === "") { keys.forEach((k) => delete target[k]); return; }
+      mag = text;
+    } else {
+      if (mag === undefined || mag === "") return;
+      phase = text === "" ? undefined : text;
+    }
+    target[key] = phase === undefined ? mag : { mag, phase };
+  }
+  const partAcValue = (parameter) => { const keys = sourceKeys(parameter, "ac"); return keys.length ? parameter[keys[keys.length - 1]] : undefined; };
+  const partAc = (parameter, field) => acPart(partAcValue(parameter), field);
+  const setPartAc = (parameter, field, text) => editAc(parameter, sourceKeys(parameter, "ac"), "ac", field, text);
+  const sourceAcKeys = (source) => Object.keys(source).filter((k) => k.toLowerCase() === "ac");
+  const sourceAcValue = (source) => { const keys = sourceAcKeys(source); return keys.length ? source[keys[keys.length - 1]] : undefined; };
+  const sourceAc = (source, field) => acPart(sourceAcValue(source), field);
+  const setSourceAc = (source, field, text) => editAc(source, sourceAcKeys(source), "AC", field, text);
+  const sourceAcKnown = (source) => acKnown(sourceAcValue(source));
+  const partAcKnown = (parameter) => acKnown(partAcValue(parameter));
+  // "AC 1 90"-style text for read-only views.
+  const acText = (value) => (value === undefined ? "" : acPart(value, "mag") + (acPart(value, "phase") ? ` ${acPart(value, "phase")}°` : ""));
+
   function addParam(parameter) {
     if (!parameter.params) parameter.params = {};
     parameter.params[""] = "";
@@ -221,6 +259,16 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     if (!target.analysis) target.analysis = {};
     if (text === "") delete target.analysis[key]; else target.analysis[key] = text;
   }
+  // AC sweep points: a whole number is saved as a JSON integer, other text as typed (so validation
+  // reports it), empty removes the key.
+  function setPoints(target, text) {
+    if (!target.analysis) target.analysis = {};
+    const trimmed = text.trim();
+    if (trimmed === "") delete target.analysis.points;
+    else target.analysis.points = /^\d+$/.test(trimmed) ? Number(trimmed) : text;
+  }
+  const POINTS_LABEL = { dec: "points/dec", oct: "points/oct", lin: "points" };
+  const pointsLabel = (target) => POINTS_LABEL[(target.analysis || {}).variation] || "points";
   // Checked saves true; unchecked saves false only if the key was already there.
   function setUic(target, checked) {
     if (!target.analysis) target.analysis = {};
@@ -354,6 +402,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
     probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
+    partAc, setPartAc, partAcKnown, sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     copySources, startCopy, finishCopy,
   };

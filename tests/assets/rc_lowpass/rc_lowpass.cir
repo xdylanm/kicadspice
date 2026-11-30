@@ -1,0 +1,10 @@
+.title KiCad schematic
+R1 /in /out 1k
+C1 /out GND 159n
+C4 /out3 GND 1.59n
+R4 /s2 /out3 100k
+C2 /s1 GND 159n
+R2 /in /s1 1k
+R3 /s1 /s2 10k
+C3 /s2 GND 15.9n
+.end
