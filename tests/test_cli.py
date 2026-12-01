@@ -9,7 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
-from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, needs_sim, library_path, localized_project
+from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, needs_sim, library_path, localized_project, shell_exe
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -870,9 +870,7 @@ def test_run_reports_unloadable_netlist_for_each_study(tmp_path, capsys):
 
 
 def test_run_reports_simulator_failure_with_output(monkeypatch, tmp_path, capsys):
-    exe = tmp_path / "fake-ngspice"
-    exe.write_text('#!/bin/sh\necho "fatal: singular matrix" > "$5"\nexit 1\n')
-    exe.chmod(0o755)
+    exe = shell_exe(tmp_path / "fake-ngspice", 'echo "fatal: singular matrix" > "$5"\nexit 1\n')
     monkeypatch.setenv("NGSPICE_EXE", str(exe))
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
