@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import find_ngspice
+from kicadspice.ngspice import NO_WINDOW, find_ngspice
 
 MIN_NGSPICE_VERSION = 47
 
@@ -38,7 +38,9 @@ def parse_ngspice_major(banner: str) -> int | None:
 def ngspice_major_version() -> int | None:
     """Major version of the ngspice that kicadspice would run, or None if it is missing or unreadable."""
     try:
-        result = subprocess.run([find_ngspice(), "-v"], capture_output=True, text=True, timeout=30)
+        result = subprocess.run(
+            [find_ngspice(), "-v"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW
+        )
     except (RuntimeError, OSError, subprocess.SubprocessError):
         return None
     return parse_ngspice_major(result.stdout + result.stderr)

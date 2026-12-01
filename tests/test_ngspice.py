@@ -1,6 +1,8 @@
 """ngspice runner tests using fake executables."""
 
+import shutil
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -61,6 +63,21 @@ def test_missing_ngspice(monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(RuntimeError, match="not found"):
         find_ngspice()
+
+
+@pytest.mark.parametrize(
+    ("platform", "available", "expected"),
+    [
+        ("win32", {"ngspice", "ngspice_con"}, "ngspice_con"),
+        ("win32", {"ngspice"}, "ngspice"),
+        ("linux", {"ngspice", "ngspice_con"}, "ngspice"),
+    ],
+)
+def test_path_search_prefers_console_build_on_windows(monkeypatch, platform, available, expected):
+    monkeypatch.delenv("NGSPICE_EXE", raising=False)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}" if name in available else None)
+    assert find_ngspice() == f"/bin/{expected}"
 
 
 def test_unstartable_executable(monkeypatch, tmp_path, netlist):

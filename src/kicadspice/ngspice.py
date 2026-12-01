@@ -4,17 +4,27 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 LOG_TAIL_LINES = 40
 
 
+# On Windows, don't let a console child open a console window of its own when the server has none.
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
+
 def find_ngspice() -> str:
-    """Locate ngspice via NGSPICE_EXE, else PATH."""
+    """Locate ngspice via NGSPICE_EXE, else PATH.
+
+    On Windows the PATH search prefers ``ngspice_con``: the Windows distribution's ``ngspice.exe``
+    is a GUI program that opens a window on every run, even in batch mode.
+    """
     configured = os.environ.get("NGSPICE_EXE")
     if configured:
         return configured
-    found = shutil.which("ngspice")
+    names = ("ngspice_con", "ngspice") if sys.platform == "win32" else ("ngspice",)
+    found = next((path for path in map(shutil.which, names) if path), None)
     if found is None:
         raise RuntimeError("ngspice executable not found; set NGSPICE_EXE or add ngspice to PATH.")
     return found
@@ -79,7 +89,7 @@ def run_ngspice(
     command = [executable, "-b", "-r", str(raw_path), "-o", str(log_path), str(netlist)]
     try:
         completed = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout
+            command, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
         )
     except subprocess.TimeoutExpired:
         message = f"ngspice timed out during the {description} after {timeout:g} s."
