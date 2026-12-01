@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from kicadspice.ngspice import NO_WINDOW
+
 EXPORT_TIMEOUT = 60.0
 VERSION_TIMEOUT = 5.0
 OUTPUT_TAIL_LINES = 20
@@ -47,7 +49,7 @@ def kicad_cli_info() -> dict[str, Any]:
     try:
         executable = find_kicad_cli()
         completed = subprocess.run(
-            [executable, "version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT
+            [executable, "version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, creationflags=NO_WINDOW
         )
     except KicadCliError as error:
         return {"available": False, "reason": str(error)}
@@ -76,7 +78,9 @@ def export_netlist(schematic: Path, netlist: Path | None = None, timeout: float 
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(schematic)]
     try:
         try:
-            completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+            completed = subprocess.run(
+                command, capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
+            )
         except subprocess.TimeoutExpired:
             raise NetlistExportError(f"kicad-cli timed out exporting {schematic.name} after {timeout:g} s.") from None
         except OSError as error:
