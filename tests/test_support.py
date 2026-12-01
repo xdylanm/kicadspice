@@ -1,6 +1,5 @@
 """Tests for the shared test helpers."""
 
-import stat
 from pathlib import Path
 
 import pytest
@@ -73,10 +72,7 @@ def test_parse_ngspice_major(banner, expected):
 
 
 def _fake(tmp_path, banner):
-    exe = tmp_path / "ngspice"
-    exe.write_text(f"#!/bin/sh\necho '{banner}'\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
-    return exe
+    return support.shell_exe(tmp_path / "ngspice", f"echo '{banner}'\n")
 
 
 @pytest.mark.parametrize("banner,reason", [("** ngspice-42 : x", "found 42"), ("hello", "not found")])

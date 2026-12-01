@@ -1,21 +1,17 @@
 """ngspice runner tests using fake executables."""
 
 import shutil
-import stat
 import sys
 from pathlib import Path
 
 import pytest
 
 from kicadspice.ngspice import find_ngspice, run_ngspice
-from tests.support import needs_sim
+from tests.support import needs_sim, shell_exe
 
 
 def fake_exe(tmp_path: Path, body: str) -> Path:
-    exe = tmp_path / "fake-ngspice"
-    exe.write_text("#!/bin/sh\n# args: -b -r RAW -o LOG NETLIST\nRAW=$3; LOG=$5\n" + body)
-    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
-    return exe
+    return shell_exe(tmp_path / "fake-ngspice", "# args: -b -r RAW -o LOG NETLIST\nRAW=$3; LOG=$5\n" + body)
 
 
 @pytest.fixture
@@ -110,11 +106,12 @@ def test_home_init_file_is_ignored(monkeypatch, tmp_path):
 
 
 def test_search_dir_is_the_working_directory(monkeypatch, tmp_path, netlist):
-    monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, 'pwd > "$RAW"\n')))
+    # `pwd -W` gives a Windows path under Git for Windows' sh; elsewhere it fails and plain `pwd` runs.
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, '{ pwd -W 2>/dev/null || pwd; } > "$RAW"\n')))
     search = tmp_path / "project"
     search.mkdir()
-    assert run_ngspice(netlist, "op", search_dir=search).read_text().strip() == str(search.resolve())
-    assert run_ngspice(netlist, "op").read_text().strip() == str(netlist.parent.resolve())
+    assert Path(run_ngspice(netlist, "op", search_dir=search).read_text().strip()) == search.resolve()
+    assert Path(run_ngspice(netlist, "op").read_text().strip()) == netlist.parent.resolve()
     assert (netlist.parent / ".spiceinit").is_file() and not (search / ".spiceinit").exists()
 
 

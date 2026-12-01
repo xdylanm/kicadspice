@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -110,12 +111,48 @@ FAKE_EXPORT = 'if [ -f "${IN%.kicad_sch}.src.cir" ]; then cp "${IN%.kicad_sch}.s
 
 def fake_kicad_cli(directory: Path, body: str = FAKE_EXPORT, calls: Path | None = None) -> Path:
     """Write a fake kicad-cli script into ``directory``; each call is appended to ``calls`` if given."""
-    exe = directory / "fake-kicad-cli"
-    log = f'echo "$@" >> "{calls}"\n' if calls else ""
-    exe.write_text(
-        "#!/bin/sh\n" + log
-        + 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\n'
-        + 'OUT=$7; IN=$8\n' + body
+    log = f'echo "$@" >> "{calls.as_posix()}"\n' if calls else ""
+    return shell_exe(
+        directory / "fake-kicad-cli",
+        log + 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\n' + 'OUT=$7; IN=$8\n' + body,
     )
-    exe.chmod(0o755)
-    return exe
+
+
+def _windows_sh() -> Path | None:
+    """Git for Windows' ``bin/sh.exe``, found from git's location."""
+    git = shutil.which("git")
+    if git is None:
+        return None
+    return next((p / "bin" / "sh.exe" for p in Path(git).resolve().parents if (p / "bin" / "sh.exe").is_file()), None)
+
+
+def shell_exe(path: Path, body: str) -> Path:
+    """Make the POSIX sh script ``body`` runnable as a program, and return the path to run.
+
+    Elsewhere this writes ``path`` with a ``#!/bin/sh`` line. On Windows, which can't run that,
+    it writes the script to ``path.sh`` and a ``path.cmd`` launcher that runs it with Git for
+    Windows' sh (the test is skipped if there is none), and returns the ``.cmd``. Killing the
+    launcher on a timeout doesn't stop sh, so a fake that sleeps holds the output pipe until it ends.
+    """
+    if sys.platform != "win32":
+        path.write_text("#!/bin/sh\n" + body)
+        path.chmod(0o755)
+        return path
+    sh = _windows_sh()
+    if sh is None:
+        pytest.skip("fake executables need Git for Windows' sh on Windows")
+    script = path.with_name(path.name + ".sh")
+    script.write_text(body, newline="\n")
+    launcher = path.with_name(path.name + ".cmd")
+    launcher.write_text(f'@"{sh}" "{script}" %*\n@exit /b %ERRORLEVEL%\n')
+    return launcher
+
+
+def symlink_or_skip(link: Path, target: Path, target_is_directory: bool = False) -> None:
+    """Create a symlink, skipping the test where the OS doesn't allow it (Windows without Developer Mode or admin)."""
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314:
+            pytest.skip("creating symlinks on Windows needs Developer Mode or admin rights")
+        raise

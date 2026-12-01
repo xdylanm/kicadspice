@@ -16,7 +16,7 @@ from kicadspice.kicad import (
     netlist_status,
     schematic_files,
 )
-from tests.support import fake_kicad_cli, needs_kicad
+from tests.support import fake_kicad_cli, needs_kicad, shell_exe
 
 ASSETS = Path(__file__).parent / "assets"
 OLD = ".title old\nR9 x 0 1\n.end\n"
@@ -39,14 +39,13 @@ def _no_temp(directory: Path) -> bool:
 def test_kicad_cli_env_wins_over_path(tmp_path, monkeypatch):
     on_path = tmp_path / "bin"
     on_path.mkdir()
-    (on_path / "kicad-cli").write_text("#!/bin/sh\n")
-    (on_path / "kicad-cli").chmod(0o755)
-    monkeypatch.setenv("PATH", str(on_path))
+    on_path_cli = shell_exe(on_path / "kicad-cli", "")
     fake = fake_kicad_cli(tmp_path)
+    monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setenv("KICAD_CLI", str(fake))
     assert find_kicad_cli() == str(fake)
     monkeypatch.delenv("KICAD_CLI")
-    assert find_kicad_cli() == str(on_path / "kicad-cli")
+    assert os.path.normcase(find_kicad_cli()) == os.path.normcase(on_path_cli)
 
 
 def test_missing_kicad_cli_names_env_var(tmp_path, monkeypatch, project):

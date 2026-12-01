@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from kicadspice import cli
 from kicadspice.web import projects
 from kicadspice.web.server import create_app
-from tests.support import needs_sim
+from tests.support import needs_sim, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
 needs_ngspice = pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
@@ -48,7 +48,7 @@ def test_resolve_inside_rejects_dotdot(root):
 def test_resolve_inside_rejects_symlink_escape(root, tmp_path):
     outside = tmp_path / "elsewhere"
     outside.mkdir()
-    (root / "link").symlink_to(outside, target_is_directory=True)
+    symlink_or_skip(root / "link", outside, target_is_directory=True)
     with pytest.raises(projects.PathError):
         projects.resolve_inside(root, "link/x.kicad_sch")
 
@@ -75,7 +75,7 @@ def test_list_projects_flags(root):
 def test_list_projects_skips_symlinked_schematics_outside_root(root, tmp_path):
     outside = tmp_path / "outside.kicad_sch"
     outside.write_text("")
-    (root / "evil.kicad_sch").symlink_to(outside)
+    symlink_or_skip(root / "evil.kicad_sch", outside)
     assert "evil.kicad_sch" not in [p["path"] for p in projects.list_projects(root)]
 
 
