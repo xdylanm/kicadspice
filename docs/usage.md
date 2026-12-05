@@ -642,7 +642,8 @@ In the UI:
    ```
 
    Type a name in **+ source** to add one (negative net `GND`; focus moves to
-   its + net). DC takes any SPICE value (`12`, `450m`); AC and its phase
+   its + net). Drag a source's ⠿ handle to reorder it (or focus the
+   handle and press ↑/↓), as with parameter entries. DC takes any SPICE value (`12`, `450m`); AC and its phase
    (degrees) are used by `ac` studies. The **Copy sources from…** icon merges another study's sources into this
    one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
    `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes

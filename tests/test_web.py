@@ -1649,7 +1649,7 @@ console.log(JSON.stringify({a, empty, b, some, c, blank}));
 def test_sources_are_one_table():
     app = _static("app.js")
     sources = app[app.index('<ConfigSection id="sources"'):app.index("</ConfigSection>", app.index('<ConfigSection id="sources"'))]
-    assert '<div class="stable">' in sources and 'class="shead"' in sources
+    assert '<div class="stable" ref="sourceTable">' in sources and 'class="shead"' in sources
     for head in ("<span>name</span>", "<span>+ net</span>", "<span>&minus; net</span>", "<span>DC</span>", "<span>AC</span>", "&ang;</span>"):
         assert head in sources
     assert ':data-source="i"' in sources and 'placeholder="+ source"' in sources
@@ -1660,3 +1660,36 @@ def test_sources_are_one_table():
     assert 'class="badge warn ac-span"' in sources
     assert ".sfields .ac-span { grid-column: span 2;" in _static("app.css")
     assert "editors.addSource(newSourceName.value)" in app and '.net-pos input' in app
+
+
+@needs_node
+def test_row_drag_keys_move_one_place(tmp_path):
+    out = _run_editors(tmp_path, """
+const list = ["p12", "n12", "in"];
+const host = {drag: null};
+const drag = m.createRowDrag(host, {container: () => null, rows: () => [], count: () => list.length,
+  move: (from, to) => m.moveEntry(list, from, to)});
+const ev = (key) => ({key, preventDefault() {}});
+const up = drag.key(2, ev("ArrowUp"));
+const after = [...list];
+const top = drag.key(0, ev("ArrowUp"));
+const down = drag.key(1, ev("ArrowDown"));
+const other = drag.key(0, ev("Enter"));
+console.log(JSON.stringify({up, after, top, down, list, other}));
+""")
+    assert out["up"] is True and out["after"] == ["p12", "in", "n12"]
+    assert out["top"] is False and out["other"] is False
+    assert out["down"] is True and out["list"] == ["p12", "n12", "in"]
+
+
+def test_sources_reorder_like_parameters():
+    app = _static("app.js")
+    sources = app[app.index('<ConfigSection id="sources"'):app.index("</ConfigSection>", app.index('<ConfigSection id="sources"'))]
+    assert '<div class="shead"><span></span><span>name</span>' in sources
+    assert 'class="shandle" title="Drag to reorder"' in sources
+    assert '@pointerdown="sourceRowDrag.start(i, $event)" @keydown="moveSourceByKey(i, $event)"><Icon name="drag_indicator"/>' in sources
+    assert 'class="drop-bar"' in sources and "dragged: sourceDrag.drag" in sources
+    assert "createRowDrag(sourceDrag," in app and "moveEntry(study.value.sources, from, to)" in app
+    grid = _static("editors.js")
+    assert "this.rowDrag = createRowDrag(this," in grid
+    assert "--src-cols: 14px " in _static("app.css")

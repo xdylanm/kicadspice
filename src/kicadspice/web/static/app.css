@@ -363,11 +363,13 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Source table: name | + net | - net | DC | AC | phase | remove, headers once, 12px cells, thin separators.
    Every line uses the same tracks, so columns line up; the stimulus line and the editor span the table. */
-.stable { --src-cols: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) 40px 32px 28px 18px; font-size: 12px; }
+.stable { --src-cols: 14px minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) 40px 32px 28px 18px; font-size: 12px; }
 .shead, .sfields { display: grid; grid-template-columns: var(--src-cols); gap: 1px; align-items: center; }
 .shead { font-weight: 600; color: var(--muted); padding: 2px 0; border-bottom: 1px solid var(--border); }
 .shead span { padding: 0 2px; white-space: nowrap; overflow: hidden; }
+.stable { position: relative; }
 .srow { position: relative; border-bottom: 1px solid var(--border); }
+.srow.dragged { opacity: .4; }
 .srow.open::before { content: ""; position: absolute; left: -6px; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); }
 .sfields { min-height: 22px; }
 .sfields > *, .sstim > * { min-width: 0; }
@@ -378,10 +380,11 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sfields input:focus, .sadd input:focus { border-color: var(--border); background: var(--bg); }
 .sfields input.warn, .sfields .warnwrap input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 .sfields .ac-span { grid-column: span 2; justify-self: start; background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
-.sfields button.remove, .sstim button.expand { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
+.sfields button.shandle, .sfields button.remove, .sstim button.expand { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
   display: inline-flex; justify-content: center; }
-.sfields button.remove:hover:not(:disabled), .sstim button.expand:hover:not(:disabled) { background: transparent; color: var(--text); }
-.sstim { display: flex; align-items: center; gap: 4px; min-height: 22px; padding: 0 0 2px 4px; }
+.sfields button.shandle:hover:not(:disabled), .sfields button.remove:hover:not(:disabled), .sstim button.expand:hover:not(:disabled) { background: transparent; color: var(--text); }
+.sstim { display: flex; align-items: center; gap: 4px; min-height: 22px; padding: 0 0 2px 15px; }
+.sfields button.shandle { cursor: grab; width: 14px; }
 .sstim select.fn { flex: none; padding: 1px 0; font-size: 12px; width: 70px; }
 .sstim .summary { flex: 1 1 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--muted); }
 .sstim .spacer { flex: 1 1 0; }
