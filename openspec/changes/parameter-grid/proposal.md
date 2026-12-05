@@ -53,7 +53,7 @@ None.
   - the `ParameterGrid` component;
   - an optional `notes` prop on Combo, for labelling each suggestion's kind;
   - `withoutBlankParameters` also drops empty `value`/`dc`/`ac` on part entries.
-- `src/kicadspice/web/static/app.css`: grid, badge, drag bar and hover-action styles. Removes the `.param` box styles.
+- `src/kicadspice/web/static/app.css`: grid, badge, drag bar and hover-action styles. The `.param` box styles stay, because the harness sources still use them.
 - `tests/test_web.py`: replaces the param template tests, and adds Node tests for the helpers.
 - `docs/usage.md`: the Parameters part of the web UI walkthrough.
 - No new icons: `drag_indicator`, `restore_page`, `delete` and `remove` are already vendored.

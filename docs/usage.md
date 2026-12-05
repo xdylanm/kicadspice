@@ -431,10 +431,11 @@ decides what it accepts and its reason is passed through in the study's error.
 A value that fails in ngspice (say, an undefined name) fails only that study,
 with ngspice's output. A `.param` entry takes only `param` and `value`.
 
-In the web UI, **+ Add .param** adds an entry. Its name picker suggests the
-netlist's `.param` names (minus those the study already uses) and accepts any
-text; committing a name the netlist defines fills an empty value with the
-netlist's. The restore button (tooltip "Restore value to netlist value") puts
+In the web UI, a `.param` entry (badge **P**) is added from the parameter grid's
+**+ target** row: pick a name labelled ".param", or type one the netlist doesn't
+know. Its name picker suggests the netlist's `.param` names (minus those the
+study already uses) and accepts any text; committing a name the netlist defines
+fills an empty value with the netlist's. The restore button (tooltip "Restore value to netlist value") puts
 the netlist's value back, and Ctrl+Z undoes it like other resets. A study added
 in the UI, and the starter study of a newly created config, starts with one
 `.param` entry per netlist `.param`; existing studies are never changed.
@@ -592,14 +593,33 @@ In the UI:
    committed. A name that is already a probe of that kind (compared case-insensitively)
    is refused and the cell reverts. To add a probe between two others, hover the line
    between their rows and click the **+** bubble. Probes can't be reordered. The **Copy
-   probes from…** icon adds another study's probes that this one lacks. Parameter rows take a `ref` (autocompleted from the netlist's
-   components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC,
-   AC and AC phase fields (the phase is enabled once AC has a value); if they are left on another kind of ref they are
-   highlighted as a warning so you can clear them. **+ Add model parameter**
-   adds a model row instead: pick a model from the netlist's `.model` cards
-   (e.g. `__RV1`), then **+ param** rows whose names are suggested from that
-   model's card (any name is accepted) with a setting each. If the
-   `<name>.cir` netlist has not been exported yet, these are free text.
+   probes from…** icon adds another study's probes that this one lacks. **Parameters** is a grid with one line per setting:
+
+   ```
+   ::  E  XRV1     pos       =  0
+   ::  E  V1       dc        =  5
+                   ac        =  1 ∠ 90
+   ::  M  __RV1    position  =  0.2
+   ::  P  R_base   value     =  10k
+          + target
+   ```
+
+   The badge says what an entry sets: **E** a part (`ref`), **M** a model
+   (`model`), **P** a `.param`. Type or pick a name in the **+ target** row to add
+   an entry. Suggestions are labelled part, model or .param. A typed name becomes
+   whatever the netlist knows it as, or a `.param` if it knows nothing of it. Use
+   the badge to change an entry's kind. Kinds that would lose a setting are greyed
+   out, and an entry whose kind disagrees with the netlist is highlighted. A part's
+   `value`, `dc` and `ac` are settings like its named params. `dc` and `ac` are
+   suggested for `V`/`I` refs and `value` for others. If they are left on the
+   wrong kind of ref they are highlighted. While an entry has focus, a
+   **+ setting** line under it adds a setting. Names are suggested from the netlist
+   (any name is accepted), and a name the entry already has is refused. Clearing a
+   setting's text keeps its line (highlighted). An empty `value`, `dc` or `ac` is
+   left out when saving. The entry's restore and delete buttons appear at the
+   right of its target when you hover over it or tab to them. Drag an entry by its
+   `::` handle to reorder it, or focus the handle and press the up or down arrow
+   key. If the `<name>.cir` netlist has not been exported yet, names are free text.
    The **Copy parameters from…** icon merges another study's entries into this one; an
    entry for the same ref, model or `.param` name (any case) clashes, and you
    choose Skip or Overwrite (replaced in place).
