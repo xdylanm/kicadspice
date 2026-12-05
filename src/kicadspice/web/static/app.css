@@ -195,6 +195,7 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .param .src input:not([type="checkbox"]), .analysis .src input:not([type="checkbox"]) { font-size: 14px; color: var(--text); }
 .param .src.warn input:not([type="checkbox"]) { color: var(--warn-text); }
 .param input.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.param .combo.warn input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 
 .param .src-name { flex: 1 1 100px; min-width: 0; }
 

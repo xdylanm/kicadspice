@@ -1,6 +1,6 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, useStudyEditors, useSimulatorEditor } from "./editors.js";
+import { Combo, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
@@ -223,16 +223,20 @@ const App = {
                 <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
               </div>
               <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
-                <Combo :model-value="name" :options="paramNameOptions(p, name)" placeholder="name" label="param name" commit-on-blur @commit="renameParam(p, name, $event)" />
+                <Combo :model-value="name" :options="paramNameOptions(p, name)" placeholder="name" label="param name" commit-on-blur @commit="renameParam(p, name, $event)"
+                  :class="{ warn: missingName(name, setting) }" :title="missingName(name, setting) ? NAME_HINT : ''" />
                 <span>=</span>
-                <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
+                <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting"
+                  :class="{ warn: missingSetting(name, setting) }" :title="missingSetting(name, setting) ? SETTING_HINT : ''">
                 <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
               </div>
             </template>
             <template v-else-if="isParamEntry(p)">
               <div class="row">
-                <Combo v-model="p.param" :options="paramDefOptions(i)" placeholder=".param name (e.g. R_base)" label=".param name" commit-on-blur @commit="(text, was) => fillParamValue(p, text, was)" />
-                <input class="value" v-model="p.value" placeholder="value (e.g. 10k or {2*n})" aria-label=".param value">
+                <Combo v-model="p.param" :options="paramDefOptions(i)" placeholder=".param name (e.g. R_base)" label=".param name" commit-on-blur @commit="(text, was) => fillParamValue(p, text, was)"
+                  :class="{ warn: missingName(p.param, p.value) }" :title="missingName(p.param, p.value) ? NAME_HINT : ''" />
+                <input class="value" v-model="p.value" placeholder="value (e.g. 10k or {2*n})" aria-label=".param value"
+                  :class="{ warn: missingSetting(p.param, p.value) }" :title="missingSetting(p.param, p.value) ? SETTING_HINT : ''">
                 <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore value to netlist value" aria-label="Restore value to netlist value"><Icon name="restore_page"/></button>
                 <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
               </div>
@@ -267,9 +271,11 @@ const App = {
               <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
             </div>
             <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
-              <input :value="name" @change="renameParam(p, name, $event.target.value)" placeholder="name" aria-label="param name">
+              <input :value="name" @change="renameParam(p, name, $event.target.value)" placeholder="name" aria-label="param name"
+                :class="{ warn: missingName(name, setting) }" :title="missingName(name, setting) ? NAME_HINT : ''">
               <span>=</span>
-              <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting">
+              <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting"
+                :class="{ warn: missingSetting(name, setting) }" :title="missingSetting(name, setting) ? SETTING_HINT : ''">
               <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
             </div>
             </template>
@@ -398,6 +404,8 @@ const App = {
     const conflict = ref(false);
     const message = ref("");
     const messageKind = ref("error");
+    const NAME_HINT = "This param has a setting but no name: name it, or clear the setting to leave it out.";
+    const SETTING_HINT = "This param has a name but no setting: give it one, or clear the name to leave it out.";
     const panels = reactive(loadPanels());
     const dragging = ref("");
     const newProbe = ref("");
@@ -540,7 +548,7 @@ const App = {
     async function save(overwrite = false) {
       try {
         const saved = await api("PUT", "/api/projects/config" + query(selectedPath.value),
-          { config: config.value, version: version.value, overwrite });
+          { config: withoutBlankParameters(config.value), version: version.value, overwrite });
         version.value = saved.version;
         snapshot.value = JSON.stringify(config.value);
         conflict.value = false;
@@ -667,6 +675,7 @@ const App = {
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
+      NAME_HINT, SETTING_HINT, missingName, missingSetting,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, newProbe, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,

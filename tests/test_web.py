@@ -1179,3 +1179,49 @@ def test_collapse_buttons_are_borderless_and_transparent():
     body = rules[".panel-head .collapse"]
     assert "border: 0" in body and "background: transparent" in body and "color: var(--muted)" in body
     assert "color: var(--text)" in next(b for s, b in rules.items() if s.startswith(".panel-head .collapse:hover"))
+
+
+def test_blank_params_are_highlighted_and_left_out_of_saves():
+    # Issue #15: a half-filled param row highlights its blank half; save sends the config without
+    # rows that are wholly blank.
+    app = _static("app.js")
+    assert "config: withoutBlankParameters(config.value)" in app
+    assert app.count(":class=\"{ warn: missingName(") == 3 and app.count(":class=\"{ warn: missingSetting(") == 3
+    assert ".param .combo.warn input" in _static("app.css")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_without_blank_parameters_drops_only_ignorable_rows(tmp_path):
+    import subprocess
+    editors = Path(projects.__file__).parent / "static" / "editors.js"
+    script = tmp_path / "t.mjs"
+    script.write_text(
+        "const m = await import(process.argv[2]);\n"
+        "const cfg = " + json.dumps({"studies": [
+            {"id": "a", "parameters": [
+                {"ref": "XRV1", "params": {"": ""}},
+                {"ref": "R1", "params": {"": "", "w": "2"}},
+                {"ref": "R2", "params": {"": "10k"}},
+                {"param": "", "value": ""},
+                {"param": "R_base", "value": ""},
+                {"model": ""},
+                {"ref": "V1", "dc": "1"},
+            ]},
+            {"id": "b", "parameters": [{"ref": ""}]},
+        ]}) + ";\n"
+        "const before = JSON.stringify(cfg);\n"
+        "const out = m.withoutBlankParameters(cfg);\n"
+        "console.log(JSON.stringify({ out, unchanged: JSON.stringify(cfg) === before }));\n"
+    )
+    result = subprocess.run(["node", str(script), editors.as_uri()], capture_output=True, text=True, check=True)
+    data = json.loads(result.stdout)
+    assert data["unchanged"]
+    assert data["out"]["studies"] == [
+        {"id": "a", "parameters": [
+            {"ref": "R1", "params": {"w": "2"}},
+            {"ref": "R2", "params": {"": "10k"}},
+            {"param": "R_base", "value": ""},
+            {"ref": "V1", "dc": "1"},
+        ]},
+        {"id": "b"},
+    ]
