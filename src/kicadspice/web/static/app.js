@@ -1,10 +1,10 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, CopyFrom, CopyPrompt, ConfigSection, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters,
+import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters,
   analysisSummary, probesSummary, parametersSummary, sourcesSummary } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
-import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
+import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
 
 async function api(method, url, body) {
@@ -68,7 +68,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -206,17 +206,9 @@ const App = {
 
           <ConfigSection id="probes" title="Probes" :summary="probesSummary(study)" :collapsed="collapsedSections.has('probes')" @toggle="toggleSection">
             <template #actions><CopyFrom label="Copy probes from" :candidates="probeCopyCandidates" @pick="copyInto('probes', copyProbes, $event)" /></template>
-          <h4>Voltage</h4>
-          <div class="chips">
-            <span v-for="(probe, i) in probesOf(study, 'voltage')" :key="i" class="chip">{{ probe }}
-              <button @click="removeProbe('voltage', i)" :aria-label="'Remove ' + probe"><Icon name="close"/></button></span>
-            <Combo v-model="newProbe" :options="probeOptions" placeholder="add net&hellip;" label="add voltage probe" commit-on-blur @commit="addProbe($event, 'voltage')" />
-          </div>
-          <h4>Current</h4>
-          <div class="chips">
-            <span v-for="(probe, i) in probesOf(study, 'current')" :key="i" class="chip" :title="probeLabel(probe, 'current')">{{ probe }}
-              <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe"><Icon name="close"/></button></span>
-            <Combo v-model="newCurrent" :options="currentOptions" placeholder="add element&hellip;" label="add current probe" commit-on-blur @commit="addProbe($event, 'current')" />
+          <div class="probe-tables">
+            <ProbeTable kind="voltage" title="Voltage" :probes="probesOf(study, 'voltage')" :options="probeOptions" placeholder="+ net" @edit="editProbes('voltage', $event)" />
+            <ProbeTable kind="current" title="Current" :probes="probesOf(study, 'current')" :options="currentOptions" placeholder="+ element" @edit="editProbes('current', $event)" />
           </div>
           </ConfigSection>
 
@@ -410,7 +402,6 @@ const App = {
     const SETTING_HINT = "This param has a name but no setting: give it one, or clear the name to leave it out.";
     const panels = reactive(loadPanels());
     const dragging = ref("");
-    const newProbe = ref("");
     const copyPrompt = ref(null);
     const collapsedSections = reactive(new Set(loadCollapsedSections()));
     const toggleSection = (id) => { if (!collapsedSections.delete(id)) collapsedSections.add(id); };
@@ -446,7 +437,7 @@ const App = {
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
     const statusOf = (id) => statuses[id] || "idle";
 
-    const editors = useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions: stimulusFunctions });
+    const editors = useStudyEditors({ config, study, netlist, copyPrompt, functions: stimulusFunctions });
     const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
@@ -685,12 +676,12 @@ const App = {
       NAME_HINT, SETTING_HINT, missingName, missingSetting,
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, newProbe, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
+      panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
-      PROBE_KINDS, probesOf, probeLabel,
+      PROBE_KINDS, probesOf,
       ...editors, ...simulatorEditor,
     };
   },
