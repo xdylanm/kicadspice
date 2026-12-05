@@ -53,8 +53,8 @@ Exporting the root (no hierarchical path) SHALL be the whole-design export, unch
 - **THEN** the netlist contains only `bias`'s components, with their whole-design references and connections
 
 #### Scenario: Each placement keeps its own references
-- **WHEN** `/ch1/` and then `/ch2/` are exported, and the two placements of `channel.kicad_sch` give its resistor the references `R11` and `R21`
-- **THEN** the `/ch1/` netlist contains `R11` and not `R21`, and the `/ch2/` netlist contains `R21` and not `R11`
+- **WHEN** `/ch1/` and then `/ch2/` are exported, and the placement `ch1` of `channel.kicad_sch` annotates its resistors `R11` and `R21` while `ch2` annotates them `R12` and `R22`
+- **THEN** the `/ch1/` netlist contains `R11` and `R21` and neither `R12` nor `R22`, and the `/ch2/` netlist contains `R12` and `R22` and neither `R11` nor `R21`
 
 #### Scenario: Schematic files untouched
 - **WHEN** a sheet is exported, whether it succeeds or fails

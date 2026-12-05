@@ -1,0 +1,25 @@
+.title KiCad schematic
+.model __D1 D
++           rs=50m
++           cjo=10p
+.model __Q1 NPN
+R10 GND V_HALF 1k
+R9 V_HALF VCC 1k
+R8 /amp/IN VCC 1k
+V1 VCC GND DC 5 
+R3 Net-_C1-Pad1_ Net-_Q1-B_ 1k
+C2 Net-_C1-Pad1_ GND 22u
+C1 Net-_C1-Pad1_ Net-_D1-K_ 10u
+R1 /amp/IN Net-_C1-Pad1_ 10k
+D1 /amp/bias/BIAS Net-_D1-K_ __D1
+R7 GND /amp/OUT 1k
+Q1 V_HALF Net-_Q1-B_ /amp/OUT __Q1
+R2 GND Net-_D1-K_ 100
+R21 Net-_R11-Pad2_ GND 10k
+R11 V_HALF Net-_R11-Pad2_ 10k
+R22 Net-_R12-Pad2_ GND 10k
+R12 V_HALF Net-_R12-Pad2_ 10k
+R5 Net-_R4-Pad2_ V_HALF 10k
+R6 /amp/bias/BIAS Net-_R4-Pad2_ 220
+R4 GND Net-_R4-Pad2_ 10k
+.end

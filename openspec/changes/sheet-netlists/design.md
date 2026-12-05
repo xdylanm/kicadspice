@@ -87,12 +87,12 @@ Additive. Configs without `sheet` resolve, export and run exactly as before. Rol
 
 ## Test fixture
 
-The user draws `tests/assets/hier/` in KiCad 9. Requirements:
+`tests/assets/hier/` was drawn by the user in KiCad 9. The full export is clean: no `_NO_NET_` and no `NC-` nets. ERC reports only two expected `power_pin_not_driven` warnings, because there is no `PWR_FLAG`.
 
-- **Files:** `hier.kicad_pro`, `hier.kicad_sch` (root), `amp.kicad_sch`, `bias.kicad_sch`, `channel.kicad_sch`, all in the one directory. Simulation models come only from KiCad's built-in simulation library (no external `.lib`), so the fixture runs anywhere.
-- **Root `hier.kicad_sch`:** places sheets named `amp` (file `amp.kicad_sch`), `ch1` and `ch2` (both file `channel.kicad_sch`). It has a voltage source `V1` on a global label `VIN` to `GND`, and a resistor `R1` on the root connected to `amp`'s hierarchical pin, so that the full netlist has a connection made outside `amp`.
-- **`amp` sheet:** a hierarchical label `IN` (input, wired to the sheet pin on the root), at least two unlabelled nets between at least three resistors and/or a capacitor, a local label `OUT` on one net, and the global label `VIN` on a component pin. It places a sheet named `bias` (file `bias.kicad_sch`) through one hierarchical pin `BIAS`.
-- **`bias` sheet:** a hierarchical label `BIAS`, two resistors forming a divider from `VIN` (global label) to `GND`, with the divider's midpoint on `BIAS` and one unlabelled net of its own (e.g. a series resistor).
-- **`channel` sheet:** one resistor between a global label (e.g. `VIN`) and `GND` through an unlabelled net and a second component. Annotate so the resistor is `R11` in `ch1` and `R21` in `ch2`. Use per-sheet annotation, or set the references by hand.
-- **Annotation:** every symbol annotated with no `?` references, and ERC clean apart from expected warnings.
-- **Check:** `kicad-cli sch export netlist --format spice hier.kicad_sch` writes a netlist with no `_NO_NET_` and no `NC-` nets. Commit `hier.cir` beside it.
+- **Root `hier.kicad_sch`:** places `amp` (`amp.kicad_sch`), `ch1` and `ch2` (both `channel.kicad_sch`). `V1` (DC 5 V) drives `VCC`. `R9`/`R10` divide `VCC` onto the global label `V_HALF`. `R8` connects `VCC` to `amp`'s `IN` sheet pin, which is a connection made outside `amp`.
+- **`amp`:** hierarchical label `IN`, local label `OUT`, global label `V_HALF` (on Q1's collector), unlabelled nets `Net-_C1-Pad1_`, `Net-_Q1-B_` and `Net-_D1-K_` (R1–R3, R7, C1, C2, D1, Q1, using built-in D and NPN models). It places `bias` through the `BIAS` pin.
+- **`bias`:** hierarchical label `BIAS`, divider R4/R5 from `V_HALF` to `GND` with an unlabelled midpoint, and series R6 to `BIAS`.
+- **`channel`:** two resistors in series from `V_HALF` to `GND`. `ch1` annotates them `R11`/`R21`, and `ch2` annotates them `R12`/`R22`.
+- `hier.cir` is the committed full export. kicad-cli may order its lines differently between runs, so tests compare sets of lines or connectivity, not text.
+
+The design's rewrite rule was checked against this fixture with a throwaway script (task 1.2's check). The `/amp/`, `/amp/bias/`, `/ch1/` and `/ch2/` exports each match their part of the full export, with the global label `V_HALF` unchanged and local and hierarchical labels renamed relative to the sheet (`/amp/OUT` becomes `/OUT`, `/amp/bias/BIAS` becomes `/bias/BIAS` in `/amp/` and `/BIAS` in `/amp/bias/`).
