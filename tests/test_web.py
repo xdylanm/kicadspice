@@ -1225,3 +1225,88 @@ def test_without_blank_parameters_drops_only_ignorable_rows(tmp_path):
         ]},
         {"id": "b"},
     ]
+
+
+def _run_editors(tmp_path, body):
+    """Run `body` (JS, with `m` = editors.js) under Node and return what it prints as JSON."""
+    import subprocess
+    editors = Path(projects.__file__).parent / "static" / "editors.js"
+    script = tmp_path / "t.mjs"
+    script.write_text("const m = await import(process.argv[2]);\n" + body)
+    result = subprocess.run(["node", str(script), editors.as_uri()], capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+
+
+@needs_node
+def test_merge_probes_appends_missing_probes_per_kind(tmp_path):
+    out = _run_editors(tmp_path, """
+const a = { probes: { voltage: ["/out", "R1"], current: [] } };
+m.mergeProbes(a, { probes: { voltage: ["/IN", "/OUT"], current: ["R1"] } });
+const b = {};
+m.mergeProbes(b, { probes: ["/X"] });
+console.log(JSON.stringify([a.probes, b.probes]));
+""")
+    assert out == [
+        {"voltage": ["/out", "R1", "/IN"], "current": ["R1"]},
+        {"voltage": ["/X"], "current": []},
+    ]
+
+
+@needs_node
+def test_merge_parameters_skips_or_overwrites_clashes_by_target(tmp_path):
+    out = _run_editors(tmp_path, """
+const incoming = () => [{ ref: "r1", value: "47k", params: { tc1: "0.01" } }, { ref: "C1", value: "1n" },
+  { model: "__rv1", params: { position: "0.2" } }, { param: "R2", value: "3" }];
+const have = () => [{ ref: "R2", value: "1" }, { ref: "R1", value: "1k" }, { model: "__RV1", params: { position: "0.5" } }];
+const skip = have(); m.mergeParameters(skip, incoming(), "skip");
+const over = have(); m.mergeParameters(over, incoming(), "overwrite");
+console.log(JSON.stringify({
+  clashes: m.parameterClashes(have(), incoming()), skip, over,
+  keys: [m.parameterKey({ ref: "" }), m.parameterKey({ model: " " }), m.parameterKey({ param: "K" })],
+  copyable: m.copyableParameters({ parameters: [{ ref: "R1", value: "1" }, { ref: "" }, { param: "", value: "" }] }).length,
+}));
+""")
+    assert out["clashes"] == ["R1", "model __RV1"]
+    assert out["skip"] == [
+        {"ref": "R2", "value": "1"}, {"ref": "R1", "value": "1k"}, {"model": "__RV1", "params": {"position": "0.5"}},
+        {"ref": "C1", "value": "1n"}, {"param": "R2", "value": "3"},
+    ]
+    assert out["over"] == [
+        {"ref": "R2", "value": "1"}, {"ref": "r1", "value": "47k", "params": {"tc1": "0.01"}},
+        {"model": "__rv1", "params": {"position": "0.2"}}, {"ref": "C1", "value": "1n"}, {"param": "R2", "value": "3"},
+    ]
+    assert out["keys"] == [None, None, "param:k"]
+    assert out["copyable"] == 1
+
+
+@needs_node
+def test_merge_sources_keep_both_uses_lowest_free_copy_suffix(tmp_path):
+    out = _run_editors(tmp_path, """
+const list = [{ name: "p12", dc: "12" }];
+m.mergeSources(list, [{ name: "p12", dc: "5" }], "both");
+m.mergeSources(list, [{ name: "p12", dc: "6" }, { name: "p5", dc: "5" }], "both");
+const over = [{ name: "a" }, { name: "p12", dc: "12" }];
+m.mergeSources(over, [{ name: "p12", dc: "9" }], "overwrite");
+console.log(JSON.stringify({ names: list.map((s) => s.name), clashes: m.sourceClashes(list, [{ name: "p5" }, { name: "zz" }]), over }));
+""")
+    assert out["names"] == ["p12", "p12_copy1", "p12_copy2", "p5"]
+    assert out["clashes"] == ["p5"]
+    assert out["over"] == [{"name": "a"}, {"name": "p12", "dc": "9"}]
+
+
+def test_copy_controls_are_shared_by_probes_parameters_and_sources():
+    app = _static("app.js")
+    for label, handler in [("Copy probes from", "copyProbes"), ("Copy parameters from", "copyParameters"), ("Copy sources from", "copySources")]:
+        assert f'<CopyFrom label="{label}"' in app and f'@pick="{handler}"' in app
+    # One prompt, shown in the section being copied into.
+    for section in ["sources", "parameters"]:
+        assert f"<CopyPrompt v-if=\"copyPrompt && copyPrompt.section === '{section}'\"" in app
+    assert "finishCopy" not in app
+    editors = _static("editors.js")
+    start = editors[editors.index("function startCopy("):]
+    assert start.index("copyPrompt.value = null") < start.index("if (clashes.length)")
+    assert 'modes: ["skip", "overwrite"]' not in editors  # modes are passed by each section
+    assert '["skip", "overwrite"], (mode)' in editors and '["skip", "overwrite", "both"], (mode)' in editors

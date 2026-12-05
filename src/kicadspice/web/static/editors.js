@@ -2,7 +2,7 @@
 // test-harness sources. The markup lives in the App template; this module holds the behaviour.
 import { computed, ref, toRaw } from "./vendor/vue.esm-browser.prod.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
-import { editableProbes, probesOf } from "./probes.js";
+import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
 
 // Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
 // list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
@@ -169,6 +169,106 @@ export function withoutBlankParameters(config) {
   }
   return copy;
 }
+
+// --- copying probes, parameters and sources between studies ---
+// Pure merges into a study (unsaved edits); the caller passes copies, so nothing stays linked.
+const lowered = (text) => String(text).toLowerCase(); // SPICE names are case-insensitive
+
+// Appends `from`'s probes that `study` lacks, per kind, in order. Never asks: a probe is only a name.
+export function mergeProbes(study, from) {
+  for (const kind of PROBE_KINDS) {
+    const incoming = probesOf(from, kind);
+    if (!incoming.length) continue;
+    const list = editableProbes(study, kind);
+    for (const probe of incoming) if (!list.some((p) => lowered(p) === lowered(probe))) list.push(probe);
+  }
+}
+
+// What a parameters entry targets ("ref:r1", "model:__rv1", "param:r_base"), or null while unnamed.
+// The kind is decided as the editor decides it (model, then .param, else a component ref).
+const entryKind = (entry) => ("model" in entry ? "model" : "param" in entry ? "param" : "ref");
+export function parameterKey(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const kind = entryKind(entry);
+  const name = entry[kind];
+  return typeof name === "string" && name.trim() ? `${kind}:${lowered(name.trim())}` : null;
+}
+const parameterLabel = (entry) => ({ model: "model ", param: ".param ", ref: "" })[entryKind(entry)] + entry[entryKind(entry)];
+// The entries a study can give: those that name their target.
+export const copyableParameters = (study) => (Array.isArray(study.parameters) ? study.parameters.filter((p) => parameterKey(p) !== null) : []);
+// Labels of the existing entries that copies would clash with, as written in `list`.
+export function parameterClashes(list, incoming) {
+  const labels = [];
+  for (const entry of incoming) {
+    const existing = list.find((p) => parameterKey(p) === parameterKey(entry));
+    if (existing && !labels.includes(parameterLabel(existing))) labels.push(parameterLabel(existing));
+  }
+  return labels;
+}
+// Appends entries that clash with nothing; a clashing one is dropped ("skip") or replaces the
+// existing entry in place ("overwrite"). Entries are merged one at a time against the list as it stands.
+export function mergeParameters(list, incoming, mode) {
+  for (const entry of incoming) {
+    const at = list.findIndex((p) => parameterKey(p) === parameterKey(entry));
+    if (at < 0) list.push(entry);
+    else if (mode === "overwrite") list[at] = entry;
+  }
+}
+
+// Sources clash by exact name; "both" appends the copy as <name>_copyN (lowest N free).
+export const sourceClashes = (list, incoming) => incoming.filter((s) => list.some((t) => t.name === s.name)).map((s) => s.name);
+export function mergeSources(list, incoming, mode) {
+  for (const source of incoming) {
+    const at = list.findIndex((s) => s.name === source.name);
+    if (at < 0) { list.push(source); continue; }
+    if (mode === "overwrite") list[at] = source;
+    else if (mode === "both") {
+      let n = 1;
+      while (list.some((s) => s.name === `${source.name}_copy${n}`)) n++;
+      source.name = `${source.name}_copy${n}`;
+      list.push(source);
+    }
+  }
+}
+
+// "Copy … from…": the other studies that have something to copy, each with a count of it.
+// `candidates`: [{ id, name, count }]. Picking emits the study id and resets to the placeholder.
+export const CopyFrom = {
+  props: { label: String, candidates: { type: Array, default: () => [] } },
+  emits: ["pick"],
+  methods: {
+    pick(event) {
+      const id = event.target.value;
+      event.target.value = "";
+      if (id) this.$emit("pick", id);
+    },
+  },
+  template: `<select v-if="candidates.length" class="copy-from" value="" @change="pick" :aria-label="label">
+      <option value="" disabled selected>{{ label }}&hellip;</option>
+      <option v-for="c in candidates" :key="c.id" :value="c.id">{{ c.name }} ({{ c.count }})</option>
+    </select>`,
+};
+
+// The clash choice for one copy: `prompt` is { section, clashes, modes, apply }. Choosing a mode
+// closes it and applies the copy; Cancel closes it and changes nothing.
+const MODE_TEXT = { skip: "Skip", overwrite: "Overwrite", both: "Keep both" };
+export const CopyPrompt = {
+  props: { prompt: { type: Object, required: true } },
+  emits: ["close"],
+  methods: {
+    modeText: (mode) => MODE_TEXT[mode],
+    choose(mode) {
+      const { apply } = this.prompt;
+      this.$emit("close");
+      apply(mode);
+    },
+  },
+  template: `<div class="banner error copy-prompt" role="group" aria-label="Copy clashes">
+      <span>{{ prompt.clashes.join(', ') }} already exist{{ prompt.clashes.length === 1 ? 's' : '' }} here.</span>
+      <button v-for="mode in prompt.modes" :key="mode" @click="choose(mode)">{{ modeText(mode) }}</button>
+      <button @click="$emit('close')">Cancel</button>
+    </div>`,
+};
 
 // Editing behaviour for the selected study. `config`, `study`, `netlist`, `newProbe` and
 // `copyPrompt` are refs owned by the App.
@@ -436,37 +536,46 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     study.value.sources.splice(index, 1);
     if (!study.value.sources.length) delete study.value.sources;
   }
-  const copySources = computed(() => (config.value && study.value
-    ? config.value.studies.filter((s) => s !== study.value && Array.isArray(s.sources) && s.sources.length) : []));
-  function startCopy(event) {
-    const from = config.value.studies.find((s) => s.id === event.target.value);
-    event.target.value = "";
-    if (!from) return;
-    const incoming = JSON.parse(JSON.stringify(from.sources));
-    const have = new Set((study.value.sources || []).map((s) => s.name));
-    const clashes = incoming.filter((s) => have.has(s.name)).map((s) => s.name);
-    if (!clashes.length) mergeSources(incoming, "both"); else copyPrompt.value = { incoming, clashes };
-  }
-  function finishCopy(mode) {
-    const { incoming } = copyPrompt.value;
+  // --- copying from other studies (merge rules above; one clash prompt open at a time) ---
+  const studyLabel = (s) => s.name || "Untitled";
+  const copyCandidates = (count) => (config.value && study.value
+    ? config.value.studies.filter((s) => s !== study.value).map((s) => ({ id: s.id, name: studyLabel(s), count: count(s) })).filter((c) => c.count > 0)
+    : []);
+  const probeCopyCandidates = computed(() => copyCandidates((s) => probesOf(s, "voltage").length + probesOf(s, "current").length));
+  const parameterCopyCandidates = computed(() => copyCandidates((s) => copyableParameters(s).length));
+  const sourceCopyCandidates = computed(() => copyCandidates((s) => (Array.isArray(s.sources) ? s.sources.length : 0)));
+  const studyById = (id) => config.value.studies.find((s) => s.id === id);
+  const deepCopy = (value) => JSON.parse(JSON.stringify(value));
+  // Starts a copy into the selected study: drops any open prompt, then merges at once or asks.
+  function startCopy(section, incoming, clashes, modes, merge) {
     copyPrompt.value = null;
-    mergeSources(incoming, mode);
+    if (!incoming.length) return;
+    if (clashes.length) copyPrompt.value = { section, clashes, modes, apply: merge };
+    else merge("skip");
   }
-  function mergeSources(incoming, mode) {
-    if (!study.value.sources) study.value.sources = [];
-    const list = study.value.sources;
-    for (const source of incoming) {
-      const at = list.findIndex((s) => s.name === source.name);
-      if (at < 0) { list.push(source); continue; }
-      if (mode === "overwrite") list[at] = source;
-      else if (mode === "both") {
-        let n = 1;
-        while (list.some((s) => s.name === `${source.name}_copy${n}`)) n++;
-        source.name = `${source.name}_copy${n}`;
-        list.push(source);
-      }
-    }
-    if (!list.length) delete study.value.sources;
+  function copyProbes(id) {
+    copyPrompt.value = null;
+    const from = studyById(id);
+    if (from) mergeProbes(study.value, from);
+  }
+  function copyParameters(id) {
+    const from = studyById(id);
+    const target = study.value;
+    const incoming = from ? deepCopy(copyableParameters(from)) : [];
+    startCopy("parameters", incoming, parameterClashes(target.parameters || [], incoming), ["skip", "overwrite"], (mode) => {
+      if (!target.parameters) target.parameters = [];
+      mergeParameters(target.parameters, incoming, mode);
+    });
+  }
+  function copySources(id) {
+    const from = studyById(id);
+    const target = study.value;
+    const incoming = from && Array.isArray(from.sources) ? deepCopy(from.sources) : [];
+    startCopy("sources", incoming, sourceClashes(target.sources || [], incoming), ["skip", "overwrite", "both"], (mode) => {
+      if (!target.sources) target.sources = [];
+      mergeSources(target.sources, incoming, mode);
+      if (!target.sources.length) delete target.sources;
+    });
   }
 
   // --- source stimuli (the function table comes from /api/stimulus/functions) ---
@@ -537,7 +646,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     partAc, setPartAc, partAcKnown, sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
-    copySources, startCopy, finishCopy,
+    probeCopyCandidates, parameterCopyCandidates, sourceCopyCandidates, copyProbes, copyParameters, copySources,
   };
 }
 

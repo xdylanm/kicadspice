@@ -578,7 +578,8 @@ In the UI:
 3. Probes are listed under **Voltage** and **Current**. Voltage probes are
    chosen from the netlist's nets, current probes from its current probe
    entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`); type to
-   autocomplete, or enter any text. Parameter rows take a `ref` (autocompleted from the netlist's
+   autocomplete, or enter any text. **Copy probes from…** adds another study's
+   probes that this one lacks (names compared case-insensitively). Parameter rows take a `ref` (autocompleted from the netlist's
    components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC,
    AC and AC phase fields (the phase is enabled once AC has a value); if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. **+ Add model parameter**
@@ -586,6 +587,9 @@ In the UI:
    (e.g. `__RV1`), then **+ param** rows whose names are suggested from that
    model's card (any name is accepted) with a setting each. If the
    `<name>.cir` netlist has not been exported yet, these are free text.
+   **Copy parameters from…** merges another study's entries into this one; an
+   entry for the same ref, model or `.param` name (any case) clashes, and you
+   choose Skip or Overwrite (replaced in place).
    For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
    SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
    checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or

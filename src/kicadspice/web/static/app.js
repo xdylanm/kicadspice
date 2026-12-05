@@ -1,6 +1,6 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters } from "./editors.js";
+import { Combo, CopyFrom, CopyPrompt, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
@@ -60,7 +60,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, CopyFrom, CopyPrompt, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -187,6 +187,9 @@ const App = {
               <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe"><Icon name="close"/></button></span>
             <Combo v-model="newCurrent" :options="currentOptions" placeholder="add element&hellip;" label="add current probe" commit-on-blur @commit="addProbe($event, 'current')" />
           </div>
+          <div v-if="probeCopyCandidates.length" class="row">
+            <CopyFrom label="Copy probes from" :candidates="probeCopyCandidates" @pick="copyProbes" />
+          </div>
 
           <template v-if="study.type === 'tran'">
             <h3>Analysis</h3>
@@ -283,6 +286,8 @@ const App = {
           <button @click="addParameter">+ Add parameter</button>
           <button @click="addModelParameter">+ Add model parameter</button>
           <button @click="addParamEntry">+ Add .param</button>
+          <CopyFrom label="Copy parameters from" :candidates="parameterCopyCandidates" @pick="copyParameters" />
+          <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'parameters'" :prompt="copyPrompt" @close="copyPrompt = null" />
 
           <h3>Test harness sources</h3>
           <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">
@@ -357,18 +362,9 @@ const App = {
           </div>
           <div class="row">
             <button @click="addSource">+ Add source</button>
-            <select v-if="copySources.length" :value="''" @change="startCopy($event)" aria-label="Copy sources from">
-              <option value="" disabled selected>Copy sources from&hellip;</option>
-              <option v-for="c in copySources" :key="c.id" :value="c.id">{{ studyName(c) }} ({{ c.sources.length }})</option>
-            </select>
+            <CopyFrom label="Copy sources from" :candidates="sourceCopyCandidates" @pick="copySources" />
           </div>
-          <div v-if="copyPrompt" class="banner error copy-prompt">
-            <span>{{ copyPrompt.clashes.join(', ') }} already exist{{ copyPrompt.clashes.length === 1 ? 's' : '' }} here.</span>
-            <button @click="finishCopy('skip')">Skip</button>
-            <button @click="finishCopy('overwrite')">Overwrite</button>
-            <button @click="finishCopy('both')">Keep both</button>
-            <button @click="copyPrompt = null">Cancel</button>
-          </div>
+          <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'sources'" :prompt="copyPrompt" @close="copyPrompt = null" />
         </template>
         <template v-else-if="study.sources && study.sources.length">
           <h3>Test harness sources</h3>
