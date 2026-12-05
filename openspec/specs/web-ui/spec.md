@@ -1391,6 +1391,8 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Studies or Config panel: collapsed rail (expand) | `left_panel_open` |
 | Simulator settings entry | `settings`, plus `bottom_panel_open` while the editor is closed and `bottom_panel_close` while it is open |
 | Source row: stimulus editor toggle | `expand_content` while the editor is collapsed, `collapse_content` while it is expanded |
+| Config panel section title bar: expand/collapse toggle | `expand_circle_down` while the section is collapsed, `expand_circle_up` while it is expanded |
+| Config panel section title bar: copy from another study | `content_copy` |
 | Every control that deletes or removes an item: study delete, simulator option, component or model parameter entry, PWL point, source | `delete` |
 | Voltage or current probe chip: remove | `close` |
 | Parameter row (one named param inside a component or model entry): remove | `remove` |
@@ -1476,6 +1478,10 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 #### Scenario: Split menu icon
 - **WHEN** the user looks at the end of a pane's tab strip
 - **THEN** the split menu shows the `splitscreen_right` icon, with a tooltip and an accessible name saying it splits the pane
+
+#### Scenario: Section title bar icons
+- **WHEN** the Probes section is expanded and another study has probes
+- **THEN** its title bar starts with a toggle showing `expand_circle_up` and ends with a button showing `content_copy`, each with a tooltip and an accessible name, and collapsing the section changes the toggle to `expand_circle_down`
 
 #### Scenario: Tile settings icon
 - **WHEN** a waveform tile is shown
@@ -2254,3 +2260,88 @@ A clash choice for a copy of sources or parameters SHALL appear in the section b
 #### Scenario: Switching study dismisses the prompt
 - **WHEN** a clash choice is open and the user selects another study
 - **THEN** the choice is dismissed and the first study is unchanged
+
+### Requirement: Config panel sections
+For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name and Description fields first. It SHALL then show these sections, each only when it applies, in this order: **Analysis** (`tran` and `ac` studies only), **Probes**, **Parameters** and **Test harness sources**.
+
+Each section SHALL start with a title bar holding, from left to right:
+- an expand/collapse toggle;
+- the section title;
+- a short summary of the section's contents, in muted text at the same size as the title;
+- the section's actions, right-aligned.
+
+The only section actions SHALL be the copy-from actions (see "Copy from menu"). A title bar SHALL NOT hold a control that adds an item. When the summary does not fit, it SHALL be cut short with an ellipsis, and its full text SHALL be its tooltip. The title and actions SHALL stay visible.
+
+The summaries SHALL be:
+- **Analysis**: the analysis line the run would use. For `tran` that is `.tran <tstep> <tstop>`, followed by ` <tstart>` when `tstart` is set and ` uic` when `uic` is true, e.g. `.tran 1u 100m`. For `ac` it is `.ac <variation> <points> <fstart> <fstop>`, e.g. `.ac dec 20 10 1Meg`.
+- **Probes**: `(<n>V, <m>I)`, counting voltage and current probes, e.g. `(4V, 2I)` or `(0V, 0I)`.
+- **Parameters**: `(<n>)`, counting entries that name a `ref`, `model` or `param`, e.g. `(4)` or `(0)`.
+- **Test harness sources**: `(<n>)`, counting sources.
+
+A summary SHALL follow the study's current, unsaved contents. An analysis value that is missing SHALL be shown as `?`.
+
+Activating the toggle SHALL collapse an expanded section so that only its title bar shows, or expand a collapsed one. The toggle SHALL be a button with an accessible name that says which it does (e.g. "Collapse Probes", "Expand Probes") and SHALL report its state through `aria-expanded`. Collapsing SHALL NOT change the study. Whether each section is collapsed SHALL be remembered by the browser per section, not per study or per project. It SHALL apply to every study and SHALL persist across reloads. All sections SHALL start expanded in a browser with nothing remembered.
+
+#### Scenario: Analysis comes first
+- **WHEN** a `tran` study is selected
+- **THEN** the panel shows Name, Description, then the Analysis, Probes, Parameters and Test harness sources sections in that order
+
+#### Scenario: No Analysis section for op
+- **WHEN** an `op` study is selected
+- **THEN** the panel shows the Probes, Parameters and Test harness sources sections and no Analysis section
+
+#### Scenario: Summaries follow the study
+- **WHEN** a `tran` study has `tstep` `1u` and `tstop` `5m`, voltage probes `/IN` and `/OUT`, current probe `R1`, one parameter entry and no sources
+- **THEN** the title bars show `.tran 1u 5m`, `(2V, 1I)`, `(1)` and `(0)`, and adding a voltage probe changes the Probes summary to `(3V, 1I)` before saving
+
+#### Scenario: AC analysis summary
+- **WHEN** an `ac` study has variation `dec`, points `20`, `fstart` `10` and `fstop` `1Meg`
+- **THEN** the Analysis title bar shows `.ac dec 20 10 1Meg`
+
+#### Scenario: Collapse a section
+- **WHEN** the user activates the Parameters toggle
+- **THEN** only the Parameters title bar remains, its summary still shows, the toggle's accessible name becomes "Expand Parameters", and the config has no unsaved edits
+
+#### Scenario: Collapsed state is remembered per section
+- **WHEN** the user collapses Test harness sources, selects another study, opens another project and reloads the page
+- **THEN** Test harness sources is collapsed each time, and the other sections are expanded
+
+#### Scenario: Long summary is cut short
+- **WHEN** the panel is at its minimum width and a `tran` study's Analysis summary does not fit
+- **THEN** the summary ends with an ellipsis, its tooltip shows the whole summary, and the toggle and title are fully shown
+
+### Requirement: Copy from menu
+Each copy-from action ("Copy probes from…", "Copy parameters from…", "Copy sources from…") SHALL be an icon-only button at the right end of its section's title bar: Probes, Parameters and Test harness sources respectively. Its tooltip and accessible name SHALL be the action's name, e.g. "Copy probes from…". Activating it SHALL open a menu below the button. The menu SHALL list the action's candidate studies, each with its name and the count of items it would copy, as "<name> (<count>)". Choosing an entry SHALL close the menu and start that copy, under the same rules as before (see "Copy probes between studies", "Copy parameters between studies", "Copy sources between studies" and "Copy clash prompt").
+
+The menu SHALL be operable by keyboard: arrow keys move between entries, Enter chooses, and Escape closes the menu and returns focus to the button. Clicking outside the menu SHALL close it without copying. The button SHALL NOT be shown when the action has no candidate studies. Starting a copy into a collapsed section SHALL expand that section, so the result or the clash choice is visible.
+
+#### Scenario: Copy probes from the title bar
+- **WHEN** another study `Nominal` has 2 probes and the user activates the Probes copy button and chooses "Nominal (2)"
+- **THEN** the menu closes and the current study gains the probes it lacked, as an unsaved edit
+
+#### Scenario: Keyboard use
+- **WHEN** the user focuses the Parameters copy button, presses Enter, moves with the arrow keys and presses Enter on an entry
+- **THEN** that study's parameters are copied; pressing Escape instead would have closed the menu with nothing copied and focus back on the button
+
+#### Scenario: Nothing to copy from
+- **WHEN** no other study has sources
+- **THEN** the Test harness sources title bar shows no copy button
+
+#### Scenario: Copy into a collapsed section
+- **WHEN** Parameters is collapsed and the user copies parameters from a study whose entries clash with the current ones
+- **THEN** Parameters expands and shows the Skip / Overwrite / Cancel choice
+
+### Requirement: Compact analysis inputs
+The inputs of an Analysis section SHALL be laid out in a single row, each with its caption above it, in this order:
+- `tran`: `tstep`, `tstop`, `tstart`, then the UIC checkbox with its label beside it.
+- `ac`: the variation choice captioned "sweep", the points input with its variation-dependent caption, `fstart`, `fstop`.
+
+When the panel is too narrow for one row, the inputs SHALL wrap onto further rows and SHALL keep their order and captions. Each input SHALL be sized for short SPICE values rather than stretched to the panel's width. The captions, placeholders, accessible names and saving behavior SHALL stay as specified in "Transient analysis editing" and "AC analysis editing".
+
+#### Scenario: Tran inputs in one row
+- **WHEN** a `tran` study is selected and the panel is at its default width
+- **THEN** `tstep`, `tstop`, `tstart` and UIC appear side by side in one row, each caption above its input
+
+#### Scenario: AC inputs wrap when narrow
+- **WHEN** an `ac` study is selected and the panel is narrowed to its minimum width
+- **THEN** the sweep, points, `fstart` and `fstop` inputs wrap onto more rows in that order, each still captioned above
