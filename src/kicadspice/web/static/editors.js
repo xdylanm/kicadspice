@@ -12,7 +12,9 @@ import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
 export const Combo = {
   props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean,
     // Table cells: a blank commit is meaningful (it removes), and Escape shows the stored value again.
-    commitEmpty: Boolean, revertOnEscape: Boolean },
+    commitEmpty: Boolean, revertOnEscape: Boolean,
+    // option -> a muted note shown after it in the list (e.g. its kind); filtering and commits use the option alone.
+    notes: { type: Object, default: null } },
   emits: ["update:modelValue", "commit"],
   // `activeBy`: whether the highlighted item was reached by "key" or "mouse". `maxWidth`, `maxHeight`
   // and `up` (open above the input): the list's fit inside the panel that would clip it. `tip`: the full text of a
@@ -112,7 +114,7 @@ export const Combo = {
       <ul v-if="shown" ref="list" class="combo-list" role="listbox" tabindex="-1" @mousedown.prevent
           :class="{ up }" :style="maxWidth ? { maxWidth: maxWidth + 'px', maxHeight: maxHeight + 'px' } : null" @scroll="hideTip" @mouseleave="hideTip">
         <li v-for="(option, i) in filtered" :key="option" role="option" :class="{ active: i === active }"
-            @mousedown.prevent="pick(option)" @mousemove="hover(i)">{{ option }}</li>
+            @mousedown.prevent="pick(option)" @mousemove="hover(i)">{{ option }}<span v-if="notes && notes[option]" class="note">{{ notes[option] }}</span></li>
       </ul>
       <!-- In body so no panel clips it; it lies over its item and lets clicks through to it. -->
       <Teleport to="body">
@@ -169,6 +171,8 @@ export function withoutBlankParameters(config) {
         for (const [name, setting] of Object.entries(entry.params)) if (isBlank(name) && isBlank(setting)) delete entry.params[name];
         if (!Object.keys(entry.params).length) delete entry.params;
       }
+      // The grid keeps a cleared value/dc/ac as "" so its line stays while editing; it is not saved.
+      if (entryKind(entry) === "ref") for (const k of Object.keys(entry)) if (SLOTS.includes(k.toLowerCase()) && isBlank(entry[k])) delete entry[k];
       if (!setsNothing(entry)) kept.push(entry);
     }
     if (kept.length) study.parameters = kept; else delete study.parameters;
@@ -188,6 +192,187 @@ export function mergeProbes(study, from) {
     const list = editableProbes(study, kind);
     for (const probe of incoming) if (!list.some((p) => lowered(p) === lowered(probe))) list.push(probe);
   }
+}
+
+// --- AC values: a magnitude alone, or {mag, phase} (parts and harness sources alike) ---
+// A stored AC is a bare value (string or number) or an object; one the UI can't show is read-only.
+export const acKnown = (value) => value === undefined || typeof value !== "object" || value === null
+  || ("mag" in value && Object.keys(value).every((k) => k === "mag" || k === "phase"));
+export function acPart(value, field) {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "object") return field === "mag" ? String(value) : "";
+  return field in value ? String(value[field]) : "";
+}
+
+// --- the parameter grid: one line per setting ---
+// A part entry's own keys, matched in any case (an existing spelling is kept; new keys are lowercase).
+const SLOTS = ["value", "dc", "ac"];
+const KIND_KEY = { E: "ref", M: "model", P: "param" };
+export const KIND_WORD = { E: "part", M: "model", P: ".param" };
+const slotKeys = (entry, slot) => Object.keys(entry).filter((k) => k.toLowerCase() === slot);
+const plainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const paramsOf = (entry) => (plainObject(entry.params) ? entry.params : {});
+
+// "E" (part ref), "M" (model) or "P" (.param).
+export const kindLetter = (entry) => ({ ref: "E", model: "M", param: "P" })[entryKind(entry)];
+export const targetOf = (entry) => entry[KIND_KEY[kindLetter(entry)]] ?? "";
+
+// The entry's lines in applied order: a part's value, dc and ac (when present), then its params;
+// a model's params; a .param's one fixed `value` line. `key` is stable while the setting keeps its name.
+export function entrySettings(entry) {
+  const kind = kindLetter(entry);
+  if (kind === "P") return [{ key: "slot:value", slot: "value", name: "value", fixed: true }];
+  const lines = [];
+  if (kind === "E") for (const slot of SLOTS) if (slotKeys(entry, slot).length) lines.push({ key: `slot:${slot}`, slot, name: slot });
+  for (const name of Object.keys(paramsOf(entry))) {
+    lines.push({ key: `param:${name}`, slot: "param", name, ambiguous: kind === "E" && SLOTS.includes(name.toLowerCase()) });
+  }
+  return lines;
+}
+
+// A line's stored setting (text, or an AC value that may be an object).
+export function settingText(entry, line) {
+  if (line.slot === "param") return paramsOf(entry)[line.name];
+  if (kindLetter(entry) === "P") return entry.value;
+  const keys = slotKeys(entry, line.slot);
+  return keys.length ? entry[keys[keys.length - 1]] : undefined;
+}
+
+// Whether the entry already has a setting called `name` (case-insensitive), other than `except`.
+function hasSetting(entry, name, except) {
+  const n = name.toLowerCase();
+  return entrySettings(entry).some((l) => l !== except && l.key !== (except && except.key) && l.name.toLowerCase() === n);
+}
+// Where a setting called `name` goes on this entry: a part's own key, or a param.
+const slotFor = (entry, name) => (kindLetter(entry) === "E" && SLOTS.includes(name.toLowerCase()) ? name.toLowerCase() : "param");
+
+// Renames a setting: "same", "changed", "duplicate", or "refused" (a blank name for value/dc/ac,
+// or the fixed line of a .param). On a part, a name of value/dc/ac moves the text to that key, and
+// renaming one of those moves the text into params, at the end. Params keep their order.
+export function renameSetting(entry, line, to) {
+  const name = String(to ?? "").trim();
+  if (line.fixed) return "refused";
+  if (line.slot !== "param" && !name) return "refused";
+  if (line.slot === "param" ? name === line.name : name.toLowerCase() === line.slot) return "same";
+  if (hasSetting(entry, name, line)) return "duplicate";
+  const text = settingText(entry, line);
+  const target = slotFor(entry, name);
+  if (line.slot === "param" && target === "param") {
+    const rebuilt = {};
+    for (const [k, v] of Object.entries(entry.params)) rebuilt[k === line.name ? name : k] = v;
+    entry.params = rebuilt;
+    return "changed";
+  }
+  removeSetting(entry, line);
+  if (target === "param") entry.params = { ...paramsOf(entry), [name]: text };
+  else entry[target] = text;
+  return "changed";
+}
+
+// Adds a setting with empty text, in the position its kind takes: "changed", "duplicate" or "empty".
+export function addSetting(entry, to) {
+  const name = String(to ?? "").trim();
+  if (!name) return "empty";
+  if (hasSetting(entry, name)) return "duplicate";
+  const target = slotFor(entry, name);
+  if (target === "param") entry.params = { ...paramsOf(entry), [name]: "" };
+  else entry[target] = "";
+  return "changed";
+}
+
+export function removeSetting(entry, line) {
+  if (line.fixed) return;
+  if (line.slot === "param") {
+    if (!plainObject(entry.params)) return;
+    delete entry.params[line.name];
+    if (!Object.keys(entry.params).length) delete entry.params;
+  } else slotKeys(entry, line.slot).forEach((k) => delete entry[k]);
+}
+
+// Sets a line's text as typed; "" is kept so the line stays while it is edited.
+export function setSettingText(entry, line, text) {
+  if (line.slot === "param") { entry.params[line.name] = text; return; }
+  if (kindLetter(entry) === "P") { entry.value = text; return; }
+  const keys = slotKeys(entry, line.slot);
+  entry[keys.length ? keys[keys.length - 1] : line.slot] = text;
+}
+
+// Edits a part's AC magnitude or phase. A blank magnitude leaves "ac": "" (phase dropped); a phase
+// needs a magnitude; with no phase the AC is the magnitude alone.
+export function setSettingAc(entry, field, text) {
+  const keys = slotKeys(entry, "ac");
+  const key = keys.length ? keys[keys.length - 1] : "ac";
+  keys.filter((k) => k !== key).forEach((k) => delete entry[k]);
+  const value = entry[key];
+  let mag = plainObject(value) ? value.mag : value;
+  let phase = plainObject(value) ? value.phase : undefined;
+  if (field === "mag") {
+    if (text === "") { entry[key] = ""; return; }
+    mag = text;
+  } else {
+    if (mag === undefined || mag === "") return;
+    phase = text === "" ? undefined : text;
+  }
+  entry[key] = phase === undefined ? mag : { mag, phase };
+}
+
+// The kinds (E, M, P, in that order) the netlist lists `name` as, case-insensitively.
+export function resolveKinds(name, netlist) {
+  const n = String(name ?? "").trim().toLowerCase();
+  if (!n || !netlist || !netlist.available) return [];
+  const has = (list) => list.some((x) => String(x).toLowerCase() === n);
+  const kinds = [];
+  if (has(netlist.components || [])) kinds.push("E");
+  if (has(Object.keys(netlist.models || {}))) kinds.push("M");
+  if (has(Object.keys(netlist.param_defs || {}))) kinds.push("P");
+  return kinds;
+}
+
+// The settings that converting the entry to `kind` would drop (empty: the kind is allowed).
+export function kindBlockers(entry, kind) {
+  const from = kindLetter(entry);
+  if (from === kind) return [];
+  const set = (slot) => slotKeys(entry, slot).filter((k) => !isBlank(entry[k])).map(() => slot).slice(0, 1);
+  const params = Object.keys(paramsOf(entry));
+  if (from === "E" && kind === "M") return [...set("value"), ...set("dc"), ...set("ac")];
+  if (from === "E" && kind === "P") return [...set("dc"), ...set("ac"), ...params];
+  if (from === "M" && kind === "P") return params;
+  if (from === "P" && kind === "M") return isBlank(entry.value) ? [] : ["value"];
+  return [];
+}
+
+// Converts the entry in place (it stays the same object): the target name moves to the new kind's
+// key, params carry between part and model, a non-empty value between part and .param.
+export function convertEntry(entry, kind) {
+  const from = kindLetter(entry);
+  if (from === kind) return false;
+  const name = targetOf(entry);
+  const params = entry.params;
+  const valueKeys = from === "P" ? ["value"] : slotKeys(entry, "value");
+  const value = valueKeys.length ? entry[valueKeys[valueKeys.length - 1]] : undefined;
+  const rest = Object.fromEntries(Object.entries(entry).filter(([k]) =>
+    !NAME_KEYS.includes(k) && k !== "params" && !SLOTS.includes(k.toLowerCase())));
+  for (const k of Object.keys(entry)) delete entry[k];
+  entry[KIND_KEY[kind]] = name;
+  if (kind === "P") entry.value = isBlank(value) ? "" : value;
+  if (kind === "E" && !isBlank(value)) entry.value = value;
+  if (kind !== "P" && from !== "P" && params !== undefined) entry.params = params;
+  Object.assign(entry, rest);
+  return true;
+}
+
+// The kind for a new entry from the add row: the picked suggestion's, else what the netlist lists
+// the name as (part, then model, then .param), else a .param (a new variable).
+export const kindForNewTarget = (name, picked, netlist) => picked || resolveKinds(name, netlist)[0] || "P";
+export const newEntry = (kind, name) => (kind === "E" ? { ref: name } : kind === "M" ? { model: name } : { param: name, value: "" });
+
+// Moves list[from] to the boundary `to` (0..length, counted before it is taken out). Returns
+// whether the order changed: the two boundaries next to the entry are no-ops.
+export function moveEntry(list, from, to) {
+  if (to === from || to === from + 1 || to < 0 || to > list.length) return false;
+  const [item] = list.splice(from, 1);
+  list.splice(to > from ? to - 1 : to, 0, item);
+  return true;
 }
 
 // --- probe table edits ---
@@ -468,6 +653,263 @@ export const ProbeTable = {
     </div>`,
 };
 
+// The study's parameters as one grid: handle | kind | target | setting = value | remove, one line
+// per setting, then an add row. `entries` is read-only here (edits to an entry's settings mutate that
+// entry, as the old editor did); adding, removing and moving entries is emitted as `edit(fn)`, where
+// `fn(list)` gets the study's list. `editors` is useStudyEditors' result (suggestions, autopopulate,
+// reset, warnings).
+const NAME_HINT = "This param has a setting but no name: name it, or clear the setting to leave it out.";
+const SETTING_HINT = "This setting is empty: give it a value, or remove it.";
+const SOURCE_VALUE_HINT = "V and I elements are set with dc/ac; remove this.";
+const NOT_SOURCE_HINT = "Only V and I elements take dc/ac; netlistmod will reject this. Remove it.";
+const KIND_TITLE = { E: "Part (element) entry", M: "Model entry", P: ".param entry" };
+const entryIds = new WeakMap();
+let nextEntryId = 1;
+const ENTRY_DRAG_PX = 4; // how far the pointer moves before a press on a handle becomes a drag
+
+export const ParameterGrid = {
+  components: { Combo, Icon },
+  props: { entries: { type: Array, default: () => [] }, editors: { type: Object, required: true } },
+  emits: ["edit"],
+  // `focused`: the id of the entry holding focus (ids, not entries: data would hand back a proxy).
+  data() { return { focused: null, message: "", drag: null }; },
+  beforeUnmount() { this.endDrag(); },
+  methods: {
+    KINDS: () => ["E", "M", "P"],
+    kindLetter, targetOf, acKnown, acPart, settingText,
+    targetLabel(entry) { return ({ E: 'Part ref', M: 'Model', P: '.param name' })[kindLetter(entry)]; },
+    kindTitle(entry) {
+      const k = kindLetter(entry);
+      return `${KIND_TITLE[k]}. Change the kind here.`;
+    },
+    kindOptionTitle(entry, kind) {
+      const blockers = kindBlockers(entry, kind);
+      return blockers.length ? `Remove ${blockers.join(", ")} first: a ${KIND_WORD[kind]} entry can't keep ${blockers.length > 1 ? "them" : "it"}.` : KIND_TITLE[kind];
+    },
+    blocked(entry, kind) { return kindBlockers(entry, kind).length > 0; },
+    idOf(entry) {
+      const raw = toRaw(entry);
+      if (!entryIds.has(raw)) entryIds.set(raw, nextEntryId++);
+      return entryIds.get(raw);
+    },
+    isFocused(entry) { return this.focused === this.idOf(entry); },
+    // An entry's lines, plus its "+ setting" line while it has focus (or as its only line).
+    rowsOf(entry) {
+      // `vkey` renders a param line by position, so renaming it keeps its inputs (and Tab's focus).
+      let n = 0;
+      const lines = entrySettings(entry).map((l) => ({ ...l, vkey: l.slot === "param" ? `param#${n++}` : l.key }));
+      if (kindLetter(entry) !== "P" && (!lines.length || this.isFocused(entry))) lines.push({ key: "add", vkey: "add", add: true, name: "" });
+      return lines;
+    },
+    label(entry) { const t = String(targetOf(entry)).trim(); return t ? " " + t : ""; },
+    text(entry, line) { const v = settingText(entry, line); return v === undefined || v === null ? "" : (typeof v === "object" ? v : String(v)); },
+    // The tooltip of a line that needs attention, or "".
+    lineWarning(entry, line) {
+      const kind = kindLetter(entry);
+      const text = settingText(entry, line);
+      const blank = line.slot === "ac" && acKnown(text) ? isBlank(acPart(text, "mag")) : isBlank(text);
+      if (line.ambiguous) return `A param named ${line.name} is ambiguous here; rename it.`;
+      if (line.slot === "param" && missingName(line.name, text)) return NAME_HINT;
+      if (kind === "E" && line.slot === "value" && this.editors.isSource(entry.ref) && !blank) return SOURCE_VALUE_HINT;
+      if (kind === "E" && (line.slot === "dc" || line.slot === "ac") && !this.editors.isSource(entry.ref)) return NOT_SOURCE_HINT;
+      if (blank && (kind !== "P" || !isBlank(entry.param))) return SETTING_HINT;
+      return "";
+    },
+    targetWarning(entry) {
+      if (kindLetter(entry) === "P" && missingName(entry.param, entry.value)) return "This .param has a value but no name: name it, or clear the value to leave it out.";
+      return this.editors.kindMismatch(entry);
+    },
+    resetTitle(entry) { return kindLetter(entry) === "P" ? "Restore value to netlist value" : "Restore params to netlist values"; },
+
+    // --- focus: the "+ setting" line shows while focus is inside the entry ---
+    focusIn(entry) { clearTimeout(this.blurTimer); this.focused = this.idOf(entry); },
+    focusOut(event) {
+      const box = event.currentTarget;
+      if (event.relatedTarget && box.contains(event.relatedTarget)) return;
+      clearTimeout(this.blurTimer);
+      this.blurTimer = setTimeout(() => { if (!box.contains(document.activeElement)) this.focused = null; });
+    },
+    focusIn$(selector) { this.$nextTick(() => { const el = this.$el.querySelector(selector); if (el) el.focus(); }); },
+    focusLine(entry, key) { this.focusIn$(`[data-entry="${this.idOf(entry)}"] [data-line="${CSS.escape(key)}"] .pvalue input`); },
+
+    // --- edits ---
+    setTarget(entry, text) { entry[({ E: "ref", M: "model", P: "param" })[kindLetter(entry)]] = text; },
+    commitTarget(entry, text, was) {
+      if (kindLetter(entry) === "P") this.editors.fillParamValue(entry, text, was);
+      else this.editors.autopopulateEntry(entry, text, was);
+    },
+    changeKind(entry, event) {
+      const kind = event.target.value;
+      if (this.blocked(entry, kind)) { event.target.value = kindLetter(entry); return; }
+      convertEntry(entry, kind);
+    },
+    // A line's name commit; a row being re-rendered away can still blur, so check it is still there.
+    renameLine(entry, line, text) {
+      if (!entrySettings(entry).some((l) => l.key === line.key)) return;
+      this.message = "";
+      const outcome = renameSetting(entry, line, text);
+      if (outcome === "duplicate") this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${String(text).trim()}`;
+      else if (outcome === "refused" && !line.fixed) this.message = `${line.name} needs its name: remove the setting instead.`;
+    },
+    addLine(entry, text) {
+      this.message = "";
+      const name = String(text).trim();
+      const outcome = addSetting(entry, name);
+      if (outcome === "duplicate") { this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${name}`; return; }
+      if (outcome !== "changed") return;
+      const line = entrySettings(entry).find((l) => l.name.toLowerCase() === name.toLowerCase());
+      if (line) this.focusLine(entry, line.key);
+    },
+    setText(entry, line, text) { setSettingText(entry, line, text); },
+    setAc(entry, field, text) { setSettingAc(entry, field, text); },
+    removeLine(entry, line) { this.message = ""; removeSetting(entry, line); },
+    removeEntry(index) { this.message = ""; this.$emit("edit", (list) => list.splice(index, 1)); },
+    // The add row: the picked suggestion's kind, else the netlist's, else a .param.
+    addEntry(text) {
+      this.message = "";
+      const name = String(text).trim();
+      if (!name) return;
+      const { kinds } = this.editors.addRowOptions.value;
+      const kind = kinds[name] || this.editors.kindsOf(name)[0] || "P";
+      let created = null;
+      this.$emit("edit", (list) => {
+        list.push(newEntry(kind, name));
+        created = list[list.length - 1];
+        if (kind === "P") this.editors.fillParamValue(created, name);
+        else this.editors.autopopulateEntry(created, name);
+      });
+      if (!created) return;
+      const first = entrySettings(created)[0];
+      if (first) this.focusLine(created, first.key);
+      else { this.focused = this.idOf(created); this.focusIn$(`[data-entry="${this.idOf(created)}"] [data-line="add"] .pname input`); }
+    },
+
+    // --- reordering: arrow keys on the handle, or a pointer drag with a drop bar between entries ---
+    handleKey(index, event) {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const to = event.key === "ArrowUp" ? index - 1 : index + 2;
+      if (to < 0 || to > this.entries.length) return;
+      const entry = this.entries[index];
+      let moved = false;
+      this.$emit("edit", (list) => { moved = moveEntry(list, index, to); });
+      if (moved) this.focusIn$(`[data-entry="${this.idOf(entry)}"] .phandle`);
+    },
+    startDrag(index, event) {
+      if (event.button !== 0) return;
+      this.endDrag();
+      this.drag = { from: index, x: event.clientX, y: event.clientY, active: false, to: null, barY: 0 };
+      this.onDragMove = (e) => this.dragMove(e);
+      this.onDragUp = () => this.dropDrag();
+      this.onDragKey = (e) => { if (e.key === "Escape") { e.preventDefault(); this.endDrag(); } };
+      window.addEventListener("pointermove", this.onDragMove);
+      window.addEventListener("pointerup", this.onDragUp);
+      window.addEventListener("keydown", this.onDragKey, true);
+    },
+    dragMove(event) {
+      const d = this.drag;
+      if (!d) return;
+      if (!d.active) {
+        if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < ENTRY_DRAG_PX) return;
+        d.active = true;
+        document.body.classList.add("dragging-entry");
+      }
+      event.preventDefault();
+      const grid = this.$el.getBoundingClientRect();
+      const boxes = [...this.$el.querySelectorAll(":scope > .pentry")].map((el) => el.getBoundingClientRect());
+      const ys = boxes.map((b) => b.top).concat(boxes.length ? [boxes[boxes.length - 1].bottom] : []);
+      const inside = event.clientX >= grid.left - 16 && event.clientX <= grid.right + 16
+        && event.clientY >= (ys[0] ?? grid.top) - 16 && event.clientY <= (ys[ys.length - 1] ?? grid.bottom) + 16;
+      let best = null;
+      if (inside) ys.forEach((y, k) => { if (best === null || Math.abs(event.clientY - y) < Math.abs(event.clientY - ys[best])) best = k; });
+      d.to = best !== null && best !== d.from && best !== d.from + 1 ? best : null;
+      d.barY = d.to !== null ? ys[d.to] - grid.top : 0;
+    },
+    dropDrag() {
+      const d = this.drag;
+      if (d && d.active && d.to !== null) this.$emit("edit", (list) => moveEntry(list, d.from, d.to));
+      this.endDrag();
+    },
+    endDrag() {
+      window.removeEventListener("pointermove", this.onDragMove);
+      window.removeEventListener("pointerup", this.onDragUp);
+      window.removeEventListener("keydown", this.onDragKey, true);
+      document.body.classList.remove("dragging-entry");
+      this.drag = null;
+    },
+  },
+  template: `<div class="pgrid" role="group" aria-label="Parameters">
+      <div v-for="(entry, i) in entries" :key="idOf(entry)" class="pentry" :data-entry="idOf(entry)"
+           :class="{ dragged: drag && drag.active && drag.from === i }" @focusin="focusIn(entry)" @focusout="focusOut">
+        <div v-for="(line, j) in rowsOf(entry)" :key="line.vkey" class="pline" :data-line="line.key">
+          <span class="pcell phandle-cell">
+            <button v-if="j === 0" type="button" class="phandle" title="Drag to reorder" :aria-label="'Move entry' + label(entry)"
+                    @pointerdown="startDrag(i, $event)" @keydown="handleKey(i, $event)"><Icon name="drag_indicator"/></button>
+          </span>
+          <span class="pcell pkind">
+            <select v-if="j === 0" class="kind-badge" :class="{ warn: !!editors.kindMismatch(entry) }" :value="kindLetter(entry)"
+                    :title="editors.kindMismatch(entry) || kindTitle(entry)" :aria-label="'Kind of' + (label(entry) || ' entry')" @change="changeKind(entry, $event)">
+              <option v-for="k in KINDS()" :key="k" :value="k" :disabled="blocked(entry, k)" :title="kindOptionTitle(entry, k)">{{ k }}</option>
+            </select>
+          </span>
+          <span class="pcell ptarget">
+            <template v-if="j === 0">
+              <Combo :model-value="targetOf(entry)" :options="editors.targetOptions(entry, i)" :label="targetLabel(entry)"
+                     :class="{ warn: !!targetWarning(entry) }" :title="targetWarning(entry)" commit-on-blur
+                     @update:model-value="setTarget(entry, $event)" @commit="(text, was) => commitTarget(entry, text, was)" />
+              <span class="entry-actions">
+                <button v-if="editors.canReset(entry)" type="button" class="reset-params" @click="editors.resetEntry(entry)" :disabled="editors.resetIsNoop(entry)"
+                        :title="resetTitle(entry)" :aria-label="resetTitle(entry)"><Icon name="restore_page"/></button>
+                <button type="button" class="remove-entry" @click="removeEntry(i)" :title="'Remove entry' + label(entry)" :aria-label="'Remove entry' + label(entry)"><Icon name="delete"/></button>
+              </span>
+            </template>
+          </span>
+          <template v-if="line.add">
+            <span class="pcell pname">
+              <Combo model-value="" :options="editors.settingNameOptions(entry, null)" placeholder="+ setting" :label="'Add setting to' + (label(entry) || ' entry')"
+                     commit-on-blur revert-on-escape @commit="addLine(entry, $event)" />
+            </span>
+            <span class="pcell peq"></span><span class="pcell pvalue"></span><span class="pcell premove"></span>
+          </template>
+          <template v-else>
+            <span class="pcell pname">
+              <span v-if="line.fixed" class="fixed-name">value</span>
+              <Combo v-else :model-value="line.name" :options="editors.settingNameOptions(entry, line.name)" :label="'Setting name ' + line.name"
+                     :class="{ warn: line.ambiguous || (line.slot === 'param' && !line.name) }" commit-on-blur commit-empty revert-on-escape
+                     @commit="renameLine(entry, line, $event)" />
+            </span>
+            <span class="pcell peq">=</span>
+            <span class="pcell pvalue" :class="{ warn: !!lineWarning(entry, line) }" :title="lineWarning(entry, line)">
+              <template v-if="line.slot === 'ac' && kindLetter(entry) === 'E'">
+                <template v-if="acKnown(settingText(entry, line))">
+                  <input class="ac-mag" :value="acPart(settingText(entry, line), 'mag')" @input="setAc(entry, 'mag', $event.target.value)" placeholder="mag" aria-label="AC">
+                  <span class="angle" aria-hidden="true">&ang;</span>
+                  <input class="ac-phase" :value="acPart(settingText(entry, line), 'phase')" @input="setAc(entry, 'phase', $event.target.value)"
+                         :disabled="!acPart(settingText(entry, line), 'mag')" placeholder="0" aria-label="AC phase" title="AC phase in degrees">
+                </template>
+                <span v-else class="badge warn" title="This AC value is preserved but not editable here.">AC</span>
+              </template>
+              <input v-else :value="text(entry, line)" @input="setText(entry, line, $event.target.value)" placeholder="setting"
+                     :aria-label="'Setting ' + line.name + (label(entry) ? ' of' + label(entry) : '')">
+            </span>
+            <span class="pcell premove">
+              <button v-if="!line.fixed" type="button" @click="removeLine(entry, line)" :title="'Remove setting ' + line.name" :aria-label="'Remove setting ' + line.name"><Icon name="remove"/></button>
+            </span>
+          </template>
+        </div>
+      </div>
+      <div class="pline padd">
+        <span class="pcell phandle-cell"></span><span class="pcell pkind"></span>
+        <span class="pcell ptarget padd-target">
+          <Combo model-value="" :options="editors.addRowOptions.value.options" :notes="editors.addRowOptions.value.notes" placeholder="+ target" label="Add parameter entry"
+                 commit-on-blur revert-on-escape @commit="addEntry" />
+        </span>
+      </div>
+      <div v-if="message" class="probe-message" role="status">{{ message }}</div>
+      <div v-if="drag && drag.active && drag.to !== null" class="drop-bar" :style="{ top: drag.barY + 'px' }"></div>
+    </div>`,
+};
+
 // The clash choice for one copy: `prompt` is { section, clashes, modes, apply }. Choosing a mode
 // closes it and applies the copy; Cancel closes it and changes nothing.
 const MODE_TEXT = { skip: "Skip", overwrite: "Overwrite", both: "Keep both" };
@@ -610,46 +1052,45 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
 
   // A probe table's edit: `fn` rewrites the kind's list (created, or upgraded from the list form, only now).
   function editProbes(kind, fn) { fn(editableProbes(study.value, kind)); }
-  function addParameter() {
+  // A parameter grid edit that adds, removes or moves entries: `fn` gets the study's list (created only now).
+  function editParameters(fn) {
     if (!study.value.parameters) study.value.parameters = [];
-    study.value.parameters.push({ ref: "" });
+    fn(study.value.parameters);
   }
-  function addParamEntry() {
-    if (!study.value.parameters) study.value.parameters = [];
-    study.value.parameters.push({ param: "", value: "" });
+  // Setting names to suggest on a grid line (`name` is the line's own, or null for "+ setting"):
+  // a part's value or dc/ac (by its ref) and its netlist params; a model's params; none for a .param.
+  function settingNameOptions(entry, name) {
+    const kind = kindLetter(entry);
+    if (kind === "P") return [];
+    if (kind === "M") return paramNameOptions(entry, name ?? undefined);
+    const values = partValues(entry);
+    const base = [...(isSource(entry.ref) ? ["dc", "ac"] : ["value"]), ...Object.keys(values || {})];
+    const taken = entrySettings(entry).map((l) => l.name).filter((n) => n !== name);
+    return base.filter((o) => !taken.some((t) => sameName(t, o)));
   }
-  function addModelParameter() {
-    if (!study.value.parameters) study.value.parameters = [];
-    study.value.parameters.push({ model: "" });
+  // Suggestions for an entry's target, by kind (index -1: a new entry, so nothing is its own).
+  const targetOptions = (entry, index) => ({ E: refOptions, M: modelOptions, P: paramDefOptions })[kindLetter(entry)](index);
+  // The add row's one list: unused part refs, models and .params, each once (part, model, .param first).
+  const addRowOptions = computed(() => {
+    if (!study.value) return { options: [], notes: {}, kinds: {} };
+    const kinds = {};
+    for (const [kind, list] of [["E", refOptions(-1)], ["M", modelOptions(-1)], ["P", paramDefOptions(-1)]]) {
+      for (const name of list) if (!(name in kinds)) kinds[name] = kind;
+    }
+    const options = Object.keys(kinds);
+    return { options, kinds, notes: Object.fromEntries(options.map((o) => [o, KIND_WORD[kinds[o]]])) };
+  });
+  const kindsOf = (name) => resolveKinds(name, netlist.value);
+  // Why an entry's kind disagrees with the netlist ("R1 is a part in the netlist, not a .param"), or "".
+  function kindMismatch(entry) {
+    const name = String(targetOf(entry)).trim();
+    const kinds = kindsOf(name);
+    const own = kindLetter(entry);
+    if (!kinds.length || kinds.includes(own)) return "";
+    return `${name} is a ${kinds.map((k) => KIND_WORD[k]).join(" and a ")} in the netlist, not a ${KIND_WORD[own]}`;
   }
-  function setValue(parameter, text) {
-    if (text === "") delete parameter.value; else parameter.value = text;
-  }
-  // dc/ac keys are matched in any case; an existing spelling is edited in place, new keys are lowercase.
-  const sourceKeys = (parameter, name) => Object.keys(parameter).filter((k) => k.toLowerCase() === name);
   const isSource = (ref) => /^[vi]/i.test(ref || "");
-  const showSource = (p) => isSource(p.ref) || sourceKeys(p, "dc").length > 0 || sourceKeys(p, "ac").length > 0;
-  // V/I rows use DC/AC instead of a value; a value already stored is still shown (as a warning) so it can be removed.
-  const showValue = (p) => !isSource(p.ref) || (p.value ?? "") !== "";
-  function sourceValue(parameter, name) {
-    const keys = sourceKeys(parameter, name);
-    return keys.length ? parameter[keys[keys.length - 1]] : "";
-  }
-  function setSource(parameter, name, text) {
-    const keys = sourceKeys(parameter, name);
-    if (text === "") { keys.forEach((k) => delete parameter[k]); return; }
-    parameter[keys.length ? keys[keys.length - 1] : name] = text;
-  }
-  // --- AC values: a magnitude alone, or {mag, phase} (parts and harness sources alike) ---
-  // A stored AC is a bare value (string or number) or an object; one the UI can't show is read-only.
-  const acKnown = (value) => value === undefined || typeof value !== "object" || value === null
-    || ("mag" in value && Object.keys(value).every((k) => k === "mag" || k === "phase"));
-  function acPart(value, field) {
-    if (value === undefined || value === null) return "";
-    if (typeof value !== "object") return field === "mag" ? String(value) : "";
-    return field in value ? String(value[field]) : "";
-  }
-  // Edit one field of an AC value. Clearing the magnitude removes the AC (phase too); a phase
+  // Harness source AC: edit one field of an AC value. Clearing the magnitude removes the AC (phase too); a phase
   // needs a magnitude; with no phase the AC is saved as the magnitude alone. Untouched parts keep
   // their JSON type.
   function editAc(target, keys, newKey, field, text) {
@@ -666,33 +1107,14 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     }
     target[key] = phase === undefined ? mag : { mag, phase };
   }
-  const partAcValue = (parameter) => { const keys = sourceKeys(parameter, "ac"); return keys.length ? parameter[keys[keys.length - 1]] : undefined; };
-  const partAc = (parameter, field) => acPart(partAcValue(parameter), field);
-  const setPartAc = (parameter, field, text) => editAc(parameter, sourceKeys(parameter, "ac"), "ac", field, text);
   const sourceAcKeys = (source) => Object.keys(source).filter((k) => k.toLowerCase() === "ac");
   const sourceAcValue = (source) => { const keys = sourceAcKeys(source); return keys.length ? source[keys[keys.length - 1]] : undefined; };
   const sourceAc = (source, field) => acPart(sourceAcValue(source), field);
   const setSourceAc = (source, field, text) => editAc(source, sourceAcKeys(source), "AC", field, text);
   const sourceAcKnown = (source) => acKnown(sourceAcValue(source));
-  const partAcKnown = (parameter) => acKnown(partAcValue(parameter));
   // "AC 1 90"-style text for read-only views.
   const acText = (value) => (value === undefined ? "" : acPart(value, "mag") + (acPart(value, "phase") ? ` ${acPart(value, "phase")}°` : ""));
 
-  function addParam(parameter) {
-    if (!parameter.params) parameter.params = {};
-    parameter.params[""] = "";
-  }
-  function renameParam(parameter, from, to) {
-    to = to.trim();
-    if (to === from || (to in parameter.params)) return;
-    const rebuilt = {};
-    for (const [k, v] of Object.entries(parameter.params)) rebuilt[k === from ? to : k] = v;
-    parameter.params = rebuilt;
-  }
-  function removeParam(parameter, name) {
-    delete parameter.params[name];
-    if (!Object.keys(parameter.params).length) delete parameter.params;
-  }
 
   // --- transient analysis (tran studies) ---
   // Same rule as source DC: an untouched value keeps its JSON type, an edit stores the text as
@@ -855,10 +1277,10 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, refOptions, models, isModelEntry, isParamEntry, addParamEntry, paramDefOptions, fillParamValue, addModelParameter, modelOptions, paramNameOptions, editProbes, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, modelOptions, paramNameOptions, editProbes, isSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
-    partAc, setPartAc, partAcKnown, sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
-    addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
+    sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
+    analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     probeCopyCandidates, parameterCopyCandidates, sourceCopyCandidates, copyProbes, copyParameters, copySources,
   };
 }

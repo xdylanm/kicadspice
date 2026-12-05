@@ -198,6 +198,48 @@ h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); 
 .insert-zone:hover::before { opacity: 1; }
 .insert-zone:hover .insert-bubble { display: inline-flex; }
 .probe-message { margin-top: 3px; padding: 1px 4px; font-size: 12px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-text); }
+/* Parameter grid: handle | kind | target | setting = value | remove, one 12px line per setting,
+   thin separators between entries. Fixed columns share widths so flex columns line up across lines. */
+.pgrid { position: relative; font-size: 12px; }
+.pentry { position: relative; border-bottom: 1px solid var(--border); }
+.pentry.dragged { opacity: .4; }
+.pline { display: flex; align-items: center; min-height: 22px; gap: 2px; }
+.pcell { min-width: 0; display: flex; align-items: center; }
+.phandle-cell { flex: 0 0 14px; }
+.pkind { flex: 0 0 20px; }
+.ptarget { flex: 1.15 1 0; position: relative; }
+.pname { flex: 1 1 0; }
+.peq { flex: 0 0 10px; justify-content: center; color: var(--muted); }
+.pvalue { flex: 1 1 0; gap: 2px; border-radius: 4px; }
+.premove { flex: 0 0 20px; }
+.pcell .combo { flex: 1 1 auto; min-width: 0; display: block; }
+.pcell input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; border-color: transparent; background: transparent;
+  padding: 2px 4px; font-size: 12px; color: var(--text); text-overflow: ellipsis; }
+.pcell input:not([type="checkbox"]):hover:not(:disabled) { border-color: var(--border); }
+.pcell input:not([type="checkbox"]):focus { border-color: var(--border); background: var(--bg); }
+.pvalue .ac-mag, .pvalue .ac-phase { flex: 1 1 0; }
+.pvalue input.ac-mag, .pvalue input.ac-phase { padding: 2px; } /* after .pcell input, same specificity */
+.pvalue .angle { flex: none; color: var(--muted); }
+.fixed-name { padding: 0 5px; color: var(--muted); }
+.padd { border-bottom: 0; }
+.phandle, .premove button, .entry-actions button { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
+  display: inline-flex; justify-content: center; }
+.phandle { cursor: grab; width: 14px; }
+.premove button { width: 20px; }
+.phandle:hover:not(:disabled), .premove button:hover:not(:disabled), .entry-actions button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.kind-badge { appearance: none; -webkit-appearance: none; width: 18px; height: 16px; padding: 0; border: 0; border-radius: 4px; text-align: center; text-align-last: center;
+  font-size: 11px; font-weight: 600; background: var(--chip); color: var(--muted); cursor: pointer; }
+.kind-badge.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+/* An entry's reset and remove sit in the target cell's right end, shown on hover or focus. */
+.entry-actions { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; padding-left: 2px; background: var(--bg); opacity: 0; }
+.pentry:hover .entry-actions, .pentry:focus-within .entry-actions, .entry-actions:focus-within { opacity: 1; }
+.pentry:hover .ptarget input, .pentry:focus-within .ptarget input { padding-right: 34px; }
+.pvalue.warn { background: var(--warn-bg); outline: 1px solid var(--warn-text); }
+.pvalue.warn input { color: var(--warn-text); }
+.pcell .combo.warn input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.drop-bar { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--accent); pointer-events: none; z-index: 3; }
+body.dragging-entry, body.dragging-entry * { cursor: grabbing !important; user-select: none; }
+.combo-list li .note { float: right; margin-left: 10px; color: var(--muted); font-size: 11px; }
 .param { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .param .row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
 .param .kv { margin-left: 24px; }

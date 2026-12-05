@@ -1,6 +1,6 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters,
+import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, useStudyEditors, useSimulatorEditor, withoutBlankParameters,
   analysisSummary, probesSummary, parametersSummary, sourcesSummary } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
@@ -68,7 +68,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -214,75 +214,7 @@ const App = {
 
           <ConfigSection id="parameters" title="Parameters" :summary="parametersSummary(study)" :collapsed="collapsedSections.has('parameters')" @toggle="toggleSection">
             <template #actions><CopyFrom label="Copy parameters from" :candidates="parameterCopyCandidates" @pick="copyInto('parameters', copyParameters, $event)" /></template>
-          <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
-            <template v-if="isModelEntry(p)">
-              <div class="row">
-                <Combo v-model="p.model" :options="modelOptions(i)" placeholder="model (e.g. __RV1)" label="model" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
-                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><Icon name="restore_page"/></button>
-                <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
-                <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
-              </div>
-              <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
-                <Combo :model-value="name" :options="paramNameOptions(p, name)" placeholder="name" label="param name" commit-on-blur @commit="renameParam(p, name, $event)"
-                  :class="{ warn: missingName(name, setting) }" :title="missingName(name, setting) ? NAME_HINT : ''" />
-                <span>=</span>
-                <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting"
-                  :class="{ warn: missingSetting(name, setting) }" :title="missingSetting(name, setting) ? SETTING_HINT : ''">
-                <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
-              </div>
-            </template>
-            <template v-else-if="isParamEntry(p)">
-              <div class="row">
-                <Combo v-model="p.param" :options="paramDefOptions(i)" placeholder=".param name (e.g. R_base)" label=".param name" commit-on-blur @commit="(text, was) => fillParamValue(p, text, was)"
-                  :class="{ warn: missingName(p.param, p.value) }" :title="missingName(p.param, p.value) ? NAME_HINT : ''" />
-                <input class="value" v-model="p.value" placeholder="value (e.g. 10k or {2*n})" aria-label=".param value"
-                  :class="{ warn: missingSetting(p.param, p.value) }" :title="missingSetting(p.param, p.value) ? SETTING_HINT : ''">
-                <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore value to netlist value" aria-label="Restore value to netlist value"><Icon name="restore_page"/></button>
-                <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
-              </div>
-            </template>
-            <template v-else>
-            <div class="row">
-              <Combo v-model="p.ref" :options="refOptions(i)" placeholder="ref (e.g. R1)" label="ref" commit-on-blur @commit="(text, was) => autopopulateEntry(p, text, was)" />
-              <button v-if="canReset(p)" class="reset-params" @click="resetEntry(p)" :disabled="resetIsNoop(p)" title="Restore params to netlist values" aria-label="Restore params to netlist values"><Icon name="restore_page"/></button>
-              <button @click="study.parameters.splice(i, 1)" title="Remove parameter entry" aria-label="Remove parameter entry"><Icon name="delete"/></button>
-            </div>
-            <div class="row">
-              <input v-if="showValue(p)" class="value" :value="p.value ?? ''" @input="setValue(p, $event.target.value)" placeholder="value (e.g. 47k)" aria-label="value"
-                :class="{ warn: isSource(p.ref) }" :title="isSource(p.ref) ? 'V and I elements are set with DC/AC; clear this to remove it.' : ''">
-              <template v-if="showSource(p)">
-                <label class="src" :class="{ warn: !isSource(p.ref) }"
-                  :title="isSource(p.ref) ? '' : 'Only V and I elements take DC/AC; netlistmod will reject this. Clear it to remove.'">
-                  DC
-                  <input :value="sourceValue(p, 'dc')" @input="setSource(p, 'dc', $event.target.value)" placeholder="DC" aria-label="DC">
-                </label>
-                <template v-if="partAcKnown(p)">
-                  <label class="src" :class="{ warn: !isSource(p.ref) }"
-                    :title="isSource(p.ref) ? '' : 'Only V and I elements take DC/AC; netlistmod will reject this. Clear it to remove.'">
-                    AC
-                    <input :value="partAc(p, 'mag')" @input="setPartAc(p, 'mag', $event.target.value)" placeholder="AC" aria-label="AC">
-                  </label>
-                  <label class="src" :class="{ warn: !isSource(p.ref) }" title="AC phase in degrees">phase
-                    <input :value="partAc(p, 'phase')" @input="setPartAc(p, 'phase', $event.target.value)" :disabled="!partAc(p, 'mag')"
-                      placeholder="0" aria-label="AC phase"></label>
-                </template>
-                <span v-else class="badge warn" title="This AC value is preserved but not editable here.">AC</span>
-              </template>
-              <button @click="addParam(p)" :disabled="p.params && '' in p.params">+ param</button>
-            </div>
-            <div class="row kv" v-for="(setting, name) in p.params || {}" :key="name">
-              <input :value="name" @change="renameParam(p, name, $event.target.value)" placeholder="name" aria-label="param name"
-                :class="{ warn: missingName(name, setting) }" :title="missingName(name, setting) ? NAME_HINT : ''">
-              <span>=</span>
-              <input :value="setting" @input="p.params[name] = $event.target.value" placeholder="setting" aria-label="param setting"
-                :class="{ warn: missingSetting(name, setting) }" :title="missingSetting(name, setting) ? SETTING_HINT : ''">
-              <button @click="removeParam(p, name)" :title="'Remove param ' + name" :aria-label="'Remove param ' + name"><Icon name="remove"/></button>
-            </div>
-            </template>
-          </div>
-          <button @click="addParameter">+ Add parameter</button>
-          <button @click="addModelParameter">+ Add model parameter</button>
-          <button @click="addParamEntry">+ Add .param</button>
+          <ParameterGrid :entries="study.parameters || []" :editors="parameterEditors" @edit="editParameters" />
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'parameters'" :prompt="copyPrompt" @close="copyPrompt = null" />
           </ConfigSection>
 
@@ -398,8 +330,6 @@ const App = {
     const conflict = ref(false);
     const message = ref("");
     const messageKind = ref("error");
-    const NAME_HINT = "This param has a setting but no name: name it, or clear the setting to leave it out.";
-    const SETTING_HINT = "This param has a name but no setting: give it one, or clear the name to leave it out.";
     const panels = reactive(loadPanels());
     const dragging = ref("");
     const copyPrompt = ref(null);
@@ -673,7 +603,6 @@ const App = {
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
-      NAME_HINT, SETTING_HINT, missingName, missingSetting,
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
@@ -682,7 +611,7 @@ const App = {
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf,
-      ...editors, ...simulatorEditor,
+      ...editors, ...simulatorEditor, parameterEditors: editors,
     };
   },
 };

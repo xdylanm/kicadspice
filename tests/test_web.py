@@ -375,8 +375,7 @@ def test_editors_define_param_entry_helpers():
     assert "function fillParamValue(parameter, text, was)" in src
     fill = src[src.index("function fillParamValue"):src.index("function fillParamValue") + 400]
     assert "sameName(was.trim(), text.trim())" in fill and '(parameter.value ?? "") !== ""' in fill
-    assert 'parameters.push({ param: "", value: "" })' in src
-    for name in ("isParamEntry", "addParamEntry", "paramDefOptions", "fillParamValue"):
+    for name in ("isParamEntry", "paramDefOptions", "fillParamValue"):
         assert name in src[src.index("return {", src.index("function useStudyEditors") if "function useStudyEditors" in src else 0):]
 
 
@@ -434,17 +433,30 @@ def test_param_entry_reset_and_undo_use_value():
     assert "before: parameter.value" in src and "if (isParamEntry(entry)) entry.value = step.before;" in src
 
 
-def test_param_entry_template_and_add_button():
-    import re
-    src = _static("app.js")
-    assert '<button @click="addParamEntry">+ Add .param</button>' in src
-    start = src.index('<template v-else-if="isParamEntry(p)">')
-    block = src[start:src.index("</template>", start)]
-    assert 'v-model="p.param"' in block and 'paramDefOptions(i)' in block and "commit-on-blur" in block
-    assert "fillParamValue(p, text, was)" in block and 'v-model="p.value"' in block
-    assert 'title="Restore value to netlist value" aria-label="Restore value to netlist value"' in block
-    assert block.index("reset-params") < block.index("Remove parameter entry")
-    assert not re.search(r"aria-label=\"(DC|AC)\"|\+ param", block)
+def _parameter_grid_template():
+    src = _static("editors.js")
+    start = src.index("export const ParameterGrid")
+    return src[start:src.index("</div>`,", start)]
+
+
+def test_parameter_grid_replaces_the_add_buttons():
+    app = _static("app.js")
+    assert '<ParameterGrid :entries="study.parameters || []" :editors="parameterEditors" @edit="editParameters" />' in app
+    for gone in ("+ Add parameter", "+ Add model parameter", "+ Add .param", "+ param<", 'class="param"', "addParamEntry"):
+        assert gone not in app, gone
+    grid = _parameter_grid_template()
+    assert 'placeholder="+ target"' in grid and ':notes="editors.addRowOptions.value.notes"' in grid
+    assert 'placeholder="+ setting"' in grid and '<span v-if="line.fixed" class="fixed-name">value</span>' in grid
+
+
+def test_parameter_grid_entry_controls():
+    grid = _parameter_grid_template()
+    assert 'class="kind-badge"' in grid and ':disabled="blocked(entry, k)"' in grid
+    assert ":aria-label=\"'Kind of' + (label(entry) || ' entry')\"" in grid
+    assert ":aria-label=\"'Move entry' + label(entry)\"" in grid and '@keydown="handleKey(i, $event)"' in grid
+    assert ":aria-label=\"'Remove entry' + label(entry)\"" in grid
+    assert ":aria-label=\"'Remove setting ' + line.name\"" in grid
+    assert 'aria-label="AC phase" title="AC phase in degrees"' in grid and "&ang;" in grid
 
 
 def test_add_study_starts_with_the_netlists_params_only():
@@ -1136,7 +1148,7 @@ def test_icons_module_is_served(client):
 def _probe_table_template():
     src = _static("editors.js")
     start = src.index("export const ProbeTable")
-    return src[start:src.index("export const CopyPrompt", start)]
+    return src[start:src.index("</div>`,", start)]
 
 
 def test_probe_rows_use_close_and_bubble_uses_add_circle():
@@ -1176,13 +1188,13 @@ def test_combo_blank_commit_and_escape_revert_are_opt_in():
     assert "if (this.revertOnEscape) {" in src
 
 
-def test_param_remove_buttons_use_remove_and_entry_buttons_keep_delete():
+def test_param_grid_icons_remove_setting_delete_entry_and_drag():
     import re
-    src = _static("app.js")
-    params = re.findall(r"""@click="removeParam\(p, name\)"[^>]*aria-label="'Remove param ' \+ name"><Icon name="(\w+)"/>""", src)
-    assert len(params) == 2 and set(params) == {"remove"}
-    entries = re.findall(r'aria-label="Remove parameter entry"><Icon name="(\w+)"/>', src)
-    assert entries and set(entries) == {"delete"}
+    grid = _parameter_grid_template()
+    icon_after = lambda marker: re.search(re.escape(marker) + r'[^<]*?><Icon name="(\w+)"/>', grid, re.S).group(1)
+    assert icon_after(":aria-label=\"'Remove setting ' + line.name\"") == "remove"
+    assert icon_after(":aria-label=\"'Remove entry' + label(entry)\"") == "delete"
+    assert icon_after('@keydown="handleKey(i, $event)"') == "drag_indicator"
 
 
 def _css_rules(css):
@@ -1190,13 +1202,11 @@ def _css_rules(css):
     return re.findall(r"([^{}]+)\{([^{}]*)\}", css)
 
 
-def test_reset_button_precedes_delete_button_in_param_entry_rows():
-    src = _static("app.js")
-    starts = [i for i in range(len(src)) if src.startswith('class="reset-params"', i)]
-    assert len(starts) == 3
-    for i in starts:
-        tail = src[i:src.index("</div>", i)]
-        assert "Remove parameter entry" in tail
+def test_reset_button_precedes_remove_entry_button():
+    grid = _parameter_grid_template()
+    actions = grid[grid.index('<span class="entry-actions">'):]
+    assert actions.index('class="reset-params"') < actions.index('class="remove-entry"')
+    assert ':title="resetTitle(entry)" :aria-label="resetTitle(entry)"><Icon name="restore_page"/>' in actions
 
 
 def test_running_status_icon_spins_only_without_reduced_motion():
@@ -1222,8 +1232,10 @@ def test_blank_params_are_highlighted_and_left_out_of_saves():
     # rows that are wholly blank.
     app = _static("app.js")
     assert "config: withoutBlankParameters(config.value)" in app
-    assert app.count(":class=\"{ warn: missingName(") == 3 and app.count(":class=\"{ warn: missingSetting(") == 3
-    assert ".param .combo.warn input" in _static("app.css")
+    src = _static("editors.js")
+    assert 'if (line.slot === "param" && missingName(line.name, text)) return NAME_HINT;' in src
+    assert ':class="{ warn: !!lineWarning(entry, line) }" :title="lineWarning(entry, line)"' in src
+    assert ".pcell .combo.warn input" in _static("app.css")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -1446,3 +1458,133 @@ console.log(JSON.stringify(r));
     assert out == ["changed", ["/in", "/out", "/mid"], "changed", ["/top", "/in", "/out"],
                    "changed", ["/in", "/mid", "/out"], "duplicate", ["R1"], "empty", ["R1"],
                    "/OUT is already a voltage probe", "r1 is already a current probe"]
+
+
+def test_combo_notes_are_opt_in_labels():
+    combo = _combo_src()
+    assert "notes: { type: Object, default: null }" in combo
+    assert '{{ option }}<span v-if="notes && notes[option]" class="note">{{ notes[option] }}</span>' in combo
+
+
+@needs_node
+def test_entry_settings_lines_in_applied_order(tmp_path):
+    out = _run_editors(tmp_path, """
+const show = (e) => m.entrySettings(e).map((l) => [m.kindLetter(e), l.name, l.slot, !!l.fixed, !!l.ambiguous, m.settingText(e, l) ?? null]);
+console.log(JSON.stringify([
+  show({ ref: "XRV1", params: { pos: "0" } }),
+  show({ ref: "V1", dc: "5", ac: { mag: "1", phase: "90" } }),
+  show({ model: "__RV1", params: { position: "0.2" } }),
+  show({ param: "R_base", value: "10k" }),
+  show({ ref: "R1", params: { tc1: "1m" }, value: "47k" }),
+  show({ ref: "V1", Dc: "5", params: { ac: "1" } }),
+  show({ model: "M", params: { dc: "1" } }),
+]));
+""")
+    assert out == [
+        [["E", "pos", "param", False, False, "0"]],
+        [["E", "dc", "dc", False, False, "5"], ["E", "ac", "ac", False, False, {"mag": "1", "phase": "90"}]],
+        [["M", "position", "param", False, False, "0.2"]],
+        [["P", "value", "value", True, False, "10k"]],
+        [["E", "value", "value", False, False, "47k"], ["E", "tc1", "param", False, False, "1m"]],
+        [["E", "dc", "dc", False, False, "5"], ["E", "ac", "param", False, True, "1"]],
+        [["M", "dc", "param", False, False, "1"]],
+    ]
+
+
+@needs_node
+def test_rename_add_remove_settings(tmp_path):
+    out = _run_editors(tmp_path, """
+const line = (e, name) => m.entrySettings(e).find((l) => l.name === name);
+const r = [];
+let e = { ref: "XRV1", params: { R: "100k", POS: "0.2" } };
+r.push(m.renameSetting(e, line(e, "R"), "pos"), JSON.stringify(e));
+r.push(m.renameSetting(e, line(e, "R"), "Rx"), JSON.stringify(e));          // renamed in place, order kept
+e = { ref: "V1", params: { DC2: "5" } };
+r.push(m.renameSetting(e, line(e, "DC2"), "dc"), JSON.stringify(e));       // into the key
+e = { ref: "R1", value: "47k", params: { a: "1" } };
+r.push(m.renameSetting(e, line(e, "value"), "w"), JSON.stringify(e));      // out to params, at the end
+r.push(m.renameSetting(e, line(e, "a"), ""), JSON.stringify(e));           // blank param name allowed
+e = { ref: "V1", Dc: "5" };
+r.push(m.renameSetting(e, line(e, "dc"), " "), JSON.stringify(e));         // refused
+r.push(m.renameSetting({ param: "n", value: "2" }, { key: "slot:value", slot: "value", name: "value", fixed: true }, "x"));
+e = { ref: "V1" };
+r.push(m.addSetting(e, "ac"), m.addSetting(e, "tc1"), m.addSetting(e, "AC"), m.addSetting(e, " "), JSON.stringify(e));
+e = { model: "M" };
+r.push(m.addSetting(e, "dc"), JSON.stringify(e));                          // a param on a model
+e = { ref: "X", params: { a: "1" }, Dc: "5" };
+m.removeSetting(e, line(e, "a")); m.removeSetting(e, line(e, "dc"));
+r.push(JSON.stringify(e));
+e = { ref: "V1", Dc: "5" };
+m.setSettingText(e, line(e, "dc"), ""); r.push(JSON.stringify(e));        // kept as "", key spelling kept
+e = { ref: "V1" };
+m.setSettingAc(e, "phase", "90"); m.setSettingAc(e, "mag", "1"); m.setSettingAc(e, "phase", "90"); r.push(JSON.stringify(e));
+m.setSettingAc(e, "mag", ""); r.push(JSON.stringify(e));
+console.log(JSON.stringify(r));
+""")
+    assert out == [
+        "duplicate", '{"ref":"XRV1","params":{"R":"100k","POS":"0.2"}}',
+        "changed", '{"ref":"XRV1","params":{"Rx":"100k","POS":"0.2"}}',
+        "changed", '{"ref":"V1","dc":"5"}',
+        "changed", '{"ref":"R1","params":{"a":"1","w":"47k"}}',
+        "changed", '{"ref":"R1","params":{"":"1","w":"47k"}}',
+        "refused", '{"ref":"V1","Dc":"5"}',
+        "refused",
+        "changed", "changed", "duplicate", "empty", '{"ref":"V1","ac":"","params":{"tc1":""}}',
+        "changed", '{"model":"M","params":{"dc":""}}',
+        '{"ref":"X"}',
+        '{"ref":"V1","Dc":""}',
+        '{"ref":"V1","ac":{"mag":"1","phase":"90"}}',
+        '{"ref":"V1","ac":""}',
+    ]
+
+
+@needs_node
+def test_entry_kinds_resolve_block_and_convert(tmp_path):
+    out = _run_editors(tmp_path, """
+const net = { available: true, components: ["R1", "XRV1"], models: { __RV1: [] }, param_defs: { R_base: "10k", r1: "1" } };
+const r = [];
+r.push(m.resolveKinds("r1", net), m.resolveKinds("__rv1", net), m.resolveKinds("gain", net), m.resolveKinds("R1", { available: false }));
+r.push(m.kindForNewTarget("r1", undefined, net), m.kindForNewTarget("__RV1", undefined, net), m.kindForNewTarget("gain", undefined, net),
+       m.kindForNewTarget("R_base", "E", net), m.kindForNewTarget("R1", undefined, null));
+r.push(m.kindBlockers({ ref: "XRV1", params: { R: "1" } }, "M"), m.kindBlockers({ ref: "XRV1", params: { R: "1" } }, "P"));
+r.push(m.kindBlockers({ ref: "V1", value: "1", dc: "2", ac: "" }, "M"), m.kindBlockers({ ref: "V1", value: "1", dc: "2" }, "P"));
+r.push(m.kindBlockers({ model: "M", params: { a: "1" } }, "P"), m.kindBlockers({ param: "k", value: "3" }, "M"), m.kindBlockers({ param: "k", value: "" }, "M"));
+const conv = (e, k) => { m.convertEntry(e, k); return JSON.stringify(e); };
+r.push(conv({ param: "R1", value: "" }, "E"), conv({ param: "R1", value: "5" }, "E"), conv({ ref: "R1", value: "47k" }, "P"),
+       conv({ ref: "R1" }, "P"), conv({ ref: "X", params: { a: "1" } }, "M"), conv({ model: "M", params: { a: "1" } }, "E"),
+       conv({ param: "k", value: "" }, "M"), conv({ ref: "V1", dc: "" }, "M"));
+console.log(JSON.stringify(r));
+""")
+    assert out == [
+        ["E", "P"], ["M"], [], [],
+        "E", "M", "P", "E", "P",
+        [], ["R"],
+        ["value", "dc"], ["dc"],
+        ["a"], ["value"], [],
+        '{"ref":"R1"}', '{"ref":"R1","value":"5"}', '{"param":"R1","value":"47k"}',
+        '{"param":"R1","value":""}', '{"model":"X","params":{"a":"1"}}', '{"ref":"M","params":{"a":"1"}}',
+        '{"model":"k"}', '{"model":"V1"}',
+    ]
+
+
+@needs_node
+def test_move_entry_between_boundaries(tmp_path):
+    out = _run_editors(tmp_path, """
+const run = (from, to) => { const l = ["a", "b", "c", "d"]; const moved = m.moveEntry(l, from, to); return [moved, l.join("")]; };
+console.log(JSON.stringify([run(2, 0), run(0, 4), run(1, 3), run(3, 1), run(1, 1), run(1, 2), run(0, 5)]));
+""")
+    assert out == [[True, "cabd"], [True, "bcda"], [True, "acbd"], [True, "adbc"], [False, "abcd"], [False, "abcd"], [False, "abcd"]]
+
+
+@needs_node
+def test_without_blank_parameters_drops_blank_part_keys(tmp_path):
+    out = _run_editors(tmp_path, """
+const cfg = { studies: [{ id: "a", parameters: [
+  { ref: "V1", Dc: "", ac: "", value: " " },
+  { ref: "V2", dc: "5", ac: "" },
+  { param: "k", value: "" },
+  { model: "M", params: { value: "" , x: "1"} },
+] }] };
+console.log(JSON.stringify(m.withoutBlankParameters(cfg).studies[0].parameters));
+""")
+    assert out == [{"ref": "V2", "dc": "5"}, {"param": "k", "value": ""}, {"model": "M", "params": {"value": "", "x": "1"}}]

@@ -62,12 +62,12 @@ The old `setValue`/`setSource` stay, because harness sources still use `setSourc
 - Emits: `edit(fn)`, with `fn(list)` applied to the study's (created-if-missing) `parameters` array, as with probes. Edits to an existing entry mutate that entry's reactive object directly through the helpers, the way the current template does. Structural changes (add, remove, move) go through `edit`, so the array is created only when needed and a no-op stays clean.
 - Local state: `focusedEntry` (which entry shows its "+ setting" line), `drag`, `message`.
 
-**Layout.** A CSS grid on the container with `grid-template-columns: 14px 18px minmax(0,1.1fr) minmax(0,1fr) 10px minmax(0,1fr) 20px`, where each line is `display: contents`. This lines up columns across entries without a `<table>`, and it allows a full-width separator and a drag bar per entry.
-- An entry is a wrapper whose `:focus-within` drives the "+ setting" line. The wrapper uses `display: contents` too, plus an absolutely positioned separator via its first cell.
-- If `display: contents` causes accessibility trouble, the fallback is a per-line flex row with fixed column widths shared through CSS variables. The visible result is the same.
-- At 280px the value column is about 60px. `ac` splits it into magnitude and `∠` phase inputs of about 28px each, which fits short values (`1`, `90`), and longer values scroll within the input.
+**Layout.** Each line is a flex row with the same cells: fixed `14px` handle, `20px` badge, `10px` `=` and `20px` remove, and flexible target (`1.15`), name (`1`) and value (`1`) cells with `flex-basis: 0`. Every line spans the same width, so the columns line up across entries without a `<table>` or `display: contents`. Each entry is a positioned wrapper, which carries the separator and lets the drag bar and the hover actions be placed absolutely.
+- At 280px the value column is about 55px. `ac` splits it into magnitude and `∠` phase inputs of about 22px each, with 2px padding so a two-character phase like `90` fits. Longer values scroll within the input.
 
-**Focus visibility of the "+ setting" line.** It's tracked with `focusin`/`focusout` on each entry wrapper and stored in `focusedEntry`, with the leave check deferred one tick so moving between the entry's own inputs doesn't flicker. CSS `:focus-within` alone can't keep the line rendered while its own Combo list is being clicked; Combo already uses `mousedown.prevent`, so focus stays put.
+**Line keys.** Lines are rendered with a positional key for params (`param#<n>`), so renaming a param keeps its inputs mounted and Tab out of the name cell keeps focus. `data-line` still carries the name-based key, for lookups such as focusing a new setting's value.
+
+**Focus visibility of the "+ setting" line.** It's tracked with `focusin`/`focusout` on each entry wrapper and stored as the entry's id in `focused` (an id, because an entry object stored in component data comes back as a reactive proxy and would never compare equal), with the leave check deferred one tick so moving between the entry's own inputs doesn't flicker. CSS `:focus-within` alone can't keep the line rendered while its own Combo list is being clicked; Combo already uses `mousedown.prevent`, so focus stays put.
 
 **Entry actions overlay.** The reset and remove buttons are absolutely positioned inside the target cell, at its right edge, with `opacity: 0`. They become visible on `.entry:hover`, on `.entry:focus-within`, and when a button itself has `:focus-visible`. The target input gets extra right padding only while they show, so text doesn't run under them.
 
@@ -84,11 +84,10 @@ The old `setValue`/`setSource` stay, because harness sources still use `setSourc
 
 **Add-row commit.** `kindForNewTarget` picks the kind. The new entry is created (`{ref}`, `{model}` or `{param, value: ""}`) and appended through `edit`. Then `autopopulateEntry(entry, name)` or `fillParamValue(entry, name)` runs with `was` undefined, which is the existing "commit of a new target" path. Focus then moves on `nextTick` to the new entry's first value input or its "+ setting" input.
 
-**Removing old code.** These go: `addParameter`, `addModelParameter`, `addParamEntry`, `addParam`, the `.param` box CSS, and the part-only `setValue` path (`setSource` stays for sources). `renameParam`/`removeParam` are folded into the helpers.
+**Removing old code.** These go: `addParameter`, `addModelParameter`, `addParamEntry`, `addParam`, `renameParam` and `removeParam`. The part-only `setValue`, `setSource`, `sourceValue`, `showValue`, `showSource` and `partAc`/`setPartAc`/`partAcKnown` go too, since harness sources use their own `dcValue`/`setDc`/`setSourceAc`. `acKnown` and `acPart` move to module level, because the grid uses them. The `.param` box CSS stays until `compact-sources`, since the source rows still use it.
 
 ## Risks / Trade-offs
 
-- [`display: contents` has had accessibility bugs (lost roles) in older browsers] → The grid uses plain `div`s and inputs with their own accessible names, so no table semantics are lost. The fallback layout is noted above.
 - [The hidden entry actions are less discoverable than today's always-visible buttons] → This was accepted in the explore session. They show on hover and focus, they're in the tab order, and each has a tooltip.
 - [Empty `value`/`dc`/`ac` now stay in the editor as `""`, so a config edited and saved has the same file content but the in-memory config differs from a fresh load] → It's only visible as the warned line until reload. Unsaved-edit detection compares the in-memory JSON, so clearing a value and saving leaves no false "unsaved" marker, because the snapshot is taken from the in-memory config.
 - [Typed free text defaults to `P`, so with the netlist unavailable, typing `R1` makes a `.param`] → This was the user's chosen rule. The badge picker fixes it in one step, and the mismatch warning shows it once the netlist is back.
