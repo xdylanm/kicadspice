@@ -212,6 +212,16 @@ const SLOTS = ["value", "dc", "ac"];
 export const VALUE_LABEL = "[value]";
 const settingName = (text) => { const t = String(text ?? "").trim(); return t.toLowerCase() === VALUE_LABEL ? "value" : t; };
 const KIND_KEY = { E: "ref", M: "model", P: "param" };
+// The source table's add row: append a V source named `name` (trimmed), negative net GND, no DC.
+// Returns its index, or -1 (and changes nothing) for a blank name.
+export function appendSource(study, name) {
+  const text = (name ?? "").trim();
+  if (!text) return -1;
+  if (!study.sources) study.sources = [];
+  study.sources.push({ name: text, type: "V", nets: ["", "GND"] });
+  return study.sources.length - 1;
+}
+
 export const KIND_WORD = { E: "part", M: "model", P: ".param" };
 const slotKeys = (entry, slot) => Object.keys(entry).filter((k) => k.toLowerCase() === slot);
 const plainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -1178,10 +1188,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     && !GROUND.has(net.toLowerCase()) && !nets.value.some((n) => sameName(n, net));
   const nameClash = (source) => (source.name && netlist.value && netlist.value.available
     ? components.value.find((c) => sameName(c, "V" + source.name)) : undefined);
-  function addSource() {
-    if (!study.value.sources) study.value.sources = [];
-    study.value.sources.push({ name: "", type: "V", nets: ["", "GND"] });
-  }
+  const addSource = (name) => appendSource(study.value, name);
   function removeSource(index) {
     study.value.sources.splice(index, 1);
     if (!study.value.sources.length) delete study.value.sources;

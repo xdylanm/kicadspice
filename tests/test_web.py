@@ -1088,12 +1088,15 @@ def test_css_src_inputs_reset_to_field_typography():
 
     css = (resources.files("kicadspice.web") / "static" / "app.css").read_text()
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-    reset = [body for sel, body in rules
-             if ".param .src input:not([type=\"checkbox\"])" in sel and ".analysis .src input:not([type=\"checkbox\"])" in sel]
+    reset = [body for sel, body in rules if ".analysis .src input:not([type=\"checkbox\"])" in sel and "font-size" in body]
     assert reset, "missing .src text-input reset rule"
     assert "font-size: 14px" in reset[0] and "color: var(--text)" in reset[0]
-    warn = [body for sel, body in rules if ".param .src.warn input" in sel]
+    # source table cells: 12px, normal text colour, warning colours kept
+    cells = [body for sel, body in rules if ".sfields input" in sel and "font-size" in body]
+    assert cells and "font-size: 12px" in cells[0] and "color: var(--text)" in cells[0]
+    warn = [body for sel, body in rules if ".sfields input.warn" in sel]
     assert warn and "color: var(--warn-text)" in warn[0]
+    assert not re.search(r"(^|[\s,}])\.param\b", css), "the old .param box styles are gone"
 
 
 # --- Material Symbols icons ------------------------------------------------
@@ -1419,7 +1422,7 @@ def test_collapsed_sections_are_remembered_per_browser():
     assert 'const SECTIONS_KEY = "kicadspice:sections";' in app
     assert "saveJSON(SECTIONS_KEY" in app and "filter((id) => SECTION_IDS.includes(id))" in app
     # copying expands the section it copies into
-    assert "function copyInto(id, copy, studyId) { collapsedSections.delete(id); copy(studyId); }" in app
+    assert "function copyInto(id, copy, studyId) { collapsedSections.delete(id); focusedSource.value = null; copy(studyId); }" in app
 
 
 def test_copy_from_is_an_icon_menu():
@@ -1624,3 +1627,36 @@ def test_add_row_fills_a_new_parts_netlist_value():
     assert "if (value !== null) created.value = value;" in grid
     assert grid.index("created.value = value") < grid.index("this.editors.autopopulateEntry(created, name)")
     assert "netlist.value.values" in src and "partValue," in src
+
+
+@needs_node
+def test_append_source_from_the_add_row(tmp_path):
+    out = _run_editors(tmp_path, """
+const empty = {};
+const a = m.appendSource(empty, "  in ");
+const some = {sources: [{name: "p12", type: "V", nets: ["/P", "GND"], DC: 12}]};
+const b = m.appendSource(some, "clk");
+const blank = {};
+const c = m.appendSource(blank, "   ");
+console.log(JSON.stringify({a, empty, b, some, c, blank}));
+""")
+    assert out["a"] == 0 and out["empty"] == {"sources": [{"name": "in", "type": "V", "nets": ["", "GND"]}]}
+    assert out["b"] == 1 and out["some"]["sources"][1] == {"name": "clk", "type": "V", "nets": ["", "GND"]}
+    assert out["some"]["sources"][0]["DC"] == 12
+    assert out["c"] == -1 and out["blank"] == {}
+
+
+def test_sources_are_one_table():
+    app = _static("app.js")
+    sources = app[app.index('<ConfigSection id="sources"'):app.index("</ConfigSection>", app.index('<ConfigSection id="sources"'))]
+    assert '<div class="stable">' in sources and 'class="shead"' in sources
+    for head in ("<span>name</span>", "<span>+ net</span>", "<span>&minus; net</span>", "<span>DC</span>", "<span>AC</span>", "&ang;</span>"):
+        assert head in sources
+    assert ':data-source="i"' in sources and 'placeholder="+ source"' in sources
+    assert "+ Add source" not in app and 'class="param source"' not in app
+    # the stimulus line shows for a stimulus, or while the source holds focus
+    assert 'v-if="s.stimulus || focusedSource === i" class="sstim"' in sources
+    assert "'DC of ' + (s.name || 'source')" in sources and "'AC phase of ' + (s.name || 'source')" in sources
+    assert 'class="badge warn ac-span"' in sources
+    assert ".sfields .ac-span { grid-column: span 2;" in _static("app.css")
+    assert "editors.addSource(newSourceName.value)" in app and '.net-pos input' in app

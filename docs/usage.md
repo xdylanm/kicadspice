@@ -630,15 +630,27 @@ In the UI:
    checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or
    Linear), `points` (labelled per decade, per octave or in total), `fstart` and
    `fstop`. Values you don't touch are saved exactly as loaded.
-4. **Test harness sources** (op, tran and ac studies): add rows with a name, a positive and
-   a negative net (default `GND`), a DC value (any SPICE value, e.g. `12` or
-   `450m`) and, for `ac` studies, an AC magnitude and phase. The **Copy sources from…** icon merges another study's sources into this
+4. **Test harness sources** (op, tran and ac studies): one table with the
+   columns name, + net, − net, DC, AC and ∠, one line per source:
+
+   ```
+   name   + net       − net   DC    AC   ∠
+   p12    /VBUS_+12   GND     12
+   clk    /CLK        GND     0
+     PULSE ▾  PULSE(0 5 1u …)  ~~~~  ⤢
+   + source
+   ```
+
+   Type a name in **+ source** to add one (negative net `GND`; focus moves to
+   its + net). DC takes any SPICE value (`12`, `450m`); AC and its phase
+   (degrees) are used by `ac` studies. The **Copy sources from…** icon merges another study's sources into this
    one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
    `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
-   with a netlist element, is highlighted as a warning (not blocking). Each row's
-   function picker sets a stimulus (or **DC only**); the row then shows a
-   one-line summary such as `PULSE(0 5 1u …)` (hover for the full text) and a
-   sparkline. **&#9656;** opens one source at a time: a grid of its parameters
+   with a netlist element, is highlighted as a warning (not blocking). A source
+   with a stimulus has a second line with its function picker, a one-line
+   summary such as `PULSE(0 5 1u …)` (hover for the full text) and a
+   sparkline. For a DC-only source, click into any of its cells to show its
+   **DC only** picker and choose a function. The expand button opens one source at a time, below its lines: a grid of its parameters
    in SPICE order (`*` required, the placeholder shows the default), with an
    empty parameter that must be set highlighted. A `PWL` source edits a list
    of time/value points; **Import…** reads a two-column text or CSV file in the

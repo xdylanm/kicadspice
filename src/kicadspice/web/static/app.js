@@ -220,40 +220,40 @@ const App = {
 
           <ConfigSection id="sources" title="Test harness sources" :summary="sourcesSummary(study)" :collapsed="collapsedSections.has('sources')" @toggle="toggleSection">
             <template #actions><CopyFrom label="Copy sources from" :candidates="sourceCopyCandidates" @pick="copyInto('sources', copySources, $event)" /></template>
-          <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">
-            <div class="row">
-              <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" aria-label="source name" class="src-name"
-                :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : ''">
+          <div class="stable">
+          <div class="shead"><span>name</span><span>+ net</span><span>&minus; net</span><span>DC</span><span>AC</span><span title="AC phase in degrees">&ang;</span><span></span></div>
+          <div v-for="(s, i) in study.sources || []" :key="i" class="srow" :class="{ open: expandedSource === s }" :data-source="i"
+            @focusin="focusedSource = i" @focusout="leaveSource">
+            <div class="sfields">
+              <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" :aria-label="'Name of source ' + (s.name || '')" class="src-name"
+                :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : 'Source name (the element is V<name>)'">
+              <span class="net net-pos" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
+                <Combo v-model="s.nets[0]" :options="sourceNets" placeholder="+ net" :label="'Positive net of ' + (s.name || 'source')" /></span>
+              <span class="net net-neg" :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
+                <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" :label="'Negative net of ' + (s.name || 'source')" /></span>
+              <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" :aria-label="'DC of ' + (s.name || 'source')">
+              <template v-if="sourceAcKnown(s)">
+                <input :value="sourceAc(s, 'mag')" @input="setSourceAc(s, 'mag', $event.target.value)" placeholder="&ndash;"
+                  title="AC magnitude for ac studies, e.g. 1" :aria-label="'AC of ' + (s.name || 'source')">
+                <input :value="sourceAc(s, 'phase')" @input="setSourceAc(s, 'phase', $event.target.value)" :disabled="!sourceAc(s, 'mag')"
+                  placeholder="0" title="AC phase in degrees" :aria-label="'AC phase of ' + (s.name || 'source')">
+              </template>
+              <span v-else class="badge warn ac-span" title="This source's AC value is preserved but not editable here.">AC</span>
+              <button class="remove" @click="removeSource(i); focusedSource = null" :aria-label="'Remove source ' + s.name" :title="'Remove source ' + s.name"><Icon name="delete"/></button>
+            </div>
+            <div v-if="s.stimulus || focusedSource === i" class="sstim">
               <select v-if="stimulusKnown(s)" class="fn" :value="stimulusType(s)" @change="setFunction(s, $event.target.value); if ($event.target.value) expandedSource = s"
-                aria-label="stimulus function">
+                :aria-label="'Stimulus function of ' + (s.name || 'source')">
                 <option value="">DC only</option>
                 <option v-for="f in stimulusFunctions" :key="f.name" :value="f.name">{{ f.name }}</option>
               </select>
               <span v-else class="badge" :title="'Stimulus type ' + s.stimulus.type + ' is preserved but not editable here.'">{{ s.stimulus.type }}</span>
               <span v-if="s.stimulus && stimulusKnown(s)" class="summary" :title="summaryOf(s, Infinity)">{{ summaryOf(s) }}</span>
               <span v-else class="spacer"></span>
+              <StimulusSparkline v-if="s.stimulus && stimulusKnown(s)" :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
               <button v-if="s.stimulus && stimulusKnown(s)" class="expand" @click="expandedSource = expandedSource === s ? null : s"
                 :aria-expanded="expandedSource === s" :aria-label="(expandedSource === s ? 'Collapse ' : 'Edit stimulus of ') + s.name"
                 :title="expandedSource === s ? 'Hide stimulus editor' : 'Edit stimulus'"><Icon :name="expandedSource === s ? 'collapse_content' : 'expand_content'"/></button>
-              <button class="remove" @click="removeSource(i)" :aria-label="'Remove source ' + s.name" title="Remove source"><Icon name="delete"/></button>
-            </div>
-            <div class="row">
-              <span class="net" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
-                <Combo v-model="s.nets[0]" :options="sourceNets" placeholder="+ net" label="positive net" /></span>
-              <span class="net" :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
-                <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" label="negative net" /></span>
-              <label class="src">DC
-                <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" aria-label="source DC"></label>
-              <template v-if="sourceAcKnown(s)">
-                <label class="src">AC
-                  <input :value="sourceAc(s, 'mag')" @input="setSourceAc(s, 'mag', $event.target.value)" placeholder="none"
-                    title="AC magnitude for ac studies, e.g. 1" aria-label="source AC"></label>
-                <label class="src">phase
-                  <input :value="sourceAc(s, 'phase')" @input="setSourceAc(s, 'phase', $event.target.value)" :disabled="!sourceAc(s, 'mag')"
-                    placeholder="0" title="AC phase in degrees" aria-label="source AC phase"></label>
-              </template>
-              <span v-else class="badge warn" title="This source's AC value is preserved but not editable here.">AC</span>
-              <StimulusSparkline v-if="s.stimulus && stimulusKnown(s)" :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
             </div>
             <div v-if="expandedSource === s && s.stimulus && stimulusKnown(s)" class="stim-editor">
               <div v-if="!fnOf(s.stimulus.type).points" class="stim-grid">
@@ -290,8 +290,10 @@ const App = {
               <div v-if="study.type === 'op'" class="muted note">The operating point uses the stimulus value at t = 0.</div>
             </div>
           </div>
-          <div class="row">
-            <button @click="addSource">+ Add source</button>
+          <div class="sadd">
+            <input v-model="newSourceName" placeholder="+ source" aria-label="Add source" title="Type a name to add a source"
+              @keydown.enter.prevent="commitNewSource" @keydown.esc="newSourceName = ''" @blur="commitNewSource">
+          </div>
           </div>
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'sources'" :prompt="copyPrompt" @close="copyPrompt = null" />
           </ConfigSection>
@@ -336,11 +338,26 @@ const App = {
     const collapsedSections = reactive(new Set(loadCollapsedSections()));
     const toggleSection = (id) => { if (!collapsedSections.delete(id)) collapsedSections.add(id); };
     // A copy expands its section first, so the result or the clash choice is visible.
-    function copyInto(id, copy, studyId) { collapsedSections.delete(id); copy(studyId); }
+    function copyInto(id, copy, studyId) { collapsedSections.delete(id); focusedSource.value = null; copy(studyId); }
     const layout = ref(emptyLayout());
     const layoutKey = ref("");
     const stimulusFunctions = ref([]);
     const expandedSource = ref(null);
+    // Source table: the source holding focus (its "DC only" stimulus line shows), and the add row's text.
+    const focusedSource = ref(null);
+    const newSourceName = ref("");
+    function leaveSource(event) {
+      if (!event.currentTarget.contains(event.relatedTarget)) focusedSource.value = null;
+    }
+    function commitNewSource() {
+      const index = editors.addSource(newSourceName.value);
+      newSourceName.value = "";
+      if (index < 0) return;
+      nextTick(() => {
+        const input = document.querySelector(`.stable [data-source="${index}"] .net-pos input`);
+        if (input) input.focus();
+      });
+    }
     const netlistStatus = ref(null);
     const statusError = ref("");
     const exporting = ref(false);
@@ -593,7 +610,7 @@ const App = {
     watch(() => (config.value ? config.value.studies.map((s) => s.id).join("\u0000") : null), () => {
       if (config.value) syncTabs(layout.value, config.value.studies);
     });
-    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; cancelDescription(); });
+    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
@@ -605,7 +622,7 @@ const App = {
     return {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
+      panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
