@@ -1080,6 +1080,7 @@ SPEC_ICONS = [
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
     "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
+    "content_copy", "expand_circle_down", "expand_circle_up",
 ]
 
 
@@ -1299,8 +1300,9 @@ console.log(JSON.stringify({ names: list.map((s) => s.name), clashes: m.sourceCl
 
 def test_copy_controls_are_shared_by_probes_parameters_and_sources():
     app = _static("app.js")
-    for label, handler in [("Copy probes from", "copyProbes"), ("Copy parameters from", "copyParameters"), ("Copy sources from", "copySources")]:
-        assert f'<CopyFrom label="{label}"' in app and f'@pick="{handler}"' in app
+    for section, label, handler in [("probes", "Copy probes from", "copyProbes"), ("parameters", "Copy parameters from", "copyParameters"),
+                                    ("sources", "Copy sources from", "copySources")]:
+        assert f'<CopyFrom label="{label}"' in app and f"@pick=\"copyInto('{section}', {handler}, $event)\"" in app
     # One prompt, shown in the section being copied into.
     for section in ["sources", "parameters"]:
         assert f"<CopyPrompt v-if=\"copyPrompt && copyPrompt.section === '{section}'\"" in app
@@ -1310,3 +1312,70 @@ def test_copy_controls_are_shared_by_probes_parameters_and_sources():
     assert start.index("copyPrompt.value = null") < start.index("if (clashes.length)")
     assert 'modes: ["skip", "overwrite"]' not in editors  # modes are passed by each section
     assert '["skip", "overwrite"], (mode)' in editors and '["skip", "overwrite", "both"], (mode)' in editors
+
+
+# --- config panel sections (section-chrome) --------------------------------
+
+@needs_node
+def test_section_summaries(tmp_path):
+    out = _run_editors(tmp_path, """
+const tran = { type: "tran", analysis: { tstep: "1u", tstop: "5m" }, probes: { voltage: ["/IN", "/OUT"], current: ["R1"] },
+  parameters: [{ ref: "R1", value: "1k" }, { ref: "" }] };
+const full = { type: "tran", analysis: { tstep: 1e-6, tstart: "1m", uic: true } };
+const ac = { type: "ac", analysis: { variation: "dec", points: 20, fstart: "10", fstop: "1Meg" }, probes: ["/x"], sources: [{ name: "a" }, { name: "b" }] };
+console.log(JSON.stringify([
+  m.analysisSummary(tran), m.analysisSummary(full), m.analysisSummary(ac), m.analysisSummary({ type: "ac" }),
+  m.probesSummary(tran), m.probesSummary(ac), m.probesSummary({}),
+  m.parametersSummary(tran), m.parametersSummary({ parameters: [{ ref: "A" }, { model: "M" }] }), m.parametersSummary({}),
+  m.sourcesSummary(ac), m.sourcesSummary({ sources: [{ name: "a" }] }), m.sourcesSummary(tran),
+]));
+""")
+    assert out == [
+        ".tran 1u 5m", ".tran 0.000001 ? 1m uic",
+        ".ac dec 20 10 1Meg", ".ac ? ? ? ?",
+        "(2V, 1I)", "(1V, 0I)", "(0V, 0I)",
+        "(1)", "(2)", "(0)",
+        "(2)", "(1)", "(0)",
+    ]
+
+
+def test_config_sections_order_and_title_bars():
+    import re
+    app = _static("app.js")
+    sections = re.findall(r'<ConfigSection[^>]*\bid="(\w+)"', app)
+    assert sections == ["analysis", "probes", "parameters", "sources"]
+    assert "<h3>" not in app[app.index('<div class="config-body">'):app.index("</aside>", app.index('<div class="config-body">'))].split("v-else-if=\"study.sources")[0]
+    editors = _static("editors.js")
+    section = editors[editors.index("export const ConfigSection"):]
+    section = section[:section.index("};")]
+    bar = section[section.index('<h3 class="section-bar">'):section.index("</h3>")]
+    # toggle, title, summary, actions, in that order; the toggle reports its state
+    order = [bar.index(k) for k in ('class="section-toggle"', 'class="section-title"', 'class="section-summary"', 'name="actions"')]
+    assert order == sorted(order)
+    assert ':aria-expanded="!collapsed"' in bar and ":aria-controls=" in bar and "expand_circle_up" in bar and "expand_circle_down" in bar
+    assert 'v-show="!collapsed"' in section
+
+
+def test_collapsed_sections_are_remembered_per_browser():
+    app = _static("app.js")
+    assert 'const SECTIONS_KEY = "kicadspice:sections";' in app
+    assert "saveJSON(SECTIONS_KEY" in app and "filter((id) => SECTION_IDS.includes(id))" in app
+    # copying expands the section it copies into
+    assert "function copyInto(id, copy, studyId) { collapsedSections.delete(id); copy(studyId); }" in app
+
+
+def test_copy_from_is_an_icon_menu():
+    editors = _static("editors.js")
+    copy = editors[editors.index("export const CopyFrom"):editors.index("export const ConfigSection")]
+    assert '<Icon name="content_copy"/>' in copy and 'aria-haspopup="menu"' in copy and 'role="menu"' in copy and 'role="menuitem"' in copy
+    assert '<span v-if="candidates.length"' in copy and "<select" not in copy
+    for key in ["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape", "Tab"]:
+        assert key in copy
+    assert 'document.addEventListener("mousedown", this.onOutside, true)' in copy
+
+
+def test_analysis_inputs_are_captioned_stacks():
+    import re
+    css = _static("app.css")
+    rule = re.search(r"\.analysis \.src \{([^}]*)\}", css).group(1)
+    assert "flex-direction: column" in rule

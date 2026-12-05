@@ -1,6 +1,7 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, CopyFrom, CopyPrompt, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters } from "./editors.js";
+import { Combo, CopyFrom, CopyPrompt, ConfigSection, useStudyEditors, useSimulatorEditor, missingName, missingSetting, withoutBlankParameters,
+  analysisSummary, probesSummary, parametersSummary, sourcesSummary } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probeLabel, probesOf } from "./probes.js";
@@ -27,6 +28,13 @@ const query = (path) => `?path=${encodeURIComponent(path)}`;
 
 // Side panels: default and minimum widths (px). Widths and collapsed states are remembered per browser.
 const PANELS_KEY = "kicadspice:panels";
+// Config panel sections the user collapsed, remembered per browser (not per study or project).
+const SECTIONS_KEY = "kicadspice:sections";
+const SECTION_IDS = ["analysis", "probes", "parameters", "sources"];
+function loadCollapsedSections() {
+  const stored = loadJSON(SECTIONS_KEY, []);
+  return Array.isArray(stored) ? stored.filter((id) => SECTION_IDS.includes(id)) : [];
+}
 const PANEL_DEFAULTS = { list: { width: 300, min: 160 }, config: { width: 380, min: 280 } };
 function loadPanels() {
   const stored = loadJSON(PANELS_KEY, {}) || {};
@@ -60,7 +68,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, CopyFrom, CopyPrompt, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -174,7 +182,30 @@ const App = {
               <template v-if="study.description">{{ study.description }} <span class="hint">(click to edit)</span></template>
               <span v-else class="hint">Add a description...</span></div></div>
 
-          <h3>Probes</h3>
+          <ConfigSection v-if="study.type === 'tran' || study.type === 'ac'" id="analysis" title="Analysis" :summary="analysisSummary(study)"
+            :collapsed="collapsedSections.has('analysis')" @toggle="toggleSection">
+            <div v-if="study.type === 'tran'" class="analysis">
+              <label v-for="k in ['tstep', 'tstop', 'tstart']" :key="k" class="src"><span>{{ k }}</span>
+                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'tstart' ? 'optional' : 'e.g. 1u'" :aria-label="k"></label>
+              <label class="src uic"><input type="checkbox" :checked="study.analysis && study.analysis.uic === true"
+                @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
+            </div>
+            <div v-else class="analysis">
+              <label class="src"><span>sweep</span>
+                <select :value="(study.analysis || {}).variation || ''" @change="setAnalysis(study, 'variation', $event.target.value)" aria-label="variation">
+                  <option value="dec">Decade</option><option value="oct">Octave</option><option value="lin">Linear</option>
+                </select></label>
+              <label class="src points"><span>{{ pointsLabel(study) }}</span>
+                <input :value="analysisValue(study, 'points')" @input="setPoints(study, $event.target.value)" placeholder="e.g. 20" :aria-label="pointsLabel(study)"></label>
+              <label v-for="k in ['fstart', 'fstop']" :key="k" class="src"><span>{{ k }}</span>
+                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k"></label>
+            </div>
+          </ConfigSection>
+
+          <ConfigSection id="probes" title="Probes" :summary="probesSummary(study)" :collapsed="collapsedSections.has('probes')" @toggle="toggleSection">
+            <template #actions><CopyFrom label="Copy probes from" :candidates="probeCopyCandidates" @pick="copyInto('probes', copyProbes, $event)" /></template>
           <h4>Voltage</h4>
           <div class="chips">
             <span v-for="(probe, i) in probesOf(study, 'voltage')" :key="i" class="chip">{{ probe }}
@@ -187,36 +218,10 @@ const App = {
               <button @click="removeProbe('current', i)" :aria-label="'Remove current probe ' + probe"><Icon name="close"/></button></span>
             <Combo v-model="newCurrent" :options="currentOptions" placeholder="add element&hellip;" label="add current probe" commit-on-blur @commit="addProbe($event, 'current')" />
           </div>
-          <div v-if="probeCopyCandidates.length" class="row">
-            <CopyFrom label="Copy probes from" :candidates="probeCopyCandidates" @pick="copyProbes" />
-          </div>
+          </ConfigSection>
 
-          <template v-if="study.type === 'tran'">
-            <h3>Analysis</h3>
-            <div class="analysis">
-              <label v-for="k in ['tstep', 'tstop', 'tstart']" :key="k" class="src">{{ k }}
-                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
-                  :placeholder="k === 'tstart' ? 'optional' : 'e.g. 1u'" :aria-label="k"></label>
-              <label class="src uic"><input type="checkbox" :checked="study.analysis && study.analysis.uic === true"
-                @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
-            </div>
-          </template>
-          <template v-if="study.type === 'ac'">
-            <h3>Analysis</h3>
-            <div class="analysis">
-              <label class="src">sweep
-                <select :value="(study.analysis || {}).variation || ''" @change="setAnalysis(study, 'variation', $event.target.value)" aria-label="variation">
-                  <option value="dec">Decade</option><option value="oct">Octave</option><option value="lin">Linear</option>
-                </select></label>
-              <label class="src points">{{ pointsLabel(study) }}
-                <input :value="analysisValue(study, 'points')" @input="setPoints(study, $event.target.value)" placeholder="e.g. 20" :aria-label="pointsLabel(study)"></label>
-              <label v-for="k in ['fstart', 'fstop']" :key="k" class="src">{{ k }}
-                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
-                  :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k"></label>
-            </div>
-          </template>
-
-          <h3>Parameters</h3>
+          <ConfigSection id="parameters" title="Parameters" :summary="parametersSummary(study)" :collapsed="collapsedSections.has('parameters')" @toggle="toggleSection">
+            <template #actions><CopyFrom label="Copy parameters from" :candidates="parameterCopyCandidates" @pick="copyInto('parameters', copyParameters, $event)" /></template>
           <div v-for="(p, i) in study.parameters || []" :key="i" class="param">
             <template v-if="isModelEntry(p)">
               <div class="row">
@@ -286,10 +291,11 @@ const App = {
           <button @click="addParameter">+ Add parameter</button>
           <button @click="addModelParameter">+ Add model parameter</button>
           <button @click="addParamEntry">+ Add .param</button>
-          <CopyFrom label="Copy parameters from" :candidates="parameterCopyCandidates" @pick="copyParameters" />
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'parameters'" :prompt="copyPrompt" @close="copyPrompt = null" />
+          </ConfigSection>
 
-          <h3>Test harness sources</h3>
+          <ConfigSection id="sources" title="Test harness sources" :summary="sourcesSummary(study)" :collapsed="collapsedSections.has('sources')" @toggle="toggleSection">
+            <template #actions><CopyFrom label="Copy sources from" :candidates="sourceCopyCandidates" @pick="copyInto('sources', copySources, $event)" /></template>
           <div v-for="(s, i) in study.sources || []" :key="i" class="param source" :class="{ open: expandedSource === s }">
             <div class="row">
               <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" aria-label="source name" class="src-name"
@@ -362,9 +368,9 @@ const App = {
           </div>
           <div class="row">
             <button @click="addSource">+ Add source</button>
-            <CopyFrom label="Copy sources from" :candidates="sourceCopyCandidates" @pick="copySources" />
           </div>
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'sources'" :prompt="copyPrompt" @close="copyPrompt = null" />
+          </ConfigSection>
         </template>
         <template v-else-if="study.sources && study.sources.length">
           <h3>Test harness sources</h3>
@@ -406,6 +412,10 @@ const App = {
     const dragging = ref("");
     const newProbe = ref("");
     const copyPrompt = ref(null);
+    const collapsedSections = reactive(new Set(loadCollapsedSections()));
+    const toggleSection = (id) => { if (!collapsedSections.delete(id)) collapsedSections.add(id); };
+    // A copy expands its section first, so the result or the clash choice is visible.
+    function copyInto(id, copy, studyId) { collapsedSections.delete(id); copy(studyId); }
     const layout = ref(emptyLayout());
     const layoutKey = ref("");
     const stimulusFunctions = ref([]);
@@ -656,6 +666,7 @@ const App = {
     }
 
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
+    watch(() => [...collapsedSections], (value) => saveJSON(SECTIONS_KEY, value));
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
     // A tab per study: added, deleted, reloaded or edited outside the UI.
     watch(() => (config.value ? config.value.studies.map((s) => s.id).join("\u0000") : null), () => {
@@ -672,6 +683,7 @@ const App = {
 
     return {
       NAME_HINT, SETTING_HINT, missingName, missingSetting,
+      collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, newProbe, copyPrompt, layout, stimulusFunctions, expandedSource, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,

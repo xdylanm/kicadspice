@@ -44,15 +44,15 @@ A native `<select>` was considered, styled as an icon with a transparent select 
 - `parametersSummary(study)`, which counts entries with a non-null `parameterKey`, consistent with the copy rules
 - `sourcesSummary(study)`
 
-Missing analysis values are shown as `?`. The `ac` summary uses the variation's display name. `points` is shown as stored.
+The analysis summary is the `.tran`/`.ac` line in the same form as `tran_directive` and the `.ac` line in `cli.py`. Values are shown as stored, and missing ones as `?`.
 
 **Compact Analysis.** Each input becomes a `<label class="field-stack">` with the caption span above the input. The row is a wrapping flex container, and inputs get a fixed width of about 7ch, so they fit four across at 280px. The UIC checkbox keeps its inline label and aligns to the inputs' baseline. The existing input bindings, placeholders and `aria-label`s are reused unchanged, so the editing behavior and its tests carry over.
 
-**Icon.** Add `content_copy` to `icons.js` from the same Material Symbols source and style as the other icons, and list it in `vendor/VERSION.txt`. `expand_content` and `collapse_content` are already present.
+**Icons.** Add `content_copy`, `expand_circle_down` and `expand_circle_up` to `icons.js` from the same Material Symbols source and style as the other icons, and list them in `vendor/VERSION.txt`. The section toggle uses the circled chevrons rather than `expand_content`/`collapse_content`, so it doesn't look like a source's stimulus-editor toggle.
 
 ## Risks / Trade-offs
 
-- [The same icons as the stimulus toggle] `expand_content`/`collapse_content` already toggle a source's stimulus editor. → This is acceptable, and arguably consistent: both show and hide content. The accessible names say which. #43 asks for these icons.
+- [Departs from #43's icon suggestion] #43 suggested `expand_content`/`collapse_content`, but the user chose the circled chevrons on review. Those keep section toggles distinct from the stimulus-editor toggle. → The spec's icon table records the choice.
 - [Collapsing hides validation context] A collapsed section can hold a highlighted field, such as an incomplete parameter row from #15. → The save error names the entry. Highlighting a collapsed section's title bar when it contains a warning would be a later refinement, not in scope.
 - [Menu focus handling] A hand-built menu needs care with focus and outside clicks. → The scenarios include keyboard use, and it will be checked in the browser.
 - [Summary width] Long `ac` summaries at 280px. → The summary is cut short with a tooltip. The title and actions take priority, per the spec.
