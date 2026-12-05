@@ -19,7 +19,7 @@
 
 - [x] 3.1 Replace the probes template in `app.js` with two `ProbeTable`s in a `.probe-tables` grid, wired to `probeOptions`/`currentOptions` and to `editableProbes`. Remove `newProbe`, `newCurrent`, `addProbe`, `removeProbe` and their uses. Replace `test_probe_chip_remove_buttons_use_close` with a table test. Verify that the full test suite passes.
 - [x] 3.2 Style the tables in `app.css`:
-  - the 2-column grid, flex rows (cell grows, 24 px remove button), compact rows with thin separators and ellipsized cells;
+  - the 2-column grid, flex rows (cell grows, 20 px remove button, 12 px text), compact rows with thin separators and ellipsized cells;
   - the insertion bar and bubble;
   - the warning message, in light and dark themes.
 
