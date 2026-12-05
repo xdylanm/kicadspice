@@ -23,7 +23,7 @@ This is change 3 of the four-part config panel redesign, after `section-chrome` 
   - Its target picker offers one combined list of the netlist's unused part refs, models and `.param` names, each labelled with its kind.
   - Picking a suggestion creates an entry of that kind. Typed text creates the kind the netlist resolves it to, or `P` when it matches nothing.
   - Autopopulation and the `.param` value fill-in work as they do today.
-- **Adding settings.** While focus is inside a part or model entry, a blank "+ setting" line shows under it. The **+ param** buttons go away.
+- **Adding settings.** While focus is inside a part or model entry, a blank "+ param" line shows under it. The **+ param** buttons go away.
 - **Entry actions.** The entry's reset (`restore_page`) and delete (`delete`) buttons show at the right of its target cell while the entry is hovered or has focus. They stay in the tab order.
 - **Reordering entries (#52).**
   - Each entry has a drag handle (`drag_indicator`). Dragging it shows a horizontal bar where the entry will drop.

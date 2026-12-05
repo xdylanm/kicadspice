@@ -37,7 +37,9 @@
 **Settings as derived lines, not stored rows.** `entrySettings(entry)` derives the lines from the entry on every render:
 - part entries: `value`/`dc`/`ac` (each found with the existing case-insensitive key match, last spelling wins as today), then the `params` keys;
 - model entries: their `params` keys;
-- `.param` entries: one fixed `value` line.
+- `.param` entries: one fixed value line, drawn with a blank name cell.
+
+A part's `value` line carries the label `[value]`, which is used for display and suggestions. `settingName()` maps `[value]` (and `value`) back to the slot, so a commit of the unchanged label is a no-op and typing either form adds the part's value.
 
 Each line has a stable key such as `slot:value` or `param:<name>`. The alternative, keeping a parallel array of row objects in the component, would have to be kept in sync with copies, resets, undo and reloads. Deriving lines from the config avoids all of that.
 
@@ -60,14 +62,14 @@ The old `setValue`/`setSource` stay, because harness sources still use `setSourc
 **`ParameterGrid` component.** It's a component rather than inline template, for the same reason as `ProbeTable`: three kinds of rows, a drag, and focus logic would make `app.js` unreadable.
 - Props: `entries` (the study's `parameters`, read-only) and `editors` (the `useStudyEditors` object, which supplies the suggestion, autopopulate, reset and warning functions).
 - Emits: `edit(fn)`, with `fn(list)` applied to the study's (created-if-missing) `parameters` array, as with probes. Edits to an existing entry mutate that entry's reactive object directly through the helpers, the way the current template does. Structural changes (add, remove, move) go through `edit`, so the array is created only when needed and a no-op stays clean.
-- Local state: `focusedEntry` (which entry shows its "+ setting" line), `drag`, `message`.
+- Local state: `focusedEntry` (which entry shows its "+ param" line), `drag`, `message`.
 
 **Layout.** Each line is a flex row with the same cells: fixed `14px` handle, `20px` badge, `10px` `=` and `20px` remove, and flexible target (`1.15`), name (`1`) and value (`1`) cells with `flex-basis: 0`. Every line spans the same width, so the columns line up across entries without a `<table>` or `display: contents`. Each entry is a positioned wrapper, which carries the separator and lets the drag bar and the hover actions be placed absolutely.
 - At 280px the value column is about 55px. `ac` splits it into magnitude and `∠` phase inputs of about 22px each, with 2px padding so a two-character phase like `90` fits. Longer values scroll within the input.
 
 **Line keys.** Lines are rendered with a positional key for params (`param#<n>`), so renaming a param keeps its inputs mounted and Tab out of the name cell keeps focus. `data-line` still carries the name-based key, for lookups such as focusing a new setting's value.
 
-**Focus visibility of the "+ setting" line.** It's tracked with `focusin`/`focusout` on each entry wrapper and stored as the entry's id in `focused` (an id, because an entry object stored in component data comes back as a reactive proxy and would never compare equal), with the leave check deferred one tick so moving between the entry's own inputs doesn't flicker. CSS `:focus-within` alone can't keep the line rendered while its own Combo list is being clicked; Combo already uses `mousedown.prevent`, so focus stays put.
+**Focus visibility of the "+ param" line.** It's tracked with `focusin`/`focusout` on each entry wrapper and stored as the entry's id in `focused` (an id, because an entry object stored in component data comes back as a reactive proxy and would never compare equal), with the leave check deferred one tick so moving between the entry's own inputs doesn't flicker. CSS `:focus-within` alone can't keep the line rendered while its own Combo list is being clicked; Combo already uses `mousedown.prevent`, so focus stays put.
 
 **Entry actions overlay.** The reset and remove buttons are absolutely positioned inside the target cell, at its right edge, with `opacity: 0`. They become visible on `.entry:hover`, on `.entry:focus-within`, and when a button itself has `:focus-visible`. The target input gets extra right padding only while they show, so text doesn't run under them.
 
@@ -82,7 +84,7 @@ The old `setValue`/`setSource` stay, because harness sources still use `setSourc
 - Escape, or a release with no bar, cancels.
 - Arrow keys on the focused handle call `moveEntry(i, i±1)` and refocus the handle after re-render. Entries are keyed by object identity (a `WeakMap` id), so the moved entry's DOM, and focus, survive.
 
-**Add-row commit.** `kindForNewTarget` picks the kind. The new entry is created (`{ref}`, `{model}` or `{param, value: ""}`) and appended through `edit`. Then `autopopulateEntry(entry, name)` or `fillParamValue(entry, name)` runs with `was` undefined, which is the existing "commit of a new target" path. Focus then moves on `nextTick` to the new entry's first value input or its "+ setting" input.
+**Add-row commit.** `kindForNewTarget` picks the kind. The new entry is created (`{ref}`, `{model}` or `{param, value: ""}`) and appended through `edit`. Then `autopopulateEntry(entry, name)` or `fillParamValue(entry, name)` runs with `was` undefined, which is the existing "commit of a new target" path. Focus then moves on `nextTick` to the new entry's first value input or its "+ param" input.
 
 **Removing old code.** These go: `addParameter`, `addModelParameter`, `addParamEntry`, `addParam`, `renameParam` and `removeParam`. The part-only `setValue`, `setSource`, `sourceValue`, `showValue`, `showSource` and `partAc`/`setPartAc`/`partAcKnown` go too, since harness sources use their own `dcValue`/`setDc`/`setSourceAc`. `acKnown` and `acPart` move to module level, because the grid uses them. The `.param` box CSS stays until `compact-sources`, since the source rows still use it.
 

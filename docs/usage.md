@@ -432,7 +432,7 @@ A value that fails in ngspice (say, an undefined name) fails only that study,
 with ngspice's output. A `.param` entry takes only `param` and `value`.
 
 In the web UI, a `.param` entry (badge **P**) is added from the parameter grid's
-**+ target** row: pick a name labelled ".param", or type one the netlist doesn't
+**+ new** row: pick a name labelled ".param", or type one the netlist doesn't
 know. Its name picker suggests the netlist's `.param` names (minus those the
 study already uses) and accepts any text; committing a name the netlist defines
 fills an empty value with the netlist's. The restore button (tooltip "Restore value to netlist value") puts
@@ -597,23 +597,25 @@ In the UI:
 
    ```
    ::  E  XRV1     pos       =  0
+   ::  E  R5       [value]   =  47k
    ::  E  V1       dc        =  5
                    ac        =  1 ∠ 90
    ::  M  __RV1    position  =  0.2
-   ::  P  R_base   value     =  10k
-          + target
+   ::  P  R_base             =  10k
+          + new
    ```
 
    The badge says what an entry sets: **E** a part (`ref`), **M** a model
-   (`model`), **P** a `.param`. Type or pick a name in the **+ target** row to add
+   (`model`), **P** a `.param`. Type or pick a name in the **+ new** row to add
    an entry. Suggestions are labelled part, model or .param. A typed name becomes
    whatever the netlist knows it as, or a `.param` if it knows nothing of it. Use
    the badge to change an entry's kind. Kinds that would lose a setting are greyed
    out, and an entry whose kind disagrees with the netlist is highlighted. A part's
-   `value`, `dc` and `ac` are settings like its named params. `dc` and `ac` are
-   suggested for `V`/`I` refs and `value` for others. If they are left on the
+   `value` (shown as `[value]`, so it isn't confused with a param named `value`),
+   `dc` and `ac` are settings like its named params. `dc` and `ac` are suggested
+   for `V`/`I` refs and `[value]` for others. A `.param` has just its value. If they are left on the
    wrong kind of ref they are highlighted. While an entry has focus, a
-   **+ setting** line under it adds a setting. Names are suggested from the netlist
+   **+ param** line under it adds a setting. Names are suggested from the netlist
    (any name is accepted), and a name the entry already has is refused. Clearing a
    setting's text keeps its line (highlighted). An empty `value`, `dc` or `ac` is
    left out when saving. The entry's restore and delete buttons appear at the
