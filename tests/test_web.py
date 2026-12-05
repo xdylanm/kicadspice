@@ -547,6 +547,15 @@ def test_index_is_served(client):
     assert "<title>" in response.text
 
 
+@pytest.mark.parametrize("path", ["/", "/editors.js", "/app.css"])
+def test_static_files_are_revalidated(client, path):
+    # Without a Cache-Control header browsers cache the UI heuristically and run stale code.
+    response = client.get(path)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+    again = client.get(path, headers={"If-None-Match": response.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+
+
 # --- serve command ----------------------------------------------------------------------
 
 
