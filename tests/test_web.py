@@ -1693,3 +1693,19 @@ def test_sources_reorder_like_parameters():
     grid = _static("editors.js")
     assert "this.rowDrag = createRowDrag(this," in grid
     assert "--src-cols: 14px " in _static("app.css")
+
+
+def test_dense_tables_mark_focus_inside_the_cell():
+    import re
+    css = _static("app.css")
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    focus = [(sel, body) for sel, body in rules if ".sfields input:focus:not(:disabled)" in sel]
+    assert focus, "missing dense-table focus rule"
+    sel, body = focus[0]
+    for cell in (".probe-row .combo input:focus", ".pcell input:not([type=\"checkbox\"]):focus:not(:disabled)", ".sstim select:focus", ".sadd input:focus"):
+        assert cell in sel
+    assert "outline: none" in body and "border-color: var(--accent)" in body and "inset 0 0 0 1px var(--accent)" in body
+    warn = [body for sel, body in rules if ".sfields .warnwrap input:focus" in sel]
+    assert warn and "var(--warn-bg)" in warn[0]
+    # the standard ring stays for other fields
+    assert "input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }" in css

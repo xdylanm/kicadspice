@@ -393,6 +393,15 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .srow .stim-editor .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sadd { min-height: 22px; display: flex; align-items: center; }
 .sadd input { max-width: 50%; }
+/* Dense tables (probes, parameter grid, sources): the focused cell is marked inside its own box (accent
+   border made 2px by an inset shadow, faint accent tint) instead of the outer ring, so it never spills into
+   or hides under a neighbouring row. Warning cells keep their warning background. */
+.probe-row .combo input:focus, .pcell input:not([type="checkbox"]):focus:not(:disabled), .pgrid .kind-badge:focus,
+.sfields input:focus:not(:disabled), .sadd input:focus, .sstim select:focus { /* :not(:disabled) outranks the hover rules */
+  outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.pgrid .kind-badge:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.pgrid .kind-badge.warn:focus, .pcell .combo.warn input:focus, .pvalue.warn input:focus, .sfields input.warn:focus, .sfields .warnwrap input:focus { background: var(--warn-bg); }
 .sparkline { flex: none; width: 64px; height: 20px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); }
 .sparkline polyline { fill: none; stroke: var(--plot-trace, var(--accent)); stroke-width: 1; }
 .sparkline.failed { border: 1px dashed var(--err); }
