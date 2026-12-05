@@ -1268,3 +1268,23 @@ def test_unknown_model_fails_only_that_study(tmp_path, capsys, att_project):
     studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
     assert studies["bad"]["status"] == "error" and "__RV9" in studies["bad"]["error"]
     assert studies["good"]["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"ref": "R1", "params": {"": "10k"}}, "(ref 'R1'): a param with setting '10k' has no name."),
+        ({"ref": "R1", "params": {"w": ""}}, "(ref 'R1'): param 'w' has no setting."),
+        ({"ref": "R1", "params": {"": ""}}, "(ref 'R1'): a param has neither a name nor a setting; remove it."),
+        ({"model": "__RV1", "params": {"": "0.2"}}, "(model '__RV1'): a param with setting '0.2' has no name."),
+        ({"model": "__RV1", "params": {"position": ""}}, "(model '__RV1'): param 'position' has no setting."),
+        ({"param": "R_base", "value": ""}, "(.param 'R_base'): a .param entry needs 'value'"),
+        ({"ref": "R1"}, "(ref 'R1'): needs a 'value', 'params', 'dc' or 'ac'."),
+    ],
+)
+def test_blank_param_errors_name_the_entry_and_param(entry, message):
+    # Issue #15: the error says which entry and which param is incomplete, not just an index.
+    study = op_study(parameters=[{"ref": "R2", "value": "1k"}, entry])
+    with pytest.raises(cli.ConfigError) as raised:
+        cli.validate_config({"project": str(DIVIDER_SCHEMATIC), "studies": [study]})
+    assert "malformed 'parameters' entry at index 1 " + message in str(raised.value)

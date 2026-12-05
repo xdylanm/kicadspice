@@ -138,6 +138,38 @@ export function sameParams(params, values) {
   return a.length === b.length && a.every(([k, v], i) => k === b[i][0] && v === b[i][1]);
 }
 
+// --- blank parameters (issue #15) ---
+// A param row (name = setting) or a .param entry with both halves blank is ignored: it is left
+// out of what is saved but stays on screen. One with only one half filled is incomplete: the
+// blank half is highlighted, and saving fails with an error that names the entry and the param.
+const isBlank = (v) => v === undefined || v === null || String(v).trim() === "";
+export const missingName = (name, setting) => isBlank(name) && !isBlank(setting);
+export const missingSetting = (name, setting) => !isBlank(name) && isBlank(setting);
+const NAME_KEYS = ["ref", "model", "param"];
+// A ref or model entry that sets nothing (no value, dc, ac or non-blank param) is ignored too.
+function setsNothing(entry) {
+  if ("param" in entry) return isBlank(entry.param) && isBlank(entry.value);
+  return Object.entries(entry).every(([k, v]) => NAME_KEYS.includes(k) || isBlank(v));
+}
+// A copy of `config` without the ignored rows, for saving; `config` itself is not changed.
+export function withoutBlankParameters(config) {
+  const copy = JSON.parse(JSON.stringify(config));
+  for (const study of copy.studies || []) {
+    if (!Array.isArray(study.parameters)) continue;
+    const kept = [];
+    for (const entry of study.parameters) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) { kept.push(entry); continue; }
+      if (entry.params && typeof entry.params === "object" && !Array.isArray(entry.params)) {
+        for (const [name, setting] of Object.entries(entry.params)) if (isBlank(name) && isBlank(setting)) delete entry.params[name];
+        if (!Object.keys(entry.params).length) delete entry.params;
+      }
+      if (!setsNothing(entry)) kept.push(entry);
+    }
+    if (kept.length) study.parameters = kept; else delete study.parameters;
+  }
+  return copy;
+}
+
 // Editing behaviour for the selected study. `config`, `study`, `netlist`, `newProbe` and
 // `copyPrompt` are refs owned by the App.
 export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions }) {

@@ -552,58 +552,67 @@ def validate_config(data: dict[str, Any]) -> None:
                         f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
                         "must be an object."
                     )
+                prefix = (
+                    f"Study {label!r} has a malformed 'parameters' entry at index {param_index}"
+                    f"{_entry_name(parameter)}: "
+                )
                 if "param" in parameter:
-                    _validate_param_entry(label, param_index, parameter)
-                    continue
-                if "model" in parameter:
-                    _validate_model_entry(label, param_index, parameter)
-                    continue
-                if not parameter.get("ref"):
-                    raise ConfigError(
-                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                        "missing a non-empty 'ref'."
-                    )
-                if "value" not in parameter and "params" not in parameter and not _source_settings(parameter):
-                    raise ConfigError(
-                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                        "needs a 'value', 'params', 'dc' or 'ac'."
-                    )
-                if "value" in parameter and not _is_text(parameter["value"]):
-                    raise ConfigError(
-                        f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                        "'value' must be a non-empty string."
-                    )
-                for key, setting in parameter.items():
-                    if key.lower() == "ac" and isinstance(setting, dict):
-                        if not (
-                            _is_text(setting.get("mag"))
-                            and set(setting) <= {"mag", "phase"}
-                            and ("phase" not in setting or _is_text(setting["phase"]))
-                        ):
-                            raise ConfigError(
-                                f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                                f"{key!r} as an object must have a non-empty string 'mag', an optional "
-                                "non-empty string 'phase' and no other key."
-                            )
-                    elif key.lower() in _SOURCE_SETTINGS and not _is_text(setting):
-                        raise ConfigError(
-                            f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                            f"{key!r} must be a non-empty string."
-                        )
-                if "params" in parameter:
-                    settings = parameter["params"]
-                    if not isinstance(settings, dict) or not settings or not all(
-                        _is_text(k) and _is_text(v) for k, v in settings.items()
-                    ):
-                        raise ConfigError(
-                            f"Study {label!r} has a malformed 'parameters' entry at index {param_index}: "
-                            "'params' must be a non-empty object of non-empty string names to non-empty string settings."
-                        )
+                    _validate_param_entry(prefix, parameter)
+                elif "model" in parameter:
+                    _validate_model_entry(prefix, parameter)
+                else:
+                    _validate_ref_entry(prefix, parameter)
 
 
-def _validate_param_entry(study_name: str, index: int, parameter: dict[str, Any]) -> None:
+def _entry_name(parameter: dict[str, Any]) -> str:
+    """" (ref 'R1')"-style text naming a parameters entry in errors, or "" when it has no name yet."""
+    for key, shown in (("ref", "ref"), ("model", "model"), ("param", ".param")):
+        if _is_text(parameter.get(key)):
+            return f" ({shown} {parameter[key]!r})"
+    return ""
+
+
+def _params_problem(settings: Any) -> str | None:
+    """Why a 'params' object can't be used, naming the param at fault, or None when it is fine."""
+    if not isinstance(settings, dict) or not settings:
+        return "'params' must be a non-empty object of param names to settings."
+    for name, setting in settings.items():
+        if not _is_text(name):
+            if _is_text(setting):
+                return f"a param with setting {setting!r} has no name."
+            return "a param has neither a name nor a setting; remove it."
+        if not _is_text(setting):
+            return f"param {name!r} has no setting."
+    return None
+
+
+def _validate_ref_entry(prefix: str, parameter: dict[str, Any]) -> None:
+    """Structural checks for a `{"ref", ...}` part entry."""
+    if not parameter.get("ref"):
+        raise ConfigError(prefix + "missing a non-empty 'ref'.")
+    if "value" not in parameter and "params" not in parameter and not _source_settings(parameter):
+        raise ConfigError(prefix + "needs a 'value', 'params', 'dc' or 'ac'.")
+    if "value" in parameter and not _is_text(parameter["value"]):
+        raise ConfigError(prefix + "'value' must be a non-empty string.")
+    for key, setting in parameter.items():
+        if key.lower() == "ac" and isinstance(setting, dict):
+            if not (
+                _is_text(setting.get("mag"))
+                and set(setting) <= {"mag", "phase"}
+                and ("phase" not in setting or _is_text(setting["phase"]))
+            ):
+                raise ConfigError(
+                    prefix + f"{key!r} as an object must have a non-empty string 'mag', an optional "
+                    "non-empty string 'phase' and no other key."
+                )
+        elif key.lower() in _SOURCE_SETTINGS and not _is_text(setting):
+            raise ConfigError(prefix + f"{key!r} must be a non-empty string.")
+    if "params" in parameter and (problem := _params_problem(parameter["params"])):
+        raise ConfigError(prefix + problem)
+
+
+def _validate_param_entry(prefix: str, parameter: dict[str, Any]) -> None:
     """Structural checks for a `{"param", "value"}` entry (the netlist is not consulted)."""
-    prefix = f"Study {study_name!r} has a malformed 'parameters' entry at index {index}: "
     if "ref" in parameter or "model" in parameter:
         raise ConfigError(prefix + "must name exactly one of 'ref', 'model' or 'param'.")
     if not _is_text(parameter["param"]):
@@ -614,23 +623,18 @@ def _validate_param_entry(study_name: str, index: int, parameter: dict[str, Any]
         raise ConfigError(prefix + "a .param entry takes only 'value', not 'params', 'dc' or 'ac'.")
 
 
-def _validate_model_entry(study_name: str, index: int, parameter: dict[str, Any]) -> None:
+def _validate_model_entry(prefix: str, parameter: dict[str, Any]) -> None:
     """Structural checks for a `{"model", "params"}` entry."""
-    prefix = f"Study {study_name!r} has a malformed 'parameters' entry at index {index}: "
     if "ref" in parameter:
         raise ConfigError(prefix + "must name exactly one of 'ref', 'model' or 'param'.")
     if not _is_text(parameter["model"]):
         raise ConfigError(prefix + "'model' must be a non-empty string.")
     if "value" in parameter or _source_settings(parameter):
         raise ConfigError(prefix + "a model entry takes only 'params', not 'value', 'dc' or 'ac'.")
-    settings = parameter.get("params")
-    if not isinstance(settings, dict) or not settings or not all(
-        _is_text(k) and _is_text(v) for k, v in settings.items()
-    ):
-        raise ConfigError(
-            prefix + "a model entry needs 'params': a non-empty object of non-empty string names to "
-            "non-empty string settings."
-        )
+    if "params" not in parameter:
+        raise ConfigError(prefix + "a model entry needs 'params': at least one param name and setting.")
+    if problem := _params_problem(parameter["params"]):
+        raise ConfigError(prefix + problem)
 
 
 def resolve_schematic(config_path: Path, project: str) -> Path:
