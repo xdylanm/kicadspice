@@ -236,6 +236,16 @@ def test_netlist_info_lists_models_and_their_params(tmp_path):
     assert info["models"] == {name: ["r", "position"] for name in ("__RV1", "__RV2", "__RV3")}
 
 
+def test_netlist_info_lists_component_values_as_written(tmp_path):
+    shutil.copytree(ASSETS / "param_divider", tmp_path / "param_divider")
+    info = projects.netlist_info(tmp_path, "param_divider/param_divider.kicad_sch")
+    assert info["values"] == {"R1": "{n*R_base}", "R2": "{m*R_base}"}  # V1 has no value on its line
+
+
+def test_netlist_info_component_values_for_divider(root):
+    assert projects.netlist_info(root, DIVIDER)["values"] == {"R1": "10k", "R2": "10k"}
+
+
 def test_netlist_info_without_models(root):
     assert projects.netlist_info(root, DIVIDER)["models"] == {}
 
@@ -1605,3 +1615,12 @@ r.push(m.addSetting(e, "value"));
 console.log(JSON.stringify(r));
 """)
     assert out == [["[value]", "value"], "same", "changed", '{"ref":"R1","value":""}', "duplicate"]
+
+
+def test_add_row_fills_a_new_parts_netlist_value():
+    grid = _parameter_grid_template()
+    src = _static("editors.js")
+    assert 'const value = kind === "E" && !this.editors.isSource(name) ? this.editors.partValue(name) : null;' in grid
+    assert "if (value !== null) created.value = value;" in grid
+    assert grid.index("created.value = value") < grid.index("this.editors.autopopulateEntry(created, name)")
+    assert "netlist.value.values" in src and "partValue," in src

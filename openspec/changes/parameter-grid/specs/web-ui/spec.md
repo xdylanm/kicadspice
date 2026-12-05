@@ -1,5 +1,56 @@
 ## MODIFIED Requirements
 
+### Requirement: Netlist introspection for pickers
+For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. It SHALL also return each component's value as written on its element line (the `10k` of `R1 a b 10k`, a brace expression keeping its braces), keyed by designator, for the components that have one; components without a value on their line (for example sources, diodes and subcircuit instances) SHALL be left out. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request.
+
+#### Scenario: Nets and components listed
+- **WHEN** the UI requests the netlist information for `basic_R_divider`
+- **THEN** the response includes the net `/Vout`, the components `R1`, `R2` and `V1`, and the current probe entries `R1`, `R2` and `V1`
+
+#### Scenario: Transistor terminals listed
+- **WHEN** the UI requests the netlist information for a netlist containing bipolar transistor `Q1` and subcircuit instance `XU1`
+- **THEN** the current probe entries include `Q1:c`, `Q1:b` and `Q1:e`, and no entry for `XU1`
+
+#### Scenario: Netlist missing
+- **WHEN** the project's `.cir` does not exist
+- **THEN** the response reports the netlist as unavailable and the UI falls back to free-text entry with a notice
+
+#### Scenario: Models and their parameters listed
+- **WHEN** the UI requests the netlist information for `attenuverters`
+- **THEN** the response lists the models `__RV1`, `__RV2` and `__RV3`, each with the parameter names `r` and `position`
+
+#### Scenario: Netlist without models
+- **WHEN** the UI requests the netlist information for `basic_R_divider`
+- **THEN** the response lists no models
+
+#### Scenario: Component parameter values listed
+- **WHEN** the UI requests the netlist information for `clk_pulse`
+- **THEN** the response gives `XRV1` the parameter values `{"R": "100k", "POS": "0.2"}`, in that order, and gives no parameter values for `R1`
+
+#### Scenario: Model parameter values listed
+- **WHEN** the UI requests the netlist information for `attenuverters`
+- **THEN** the response gives `__RV1` the parameter values `{"r": "100k", "position": "0.5"}`, in that order
+
+#### Scenario: Settings returned as written
+- **WHEN** the netlist contains `XRV1 a b c POT R={2*rr} POS=0.5u`
+- **THEN** the response gives `XRV1` the parameter values `{"R": "{2*rr}", "POS": "0.5u"}`
+
+#### Scenario: .param definitions listed
+- **WHEN** the UI requests the netlist information for `param_divider`
+- **THEN** the response gives the `.param` definitions `{"n": "2", "m": "2", "R_base": "10k"}`, in that order
+
+#### Scenario: Netlist without .param definitions
+- **WHEN** the UI requests the netlist information for `basic_R_divider`
+- **THEN** the response gives no `.param` definitions
+
+#### Scenario: .param defined twice
+- **WHEN** the netlist contains `.param n=2` followed later by `.param N={2*m}`
+- **THEN** the response gives `n` once, spelled `n`, with the value `{2*m}`
+
+#### Scenario: Component values listed
+- **WHEN** the UI requests the netlist information for `param_divider`
+- **THEN** the response gives the component values `{"R1": "{n*R_base}", "R2": "{m*R_base}"}`, and no value for `V1`
+
 ### Requirement: Editing and running op and tran studies
 The UI SHALL let the user add, edit and delete studies of type `op`, `tran` or `ac`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, edited as the settings `dc` and `ac`, the AC with an optional phase (see "AC values on parts and sources")). When adding a study the user SHALL choose its type, `op`, `tran` or `ac`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes, and a new `ac` study SHALL start with `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` and no probes. The type of an existing study SHALL be shown and SHALL NOT be editable.
 
@@ -409,7 +460,7 @@ A part or model entry with no settings SHALL show its "+ param" line as its firs
 **Add row.** The last row of the grid SHALL have an empty badge cell and a target picker with the placeholder "+ new". When the netlist is available, the picker SHALL offer, in one list, the part refs, models and `.param` names that the target pickers of new entries of each kind would offer. Each suggestion SHALL be labelled with its kind ("part", "model" or ".param") in muted text. Committing a name SHALL create an entry and add it at the end of `parameters`, as an unsaved edit:
 - A picked suggestion SHALL create an entry of the suggestion's kind.
 - Typed text SHALL create an entry of the kind the netlist resolves the name to (see "Parameter entry kinds"), preferring part, then model, then `.param` when it resolves to several. A name that resolves to none, including every name while the netlist is unavailable, SHALL create a `.param` entry.
-- The new entry SHALL be autopopulated, or have its value filled in, as committing its target would.
+- The new entry SHALL be autopopulated, or have its value filled in, as committing its target would. A new part entry whose ref is not a voltage or current source SHALL also start with its `value` set to the component's value from the netlist information, when it has one, so that it shows as its `[value]` line.
 
 The add row SHALL then be empty again, and focus SHALL move to the new entry's first setting value input, or to its "+ param" line when it has no settings. An empty commit SHALL change nothing.
 
@@ -424,8 +475,12 @@ The grid SHALL replace the separate **+ Add parameter**, **+ Add model parameter
 - **THEN** its lines are `[value] = 47k` then `tc1 = 1m`, and saving without edits keeps the entry unchanged
 
 #### Scenario: Add a part from the add row
-- **WHEN** on a study of `clk_pulse` the user types `R1` in the add row and presses Enter
-- **THEN** a part entry for `R1` (badge `E`) is added at the end, the add row is empty, and focus is in the entry's "+ param" line
+- **WHEN** on a study of `clk_pulse` the user types `D3` (a diode, with no value on its line) in the add row and presses Enter
+- **THEN** a part entry for `D3` (badge `E`) is added at the end, the add row is empty, and focus is in the entry's "+ param" line
+
+#### Scenario: New part starts with its netlist value
+- **WHEN** on a study of `attenuverters` the user picks `Rnb1` (written `Rnb1 … 100k` in the netlist) in the add row
+- **THEN** the new entry is `{"ref": "Rnb1", "value": "100k"}`, shown as `E Rnb1 [value] = 100k`, and focus is in that value input
 
 #### Scenario: Combined suggestions
 - **WHEN** on a study of `attenuverters` the user focuses the add row
@@ -436,7 +491,7 @@ The grid SHALL replace the separate **+ Add parameter**, **+ Add model parameter
 - **THEN** a `.param` entry `{"param": "gain", "value": ""}` is added, with badge `P`, and focus is in its value input
 
 #### Scenario: Add a setting
-- **WHEN** the user focuses the `R1` entry, picks `[value]` in its "+ param" line, then types `47k`
+- **WHEN** a loaded entry `{"ref": "R1"}` has focus, and the user picks `[value]` in its "+ param" line, then types `47k`
 - **THEN** the entry has a `[value]` line with `47k` (saved as `"value": "47k"`), and the "+ param" line hides when focus leaves the entry
 
 #### Scenario: Duplicate setting name refused

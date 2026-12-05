@@ -31,7 +31,7 @@ This is change 3 of the four-part config panel redesign, after `section-chrome` 
   - Settings within an entry are not reorderable.
 - **Empty value, dc and ac.** Clearing one of these keeps its line, highlighted as missing a setting, instead of removing it while you type. An empty `value`, `dc` or `ac` on a part entry is omitted when saving, so the saved config is the same as clearing gives today.
 
-The config format, server, CLI, copy-parameters and the reset undo history don't change.
+The config format, CLI, copy-parameters and the reset undo history don't change. The server's netlist info gains one field, each component's value, so a new part entry can start with it.
 
 ## Capabilities
 
@@ -42,11 +42,13 @@ None.
 ### Modified Capabilities
 
 - `web-ui`:
+  - modifies "Netlist introspection for pickers" to also return component values;
   - adds the requirements "Parameter grid", "Parameter entry kinds" and "Reordering parameter entries";
   - modifies "Editing and running op and tran studies", "Model parameter editing", "Parameter autopopulation", ".param entry editing", "AC values on parts and sources" and "Material Symbols icons for icon-only controls", which reference the removed add buttons, the value/DC/AC inputs and the param rows.
 
 ## Impact
 
+- `src/kicadspice/web/projects.py`: the netlist info also returns each component's value as written (`values`), so a new part entry can start with it. `docs/api.md` documents the field.
 - `src/kicadspice/web/static/app.js`: the parameters template is replaced by a `ParameterGrid`, and the three add buttons are removed.
 - `src/kicadspice/web/static/editors.js`:
   - pure helpers for the grid's lines (listing settings, rename, set, add, remove, the kind each name resolves to, the allowed kinds, converting an entry's kind, moving an entry);

@@ -607,7 +607,7 @@ In the UI:
 
    The badge says what an entry sets: **E** a part (`ref`), **M** a model
    (`model`), **P** a `.param`. Type or pick a name in the **+ new** row to add
-   an entry. Suggestions are labelled part, model or .param. A typed name becomes
+   an entry. Suggestions are labelled part, model or .param. A new part starts with the value written on its netlist line (e.g. `[value] = 100k`), and a part or model with named parameters gets them filled in. A typed name becomes
    whatever the netlist knows it as, or a `.param` if it knows nothing of it. Use
    the badge to change an entry's kind. Kinds that would lose a setting are greyed
    out, and an entry whose kind disagrees with the netlist is highlighted. A part's

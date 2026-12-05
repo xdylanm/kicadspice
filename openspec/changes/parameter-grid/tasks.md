@@ -36,7 +36,7 @@
 
   Verify with a static test of the template structure and accessible names.
 - [x] 3.2 Add the "+ param" line, shown while focus is in the entry, with commit, duplicate message and focus to the new value. Also add the entry-actions overlay (reset and `delete` "Remove entry <target>", shown on hover or focus and kept in the tab order). Verify in the browser.
-- [x] 3.3 Add the add row: a combined suggestion list with kind notes, commit via `kindForNewTarget`, append through `edit`, autopopulate or fill, then focus the new entry. Verify with a static test, and in the browser on `attenuverters`, `clk_pulse` and `param_divider`.
+- [x] 3.3 Add the add row (a new part also starts with its netlist value, which the server now returns as `values` in the netlist info): a combined suggestion list with kind notes, commit via `kindForNewTarget`, append through `edit`, autopopulate or fill, then focus the new entry. Verify with a static test, and in the browser on `attenuverters`, `clk_pulse` and `param_divider`.
 - [x] 3.4 Add reordering:
   - a `drag_indicator` handle;
   - a pointer drag with the 4px threshold, a bar at boundaries (not the two next to the dragged entry), a dimmed entry, and Escape or a release elsewhere cancelling;

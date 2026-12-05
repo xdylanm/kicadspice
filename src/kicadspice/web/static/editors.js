@@ -780,7 +780,12 @@ export const ParameterGrid = {
         list.push(newEntry(kind, name));
         created = list[list.length - 1];
         if (kind === "P") this.editors.fillParamValue(created, name);
-        else this.editors.autopopulateEntry(created, name);
+        else {
+          // A part starts with its netlist value (R1 a b 10k gives [value] = 10k); sources take dc/ac instead.
+          const value = kind === "E" && !this.editors.isSource(name) ? this.editors.partValue(name) : null;
+          if (value !== null) created.value = value;
+          this.editors.autopopulateEntry(created, name);
+        }
       });
       if (!created) return;
       const first = entrySettings(created)[0];
@@ -1085,6 +1090,12 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     return { options, kinds, notes: Object.fromEntries(options.map((o) => [o, KIND_WORD[kinds[o]]])) };
   });
   const kindsOf = (name) => resolveKinds(name, netlist.value);
+  // The value written on a part's element line (designator matched case-insensitively), or null.
+  function partValue(ref) {
+    const values = (netlist.value && netlist.value.available && netlist.value.values) || {};
+    const key = Object.keys(values).find((k) => sameName(k, String(ref ?? "").trim()));
+    return key === undefined ? null : values[key];
+  }
   // Why an entry's kind disagrees with the netlist ("R1 is a part in the netlist, not a .param"), or "".
   function kindMismatch(entry) {
     const name = String(targetOf(entry)).trim();
@@ -1281,7 +1292,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, modelOptions, paramNameOptions, editProbes, isSource,
+    probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, partValue, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, modelOptions, paramNameOptions, editProbes, isSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
