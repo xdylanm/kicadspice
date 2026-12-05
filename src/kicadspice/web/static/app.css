@@ -239,9 +239,6 @@ h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); 
 .drop-bar { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--accent); pointer-events: none; z-index: 3; }
 body.dragging-entry, body.dragging-entry * { cursor: grabbing !important; user-select: none; }
 .combo-list li .note { float: right; margin-left: 10px; color: var(--muted); font-size: 11px; }
-.param { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
-.param .row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
-.param .kv { margin-left: 24px; }
 .muted { color: var(--muted); }
 table.results { border-collapse: collapse; margin-top: 6px; min-width: 260px; }
 table.results th, table.results td { border: 1px solid var(--border); padding: 4px 12px; text-align: left; }
@@ -260,24 +257,10 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .combo-list li.active { background: var(--row-selected); }
 .combo-tip { position: fixed; z-index: 1000; box-sizing: border-box; padding: 3px 10px; pointer-events: none; overflow-wrap: anywhere;
   background: var(--bg); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
-.param .src { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; }
-.param .src input { width: 70px; }
-.param .src.warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; padding: 1px 4px; outline: 1px solid var(--warn-text); }
 /* Inputs inside captioned labels keep the normal field typography (14px = body size), not the muted caption. */
-.param .src input:not([type="checkbox"]), .analysis .src input:not([type="checkbox"]) { font-size: 14px; color: var(--text); }
-.param .src.warn input:not([type="checkbox"]) { color: var(--warn-text); }
-.param input.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
-.param .combo.warn input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.analysis .src input:not([type="checkbox"]) { font-size: 14px; color: var(--text); }
 
-.param .src-name { flex: 1 1 100px; min-width: 0; }
 
-/* Narrow config panel: each editor row wraps, and its inputs shrink to share the line. */
-.config .param .row > .combo, .config .param .row > .net { flex: 1 1 110px; min-width: 0; }
-.config .param .row > .net .combo { display: block; }
-.config .param .combo input { width: 100%; }
-.config .param .row > input.value { flex: 1 1 110px; min-width: 0; }
-.config .param .kv input { flex: 1 1 70px; min-width: 0; }
-.config .param .kv { margin-left: 12px; flex-wrap: nowrap; }
 .warnwrap input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 .copy-prompt { margin-top: 6px; border-radius: 6px; }
 
@@ -378,18 +361,35 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }
 .wave .notice button { padding: 0 6px; margin-left: auto; }
 
-/* Harness source stimuli: a two-line row (name, function, summary / nets, DC, sparkline) and one open editor. */
-.param.source .row { flex-wrap: nowrap; gap: 4px; }
-.config .param.source .row > .src-name { flex: 1 1 56px; min-width: 44px; }
-.param.source select.fn { flex: none; padding: 2px 0; font-size: 12px; width: 70px; }
-.param.source .summary { flex: 3 1 40px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 12px ui-monospace, monospace; color: var(--muted); }
-.param.source .spacer { flex: 1 1 0; }
-.param.source button.expand, .param.source button.remove { padding: 0 6px; flex: none; }
-.config .param.source .row > .net { flex: 1 1 60px; min-width: 0; }
-.param.source .row > .src { flex: 0 1 auto; min-width: 0; }
-.param.source .row > .src input { width: 48px; min-width: 0; }
-.param.source.open { border-color: var(--accent); }
+/* Source table: name | + net | - net | DC | AC | phase | remove, headers once, 12px cells, thin separators.
+   Every line uses the same tracks, so columns line up; the stimulus line and the editor span the table. */
+.stable { --src-cols: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) 40px 32px 28px 18px; font-size: 12px; }
+.shead, .sfields { display: grid; grid-template-columns: var(--src-cols); gap: 1px; align-items: center; }
+.shead { font-weight: 600; color: var(--muted); padding: 2px 0; border-bottom: 1px solid var(--border); }
+.shead span { padding: 0 2px; white-space: nowrap; overflow: hidden; }
+.srow { position: relative; border-bottom: 1px solid var(--border); }
+.srow.open::before { content: ""; position: absolute; left: -6px; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); }
+.sfields { min-height: 22px; }
+.sfields > *, .sstim > * { min-width: 0; }
+.sfields .net .combo { display: block; }
+.sfields input, .sadd input { width: 100%; min-width: 0; box-sizing: border-box; border-color: transparent; background: transparent;
+  padding: 2px; font-size: 12px; color: var(--text); text-overflow: ellipsis; }
+.sfields input:hover:not(:disabled), .sadd input:hover { border-color: var(--border); }
+.sfields input:focus, .sadd input:focus { border-color: var(--border); background: var(--bg); }
+.sfields input.warn, .sfields .warnwrap input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.sfields .ac-span { grid-column: span 2; justify-self: start; background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.sfields button.remove, .sstim button.expand { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
+  display: inline-flex; justify-content: center; }
+.sfields button.remove:hover:not(:disabled), .sstim button.expand:hover:not(:disabled) { background: transparent; color: var(--text); }
+.sstim { display: flex; align-items: center; gap: 4px; min-height: 22px; padding: 0 0 2px 4px; }
+.sstim select.fn { flex: none; padding: 1px 0; font-size: 12px; width: 70px; }
+.sstim .summary { flex: 1 1 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px ui-monospace, monospace; color: var(--muted); }
+.sstim .spacer { flex: 1 1 0; }
+.sstim button.expand { flex: 0 0 20px; }
+.srow .stim-editor { margin: 2px 0 6px; }
+.srow .stim-editor .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sadd { min-height: 22px; display: flex; align-items: center; }
+.sadd input { max-width: 50%; }
 .sparkline { flex: none; width: 64px; height: 20px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); }
 .sparkline polyline { fill: none; stroke: var(--plot-trace, var(--accent)); stroke-width: 1; }
 .sparkline.failed { border: 1px dashed var(--err); }
@@ -422,7 +422,6 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 .desc-text { white-space: pre-wrap; cursor: text; overflow-wrap: anywhere; }
 .desc-edit { resize: vertical; font: inherit; }
 .desc-field > .grow { flex: 1; min-width: 0; max-width: 360px; }
-.param .reset-params { padding: 3px 6px; }
 .icon { display: block; width: 1lh; height: 1lh; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
