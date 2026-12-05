@@ -1709,3 +1709,100 @@ def test_dense_tables_mark_focus_inside_the_cell():
     assert warn and "var(--warn-bg)" in warn[0]
     # the standard ring stays for other fields
     assert "input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }" in css
+
+
+# --- sheets of a hierarchy ---
+
+HIER = "hier/hier.kicad_sch"
+
+
+@pytest.fixture
+def hier_root(root):
+    shutil.copytree(ASSETS / "hier", root / "hier", ignore=shutil.ignore_patterns("*-backups", "*.kicad_prl"))
+    return root
+
+
+def test_sheet_listing(hier_root, client):
+    listing = client.get("/api/projects/sheets", params={"path": HIER}).json()
+    assert [e["path"] for e in listing] == ["/", "/amp/", "/amp/bias/", "/ch1/", "/ch2/"]
+    assert listing[1]["file"] == "amp.kicad_sch"
+
+
+def test_flat_project_sheet_listing(root, client):
+    assert client.get("/api/projects/sheets", params={"path": DIVIDER}).json() == [
+        {"path": "/", "file": "basic_R_divider.kicad_sch"}
+    ]
+
+
+def test_sheet_listing_confined_to_root(root, client):
+    assert client.get("/api/projects/sheets", params={"path": "../x.kicad_sch"}).status_code == 400
+
+
+AMP_NETLIST = ".title amp\nR7 GND /OUT 1k\nR1 /IN n1 10k\nV9 n1 0 DC 1\n.end\n"
+
+
+def test_pickers_follow_the_sheet(hier_root, client):
+    (hier_root / "hier" / "hier.amp.cir").write_text(AMP_NETLIST)
+    amp = client.get("/api/projects/netlist", params={"path": HIER, "sheet": "/amp/"}).json()
+    assert amp["available"] and "/OUT" in amp["nets"] and "/amp/OUT" not in amp["nets"]
+    whole = client.get("/api/projects/netlist", params={"path": HIER}).json()
+    assert "/amp/OUT" in whole["nets"]
+
+
+def test_missing_sheet_netlist_unavailable(hier_root, client):
+    info = client.get("/api/projects/netlist", params={"path": HIER, "sheet": "/amp/"}).json()
+    assert info["available"] is False and "hier.amp.cir" in info["reason"]
+
+
+def test_sheet_status_and_problem(hier_root, client):
+    status = client.get("/api/projects/netlist/status", params={"path": HIER, "sheet": "/amp/"}).json()
+    assert status["status"] == "missing" and status["netlist"] == "hier/hier.amp.cir" and "problem" not in status
+    bad = client.get("/api/projects/netlist/status", params={"path": HIER, "sheet": "/nope/"}).json()
+    assert bad["status"] == "missing" and "nope" in bad["problem"]
+
+
+def test_export_the_selected_sheet(hier_root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    client = TestClient(create_app(hier_root))
+    whole = hier_root / "hier" / "hier.cir"
+    before = whole.read_bytes()
+    response = client.post("/api/projects/netlist/export", json={"path": HIER, "sheet": "/amp/"})
+    assert response.status_code == 200
+    assert response.json()["netlist"] == "hier/hier.amp.cir" and response.json()["status"] == "current"
+    assert (hier_root / "hier" / "hier.amp.cir").is_file()
+    assert whole.read_bytes() == before
+
+
+def test_export_of_unknown_sheet_fails(hier_root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    client = TestClient(create_app(hier_root))
+    response = client.post("/api/projects/netlist/export", json={"path": HIER, "sheet": "/nope/"})
+    assert response.status_code == 422 and "nope" in response.json()["error"]
+
+
+def test_temporary_copies_not_listed(hier_root, client):
+    (hier_root / "hier" / ".amp.abcd-0.kicadspice-tmp.kicad_sch").write_text("(kicad_sch)")
+    paths = [p["path"] for p in client.get("/api/projects").json()]
+    assert HIER in paths and not any("kicadspice-tmp" in p for p in paths)
+
+
+def test_run_uses_the_study_sheet(hier_root, client, monkeypatch):
+    from kicadspice.web import projects
+
+    seen = []
+    monkeypatch.setattr(
+        projects, "run_study", lambda netlist, study, *a, **k: seen.append(Path(netlist).name) or {"status": "ok"}
+    )
+    (hier_root / "hier" / "hier.amp.cir").write_text(AMP_NETLIST)
+    config = {
+        "project": "hier.kicad_sch",
+        "studies": [{"id": "a", "name": "a", "type": "op", "probes": ["/OUT"], "sheet": "/amp/"}],
+    }
+    (hier_root / "hier" / "hier.json").write_text(json.dumps(config))
+    response = client.post("/api/projects/run", json={"path": HIER, "study_id": "a"})
+    assert response.status_code == 200, response.text
+    assert seen == ["hier.amp.cir"]

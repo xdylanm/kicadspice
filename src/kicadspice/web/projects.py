@@ -27,7 +27,17 @@ from kicadspice.cli import (
     validate_config,
 )
 from kicadspice.currents import probe_entries
-from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist, netlist_status
+from kicadspice.kicad import (
+    KicadCliError,
+    NetlistExportError,
+    SheetPathError,
+    export_netlist,
+    is_temporary_schematic,
+    list_sheets,
+    netlist_status,
+    resolve_sheet,
+    sheet_netlist_path,
+)
 from kicadspice.web.runs import RunStore
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
@@ -99,7 +109,7 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
     projects = []
     for schematic in sorted(resolved_root.rglob(f"*{SCHEMATIC_SUFFIX}")):
         resolved = schematic.resolve()
-        if not resolved.is_file() or not resolved.is_relative_to(resolved_root):
+        if is_temporary_schematic(schematic) or not resolved.is_file() or not resolved.is_relative_to(resolved_root):
             continue
         projects.append(
             {
@@ -178,7 +188,8 @@ def save_project_config(
     return {"version": version_of(config_path)}
 
 
-def _netlist_path(schematic: Path) -> Path:
+def _netlist_path(schematic: Path, sheet: str | None = None) -> Path:
+    """The netlist of ``sheet`` (the whole design when empty), resolved as ``kicadspice run`` resolves it."""
     config_path = _config_path(schematic)
     if config_path.is_file():
         try:
@@ -186,8 +197,8 @@ def _netlist_path(schematic: Path) -> Path:
         except ConfigError:
             project = None
         if isinstance(project, str) and project:
-            return resolve_netlist(config_path, project)
-    sibling = schematic.with_suffix(".cir")
+            return resolve_netlist(config_path, project, sheet=sheet)
+    sibling = sheet_netlist_path(schematic, sheet)
     if not sibling.is_file():
         raise ConfigError(f"Netlist {sibling.name} does not exist; export it from KiCad.")
     return sibling
@@ -251,11 +262,14 @@ def _starter_params(schematic: Path) -> list[dict[str, str]]:
     return [{"param": name, "value": value} for name, value in defs.items()]
 
 
-def netlist_info(root: Path, relative: str) -> dict[str, Any]:
-    """Net names and component designators for the pickers, or ``available: false`` with a reason."""
+def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[str, Any]:
+    """Net names and component designators for the pickers, or ``available: false`` with a reason.
+
+    With a hierarchical path ``sheet``, this describes that sheet's netlist instead of the whole design's.
+    """
     schematic = _schematic(root, relative)
     try:
-        netlist = Netlist.load(_netlist_path(schematic), dialect=Dialect.NGSPICE)
+        netlist = Netlist.load(_netlist_path(schematic, sheet), dialect=Dialect.NGSPICE)
         # One entry per net, spelled as written in the netlist. Net.name is the case-folded
         # canonical name and the spellings include every case variant, so offering them all
         # would list the same net several times.
@@ -284,7 +298,7 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
     return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values, "param_defs": param_defs, "values": values}
 
 
-def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:
+def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[Path, Path]:
     """The schematic a project's netlist comes from and the netlist, both confined to the root.
 
     That is the config's ``project`` when a readable config names one (as ``kicadspice run``
@@ -302,34 +316,54 @@ def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:
             source = resolve_schematic(config_path, project)
     resolved_root = root.resolve()
     source = source.resolve()
-    netlist = source.with_suffix(".cir")
+    netlist = sheet_netlist_path(source, sheet)
     if not source.is_relative_to(resolved_root):
         raise BadRequest(f"The project's schematic {source.name} is outside the project root.")
     return source, netlist
 
 
-def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any]) -> dict[str, Any]:
-    """``{"status", "netlist", "kicad_cli"}``: missing, stale or current, and the exporter's availability."""
-    source, netlist = _export_paths(root, relative)
-    return {
-        "status": netlist_status(source, netlist),
+def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any], sheet: str | None = None) -> dict[str, Any]:
+    """``{"status", "netlist", "kicad_cli"}``: missing, stale or current, and the exporter's availability.
+
+    For a hierarchical path that doesn't resolve, the response also has a ``problem`` message.
+    """
+    source, netlist = _export_paths(root, relative, sheet)
+    info: dict[str, Any] = {
+        "status": netlist_status(source, netlist, sheet),
         "netlist": netlist.relative_to(root.resolve()).as_posix(),
         "kicad_cli": kicad_cli,
     }
+    if sheet and sheet.strip("/"):
+        try:
+            resolve_sheet(source, sheet)
+        except SheetPathError as error:
+            info["problem"] = str(error)
+    return info
 
 
-def export_project_netlist(root: Path, relative: str, kicad_cli: dict[str, Any]) -> dict[str, Any]:
-    """Export the project's netlist with kicad-cli; a failure leaves the previous netlist in place."""
-    source, netlist = _export_paths(root, relative)
+def export_project_netlist(root: Path, relative: str, kicad_cli: dict[str, Any], sheet: str | None = None) -> dict[str, Any]:
+    """Export the project's netlist (or one sheet's) with kicad-cli; a failure leaves the previous netlist in place."""
+    source, netlist = _export_paths(root, relative, sheet)
     if not source.is_file():
         raise NotFound(f"Schematic {source.name} does not exist.")
     try:
-        export_netlist(source, netlist)
+        export_netlist(source, netlist, sheet=sheet)
     except KicadCliError as error:
         raise Unavailable(str(error)) from error
     except (NetlistExportError, OSError) as error:
         raise InvalidConfig(str(error)) from error
-    return netlist_status_info(root, relative, kicad_cli)
+    return netlist_status_info(root, relative, kicad_cli, sheet)
+
+
+def project_sheets(root: Path, relative: str) -> list[dict[str, Any]]:
+    """The hierarchical paths of the project's design, root first (see ``kicad.list_sheets``)."""
+    source, _ = _export_paths(root, relative)
+    if not source.is_file():
+        raise NotFound(f"Schematic {source.name} does not exist.")
+    try:
+        return list_sheets(source)
+    except SheetPathError as error:
+        raise InvalidConfig(str(error)) from error
 
 
 RUNNABLE_TYPES = ("op", "tran", "ac")
@@ -348,12 +382,15 @@ def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore |
     try:
         config = load_config(config_path)
         validate_config(config)
-        netlist_path = resolve_netlist(config_path, config["project"])
     except ConfigError as error:
         raise InvalidConfig(str(error)) from error
     study = next((s for s in config["studies"] if s["id"] == study_id), None)
     if study is None:
         raise NotFound(f"No study with id {study_id!r} in {config_path.name}.")
+    try:
+        netlist_path = resolve_netlist(config_path, config["project"], sheet=study.get("sheet"))
+    except ConfigError as error:
+        raise InvalidConfig(str(error)) from error
     if study["type"] not in RUNNABLE_TYPES:
         raise BadRequest(
             f"Study {study_id!r} has type {study['type']!r}; only 'op', 'tran' and 'ac' studies can run from the UI."

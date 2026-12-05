@@ -152,6 +152,8 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .field > label { width: 80px; color: var(--muted); }
 .field > input.grow, .field > select.grow { flex: 1; min-width: 0; max-width: 360px; }
 .note { margin: -4px 0 10px; }
+.field > select.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
+.sheet-note { color: var(--warn-text); }
 /* Analysis: one wrapping row of compact inputs, each captioned above; UIC sits beside its box. */
 .analysis { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-end; }
 .analysis .src { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; color: var(--muted); font-size: 12px; flex: none; white-space: nowrap; }

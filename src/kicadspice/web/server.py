@@ -41,6 +41,11 @@ class CreateBody(BaseModel):
     path: str
 
 
+class ExportBody(BaseModel):
+    path: str
+    sheet: str | None = None
+
+
 class SaveBody(BaseModel):
     config: Any
     version: str | None = None
@@ -177,8 +182,8 @@ def create_app(root: Path) -> FastAPI:
         return projects.save_project_config(root, path, body.config, body.version, body.overwrite)
 
     @app.get("/api/projects/netlist", dependencies=[Depends(netlistmod_ready)])
-    def get_netlist(path: str) -> dict[str, Any]:
-        return projects.netlist_info(root, path)
+    def get_netlist(path: str, sheet: str | None = None) -> dict[str, Any]:
+        return projects.netlist_info(root, path, sheet)
 
     # kicad-cli availability, re-checked at most once a minute so status polling stays cheap.
     cli_cache: dict[str, Any] = {"at": -1e9, "info": None}
@@ -190,13 +195,17 @@ def create_app(root: Path) -> FastAPI:
         return cli_cache["info"]
 
     @app.get("/api/projects/netlist/status")
-    def get_netlist_status(path: str) -> dict[str, Any]:
-        return projects.netlist_status_info(root, path, kicad_cli())
+    def get_netlist_status(path: str, sheet: str | None = None) -> dict[str, Any]:
+        return projects.netlist_status_info(root, path, kicad_cli(), sheet)
+
+    @app.get("/api/projects/sheets")
+    def get_sheets(path: str) -> list[dict[str, Any]]:
+        return projects.project_sheets(root, path)
 
     @app.post("/api/projects/netlist/export")
-    def post_netlist_export(body: CreateBody) -> dict[str, Any]:
+    def post_netlist_export(body: ExportBody) -> dict[str, Any]:
         try:
-            return projects.export_project_netlist(root, body.path, kicad_cli())
+            return projects.export_project_netlist(root, body.path, kicad_cli(), body.sheet)
         except projects.Unavailable:
             kicad_cli(fresh=True)
             raise

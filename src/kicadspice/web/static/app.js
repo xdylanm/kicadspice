@@ -25,6 +25,10 @@ async function api(method, url, body) {
 }
 
 const query = (path) => `?path=${encodeURIComponent(path)}`;
+// A hierarchical path in canonical form ("/" for the whole design, else "/a/b/"), as the server writes it.
+const canonicalSheet = (sheet) => "/" + (sheet || "").split("/").filter(Boolean).map((name) => name + "/").join("");
+const withSheet = (path, sheet) => query(path) + (canonicalSheet(sheet) !== "/" ? `&sheet=${encodeURIComponent(sheet)}` : "");
+const GROUND_NETS = new Set(["gnd", "0"]);
 
 // Side panels: default and minimum widths (px). Widths and collapsed states are remembered per browser.
 const PANELS_KEY = "kicadspice:panels";
@@ -97,6 +101,7 @@ const App = {
   <div v-if="needsExport" class="banner error netlist-status">
     <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.</span>
     <span v-else>The schematic was saved after the netlist was exported, so studies would run on the old circuit.</span>
+    <span v-if="netlistStatus.problem">{{ netlistStatus.problem }}</span>
     <span v-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE): {{ netlistStatus.kicad_cli.reason }}</span>
     <span class="spacer"></span>
     <button v-if="cliAvailable" class="primary" :disabled="exporting" @click="exportNetlist">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
@@ -181,6 +186,15 @@ const App = {
               @keydown.enter.prevent="openDescription" @keydown.space.prevent="openDescription">
               <template v-if="study.description">{{ study.description }} <span class="hint">(click to edit)</span></template>
               <span v-else class="hint">Add a description...</span></div></div>
+          <div v-if="showSheetField" class="field"><label for="f-sheet">Sheet</label>
+            <select id="f-sheet" class="grow" :class="{ warn: sheetMissing }" :value="sheetValue" @change="setSheet($event.target.value)"
+              :title="sheetMissing ? 'No sheet ' + study.sheet + ' in the design: the study runs on a netlist that can no longer be exported.' : 'The sheet this study simulates, as the root'">
+              <option value="">Whole design</option>
+              <option v-for="s in sheetChoices" :key="s.path" :value="s.path">{{ s.path }}</option>
+              <option v-if="sheetMissing" :value="study.sheet">{{ study.sheet }} (not found)</option>
+            </select></div>
+          <div v-if="showSheetField && missingNets" class="note sheet-note">{{ missingNets }}
+            {{ missingNets === 1 ? "probe or source net is" : "probe or source nets are" }} not in this sheet's netlist.</div>
 
           <ConfigSection v-if="study.type === 'tran' || study.type === 'ac'" id="analysis" title="Analysis" :summary="analysisSummary(study)"
             :collapsed="collapsedSections.has('analysis')" @toggle="toggleSection">
@@ -383,6 +397,7 @@ const App = {
       });
     }
     const netlistStatus = ref(null);
+    const sheets = ref([]);
     const statusError = ref("");
     const exporting = ref(false);
     const settingsOpen = ref(false);
@@ -404,6 +419,30 @@ const App = {
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
     const study = computed(() => (config.value ? config.value.studies.find((s) => s.id === selectedId.value) : null));
     const editable = computed(() => !!study.value && EDITABLE_TYPES.includes(study.value.type));
+    // The netlist the pickers, status and Export button work on: the selected study's sheet (unsaved
+    // value included), or the whole design's when the study has none or no study is selected.
+    const studySheet = computed(() => canonicalSheet(study.value && typeof study.value.sheet === "string" ? study.value.sheet : ""));
+    const sheetChoices = computed(() => sheets.value.filter((s) => s.path !== "/"));
+    const showSheetField = computed(() => !!study.value && (sheetChoices.value.length > 0 || !!study.value.sheet));
+    const sheetMissing = computed(() => !!study.value && !!study.value.sheet && studySheet.value !== "/"
+      && !sheetChoices.value.some((s) => s.path === studySheet.value));
+    const sheetValue = computed(() => {
+      if (!study.value || studySheet.value === "/") return "";
+      return sheetMissing.value ? study.value.sheet : studySheet.value;
+    });
+    function setSheet(value) {
+      if (!study.value) return;
+      if (value) study.value.sheet = value; else delete study.value.sheet;
+    }
+    // Voltage probes and source nets of the study that the chosen sheet's netlist doesn't have.
+    const missingNets = computed(() => {
+      const s = study.value;
+      if (!s || !netlist.value || !netlist.value.available) return 0;
+      const known = new Set((netlist.value.nets || []).map((n) => n.toLowerCase()));
+      const named = [...probesOf(s, "voltage"), ...(s.sources || []).flatMap((src) => src.nets || [])]
+        .filter((n) => typeof n === "string" && n && !GROUND_NETS.has(n.toLowerCase()));
+      return new Set(named.map((n) => n.toLowerCase()).filter((n) => !known.has(n))).size;
+    });
     const runnable = computed(() => (config.value ? config.value.studies.filter(isRunnable).map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
     const statusOf = (id) => statuses[id] || "idle";
@@ -444,20 +483,29 @@ const App = {
     }
 
     async function loadNetlist() {
-      try { netlist.value = await api("GET", "/api/projects/netlist" + query(selectedPath.value)); }
-      catch (error) { netlist.value = { available: false, reason: error.message }; }
+      const path = selectedPath.value, sheet = studySheet.value;
+      let loaded;
+      try { loaded = await api("GET", "/api/projects/netlist" + withSheet(path, sheet)); }
+      catch (error) { loaded = { available: false, reason: error.message }; }
+      if (path === selectedPath.value && sheet === studySheet.value) netlist.value = loaded;
+    }
+    async function loadSheets() {
+      const path = selectedPath.value;
+      let listed = [];
+      try { listed = await api("GET", "/api/projects/sheets" + query(path)); } catch { /* a flat list: no Sheet field */ }
+      if (path === selectedPath.value) sheets.value = listed;
     }
 
     // Netlist status (missing / stale / current): polled while the page is visible, and on focus,
     // so saving the schematic in KiCad flags the netlist without a reload. Never exports by itself.
     let checking = false;
     async function checkNetlist() {
-      const path = selectedPath.value;
+      const path = selectedPath.value, sheet = studySheet.value;
       if (!path || checking || exporting.value) return;
       checking = true;
       try {
-        const status = await api("GET", "/api/projects/netlist/status" + query(path));
-        if (path === selectedPath.value) { netlistStatus.value = status; statusError.value = ""; }
+        const status = await api("GET", "/api/projects/netlist/status" + withSheet(path, sheet));
+        if (path === selectedPath.value && sheet === studySheet.value) { netlistStatus.value = status; statusError.value = ""; }
       } catch (error) {
         // Keep the last known status. Without one the button stays disabled, so say why in its tooltip
         // (e.g. a server started before these routes existed answers 404).
@@ -466,18 +514,22 @@ const App = {
           ? "the server has no netlist status route; restart kicadspice serve"
           : error.message || String(error);
       }
-      finally { checking = false; }
+      finally {
+        checking = false;
+        // The study or its sheet changed while this check ran: check the new netlist now.
+        if (path === selectedPath.value && sheet !== studySheet.value) checkNetlist();
+      }
     }
     async function exportNetlist() {
-      const path = selectedPath.value;
+      const path = selectedPath.value, sheet = studySheet.value;
       if (!path || exporting.value) return;
       exporting.value = true;
       try {
-        const status = await api("POST", "/api/projects/netlist/export", { path });
-        if (path !== selectedPath.value) return;
+        const status = await api("POST", "/api/projects/netlist/export", sheet === "/" ? { path } : { path, sheet });
+        if (path !== selectedPath.value || sheet !== studySheet.value) return;
         netlistStatus.value = status;
         if (config.value) await loadNetlist();
-        await refreshProjects();
+        await Promise.all([refreshProjects(), loadSheets()]);
       } catch (error) { fail(error); checkNetlist(); }
       finally { exporting.value = false; }
     }
@@ -493,8 +545,9 @@ const App = {
       confirmedPath = selectedPath.value;
       cancelRuns();
       editors.clearResetHistory();
-      config.value = null; netlist.value = null; netlistStatus.value = null; statusError.value = ""; message.value = ""; conflict.value = false;
+      config.value = null; netlist.value = null; netlistStatus.value = null; sheets.value = []; statusError.value = ""; message.value = ""; conflict.value = false;
       checkNetlist();
+      loadSheets();
       layoutKey.value = ""; layout.value = emptyLayout();
       if (current.value && current.value.has_config) {
         try { await loadConfig(); } catch (error) { fail(error); }
@@ -634,6 +687,13 @@ const App = {
     watch(() => (config.value ? config.value.studies.map((s) => s.id).join("\u0000") : null), () => {
       if (config.value) syncTabs(layout.value, config.value.studies);
     });
+    // Pickers and status follow the selected study's sheet.
+    watch(studySheet, () => {
+      if (!selectedPath.value) return;
+      netlistStatus.value = null;
+      checkNetlist();
+      if (config.value) loadNetlist();
+    });
     watch(selectedId, () => { sourceRowDrag.end(); copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
@@ -648,6 +708,7 @@ const App = {
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
+      sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,

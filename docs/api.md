@@ -15,14 +15,15 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one `op` study, which starts with one `{"param", "value"}` entry per top-level netlist `.param` when the netlist can be read (no `parameters` otherwise) |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
-| `GET /api/projects/netlist?path=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
-| `GET /api/projects/netlist/status?path=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}}` (below) |
-| `POST /api/projects/netlist/export` `{"path"}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
+| `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
+| `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?}` (below) |
+| `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}` |
 | `GET /api/runs/{run_id}/waveform?probe=&kind=&width=&t0=&t1=` | one probe's samples in a time window (below) |
 | `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below); for an AC run `{"traces", "f0"?, "f1"?, "scale"?, "width"}` |
 | `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below); for an AC run `{"probe", "kind"?, "frequencies", "scale"?}` |
 | `GET /api/runs/{run_id}/csv?probe=&kind=&t0=&t1=` | full-resolution samples of one or more probes as a CSV download (below); `f0=&f1=` for an AC run |
+| `GET /api/projects/sheets?path=` | `[{"path": "/", "file"}, {"path": "/amp/", "file": "amp.kicad_sch"}, …]`: the design's hierarchical paths, root first, then depth first with siblings by name; `"missing": true` on a sheet whose file isn't found |
 | `GET /api/stimulus/functions` | the supported stimulus functions and their parameters (below) |
 | `GET /api/simulator` | `{"compatibility": {"dialects": [{"flag", "label"}], "whole": "a"}}`: the compatibility choices for the settings editor |
 | `POST /api/stimulus/preview` `{"stimulus", "DC"?, "width"?}` | one source's waveform simulated alone, for previews (below) |
@@ -34,6 +35,13 @@ one, otherwise `path`; a schematic outside the root is refused. `netlist` is
 the netlist's path relative to the root. `kicad_cli` is re-checked at most once
 a minute. `netlist/export` replaces the netlist atomically (a failure leaves it
 unchanged) and returns the new status.
+
+`sheet` (optional on `netlist`, `netlist/status` and `netlist/export`) is a
+hierarchical path such as `/amp/`: the call then works on that sheet's netlist
+(`<root>.amp.cir`) instead of the whole design's. For a sheet, `stale` means the
+sheet's file or a sheet inside it is newer than the netlist. When the path
+doesn't resolve, `status` is `missing` (or `stale` if the netlist exists) and
+`problem` says why; exporting it fails with `422`.
 
 `netlist` lists in `currents` the current probe entries its top-level elements
 support (`R1`, `V1`, and one per transistor terminal, such as `Q1:c`).
