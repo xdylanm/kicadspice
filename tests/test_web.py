@@ -380,6 +380,53 @@ def test_editors_define_param_entry_helpers():
         assert name in src[src.index("return {", src.index("function useStudyEditors") if "function useStudyEditors" in src else 0):]
 
 
+def test_combo_list_is_not_a_tab_stop():
+    # Issue #18: a suggestion list long enough to scroll is keyboard-focusable, so Tab landed on it
+    # and focus fell to the page when the input's blur removed it.
+    import re
+    src = _static("editors.js")
+    combo = src[src.index("export const Combo"):src.index("</span>`", src.index("export const Combo"))]
+    ul = re.search(r'<ul v-if="shown"[^>]*>', combo).group(0)
+    assert 'tabindex="-1"' in ul and "@mousedown.prevent" in ul
+
+
+def _combo_src():
+    src = _static("editors.js")
+    start = src.index("export const Combo")
+    return src[start:src.index("</span>`", start)]
+
+
+def test_combo_keyboard_highlight_scrolls_into_view():
+    combo = _combo_src()
+    assert 'this.activeBy = "key";' in combo[combo.index('event.key === "ArrowDown"'):]
+    assert 'if (this.activeBy === "key") this.scrollToItem(item);' in combo
+    assert "list.scrollTop = item.offsetTop;" in combo
+    assert "list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;" in combo
+    assert '@mousemove="hover(i)"' in combo and 'this.activeBy = "mouse"' in combo  # hovering never scrolls
+
+
+def test_combo_list_elides_long_names_with_a_dwell_tip():
+    import re
+    combo = _combo_src()
+    assert "item.scrollWidth > item.clientWidth" in combo  # tip only for elided items
+    assert 'this.activeBy === "key" ? 2000 : 500' in combo
+    assert '<Teleport to="body">' in combo and 'class="combo-tip"' in combo
+    assert '@scroll="hideTip"' in combo and '@mouseleave="hideTip"' in combo
+    css = re.sub(r"/\*.*?\*/", "", _static("app.css"), flags=re.S)
+    rules = dict((s.strip(), b) for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", css))
+    assert "overflow-x: hidden" in rules[".combo-list"]
+    assert "text-overflow: ellipsis" in rules[".combo-list li"] and "overflow: hidden" in rules[".combo-list li"]
+    assert "position: fixed" in rules[".combo-tip"] and "pointer-events: none" in rules[".combo-tip"]
+
+
+def test_combo_list_fits_inside_its_clipping_panel():
+    combo = _combo_src()
+    assert "if (now) this.$nextTick(this.fitBox);" in combo
+    assert "this.up = tall > below && above > below;" in combo
+    assert ":class=\"{ up }\"" in combo and "maxWidth: maxWidth + 'px', maxHeight: maxHeight + 'px'" in combo
+    assert ".combo-list.up { top: auto; bottom: 100%;" in _static("app.css")
+
+
 def test_param_entry_reset_and_undo_use_value():
     src = _static("editors.js")
     assert "paramDefValue(parameter.param) !== null" in src  # canReset

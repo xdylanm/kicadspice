@@ -11,7 +11,10 @@ import { editableProbes, probesOf } from "./probes.js";
 export const Combo = {
   props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean },
   emits: ["update:modelValue", "commit"],
-  data() { return { open: false, typed: false, active: -1, draft: null, focusValue: "" }; },
+  // `activeBy`: whether the highlighted item was reached by "key" or "mouse". `maxWidth`, `maxHeight`
+  // and `up` (open above the input): the list's fit inside the panel that would clip it. `tip`: the full text of a
+  // highlighted item the list elides, shown over it after a dwell.
+  data() { return { open: false, typed: false, active: -1, activeBy: "key", draft: null, focusValue: "", maxWidth: null, maxHeight: null, up: false, tip: null }; },
   computed: {
     // What the input shows: the text being typed, which a one-way bound parent need not echo back.
     text() { return this.draft ?? this.modelValue; },
@@ -20,9 +23,59 @@ export const Combo = {
       const needle = this.typed ? this.text.trim().toLowerCase() : "";
       return this.options.filter((option) => option.toLowerCase().includes(needle));
     },
+    shown() { return this.open && this.filtered.length > 0; },
   },
+  watch: {
+    shown(now) { this.hideTip(); if (now) this.$nextTick(this.fitBox); },
+    active() {
+      this.hideTip();
+      this.$nextTick(() => {
+        const item = this.activeItem();
+        if (!item) return;
+        if (this.activeBy === "key") this.scrollToItem(item);
+        // Elided items show their full text after a dwell: short under the mouse, 2 s from the keyboard.
+        if (item.scrollWidth > item.clientWidth) this.tipTimer = setTimeout(() => this.showTip(item), this.activeBy === "key" ? 2000 : 500);
+      });
+    },
+  },
+  beforeUnmount() { clearTimeout(this.tipTimer); },
   methods: {
-    onInput(event) { this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
+    activeItem() { return this.$refs.list ? this.$refs.list.children[this.active] : undefined; },
+    // Keep the keyboard-highlighted item inside the list's visible area.
+    scrollToItem(item) {
+      const list = this.$refs.list;
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+    },
+    // Fit the list inside the nearest ancestor that clips overflow (else the window): cap its width
+    // at that box's right edge, and open it upwards when it does not fit below and there is more room above.
+    fitBox() {
+      const list = this.$refs.list;
+      if (!list) return;
+      let clip = this.$el.parentElement;
+      const clips = (el) => { const s = getComputedStyle(el); return s.overflowX !== "visible" || s.overflowY !== "visible"; };
+      while (clip && clip !== document.body && !clips(clip)) clip = clip.parentElement;
+      let box = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight };
+      if (clip && clip !== document.body) {
+        const r = clip.getBoundingClientRect();
+        box = { left: r.left + clip.clientLeft, top: r.top + clip.clientTop };
+        box.right = box.left + clip.clientWidth;
+        box.bottom = box.top + clip.clientHeight;
+      }
+      this.maxWidth = Math.max(box.right - list.getBoundingClientRect().left - 4, this.$el.offsetWidth);
+      const input = this.$el.getBoundingClientRect();
+      const below = box.bottom - input.bottom - 6, above = input.top - box.top - 6;
+      const tall = Math.min(list.scrollHeight + 2, 220);
+      this.up = tall > below && above > below;
+      this.maxHeight = Math.max(Math.min(220, this.up ? above : below), 60);
+    },
+    showTip(item) {
+      const box = item.getBoundingClientRect();
+      this.tip = { text: item.textContent, left: box.left, top: box.top, minWidth: box.width };
+    },
+    hideTip() { clearTimeout(this.tipTimer); this.tip = null; },
+    hover(i) { if (this.active !== i) { this.activeBy = "mouse"; this.active = i; } },
+    onInput(event) { this.hideTip(); this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
     onFocus() { this.typed = false; this.open = true; this.focusValue = this.modelValue; },
     commit(text) { const was = this.focusValue; this.focusValue = text; this.$emit("commit", text, was); },
     onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && text) this.commit(text); },
@@ -33,6 +86,7 @@ export const Combo = {
         event.preventDefault();
         if (!count) return;
         this.open = true;
+        this.activeBy = "key";
         const step = event.key === "ArrowDown" ? 1 : -1;
         this.active = (this.active + step + count) % count;
       } else if (event.key === "Enter") {
@@ -46,10 +100,19 @@ export const Combo = {
     <span class="combo">
       <input :value="text" :placeholder="placeholder" :aria-label="label" autocomplete="off" role="combobox"
              :aria-expanded="open && filtered.length > 0" @input="onInput" @focus="onFocus" @blur="onBlur" @keydown="onKey">
-      <ul v-if="open && filtered.length" class="combo-list" role="listbox">
+      <!-- tabindex -1: a list long enough to scroll is otherwise a keyboard-focusable scroller, so Tab would
+           land on it, the input's blur would remove it, and focus would drop to the page (issue #18).
+           mousedown.prevent keeps focus in the input when the list's scrollbar is used. -->
+      <ul v-if="shown" ref="list" class="combo-list" role="listbox" tabindex="-1" @mousedown.prevent
+          :class="{ up }" :style="maxWidth ? { maxWidth: maxWidth + 'px', maxHeight: maxHeight + 'px' } : null" @scroll="hideTip" @mouseleave="hideTip">
         <li v-for="(option, i) in filtered" :key="option" role="option" :class="{ active: i === active }"
-            @mousedown.prevent="pick(option)" @mousemove="active = i">{{ option }}</li>
+            @mousedown.prevent="pick(option)" @mousemove="hover(i)">{{ option }}</li>
       </ul>
+      <!-- In body so no panel clips it; it lies over its item and lets clicks through to it. -->
+      <Teleport to="body">
+        <div v-if="tip" class="combo-tip" aria-hidden="true"
+             :style="{ left: tip.left + 'px', top: tip.top + 'px', minWidth: tip.minWidth + 'px', maxWidth: 'calc(100vw - ' + (tip.left + 8) + 'px)' }">{{ tip.text }}</div>
+      </Teleport>
     </span>`,
 };
 
