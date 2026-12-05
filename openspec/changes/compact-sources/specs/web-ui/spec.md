@@ -66,6 +66,21 @@ Moving a source SHALL change only its position in `sources`. Its fields, and whe
 - **WHEN** the user drags a source and presses Escape before releasing
 - **THEN** the sources keep their order and the config has no new unsaved edit
 
+### Requirement: Focused cell in dense tables
+In the probe tables, the parameter grid and the source table, the input or picker that has focus SHALL be marked inside its own box: an accent-coloured border 2 px wide and a faint accent tint over its background. It SHALL NOT draw a focus ring outside the cell, so the marking never overlaps a neighbouring row or cell and is never covered by one, and the tables' rows SHALL NOT grow to make room for it. A cell shown in a warning state SHALL keep its warning background while focused. Other inputs in the UI SHALL keep the standard focus ring.
+
+#### Scenario: Focus stays inside the cell
+- **WHEN** the user focuses the name cell of a source whose stimulus line shows below it
+- **THEN** the cell shows an accent border and tint within its own bounds, the row above and the stimulus picker below are not overlapped, and the row height is unchanged
+
+#### Scenario: Warning kept while focused
+- **WHEN** the user focuses a source net cell that is highlighted as an unknown net
+- **THEN** it keeps the warning background and shows the accent border
+
+#### Scenario: Other fields unchanged
+- **WHEN** the user focuses the study's Name field
+- **THEN** it shows the standard focus ring
+
 ## MODIFIED Requirements
 
 ### Requirement: Test harness sources editing

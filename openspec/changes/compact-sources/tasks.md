@@ -39,8 +39,12 @@
 - [x] 4.1 Move the parameter grid's handle drag and arrow-key logic into a shared `createRowDrag(host, opts)` in `editors.js`, and use it from `ParameterGrid`. Verify with a Node test of the arrow-key moves, and that the grid's drag and keyboard tests still pass.
 - [x] 4.2 Give each source a `drag_indicator` handle column ("Move source <name>"), with the dimmed source and the drop bar, using `createRowDrag` over `study.sources`. Verify with a static test, and in the browser: a drag, ArrowUp keeping focus on the handle, and the parameter grid still reordering.
 
-## 5. Tests and docs
+## 5. Focused cell
 
-- [x] 5.1 Update the existing `tests/test_web.py` checks that match the old source markup or captions. Run the full suite with ngspice 47 (`NGSPICE_EXE=… .venv/bin/python -m pytest -q`) and confirm it passes.
-- [x] 5.2 Update the sources part of `docs/usage.md` to cover the table, the stimulus line, the "DC only" line on focus and the "+ source" row.
-- [x] 5.3 Run `openspec validate compact-sources --strict` and confirm it is valid.
+- [x] 5.1 Mark the focused input or picker in the probe tables, parameter grid and source table with an accent border (2 px via an inset shadow) and a faint accent tint inside the cell, no outer ring; keep warning backgrounds. Verify with a static test, and in the browser that a focused source name between two stimulus lines overlaps neither.
+
+## 6. Tests and docs
+
+- [x] 6.1 Update the existing `tests/test_web.py` checks that match the old source markup or captions. Run the full suite with ngspice 47 (`NGSPICE_EXE=… .venv/bin/python -m pytest -q`) and confirm it passes.
+- [x] 6.2 Update the sources part of `docs/usage.md` to cover the table, the stimulus line, the "DC only" line on focus and the "+ source" row.
+- [x] 6.3 Run `openspec validate compact-sources --strict` and confirm it is valid.
