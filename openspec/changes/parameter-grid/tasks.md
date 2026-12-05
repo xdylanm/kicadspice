@@ -1,0 +1,65 @@
+## 1. Pure helpers
+
+- [ ] 1.1 Export `entryKind` (`E`/`M`/`P`) and add `entrySettings(entry)` to `editors.js`.
+  - Lines in applied order, each with a stable key.
+  - Part `value`/`dc`/`ac` found by case-insensitive key, keeping the existing spelling.
+  - The ambiguous-param flag.
+
+  Verify with Node tests for the four example entries in "One line per setting", plus `{"ref": "R1", "params": {"tc1": "1m"}, "value": "47k"}` and `{"ref": "V1", "Dc": "5"}`.
+- [ ] 1.2 Add `renameSetting`, `addSetting`, `removeSetting`, `setSettingText` and `setSettingAc`.
+  - The text and AC setters keep `""` and clear the phase with the magnitude.
+
+  Verify with Node tests for:
+  - renaming a param, and a duplicate (case-insensitive) refused;
+  - renaming a param into `dc`, and `value` out to a param;
+  - an empty name refused on `value`/`dc`/`ac` and allowed on a param;
+  - adding into the right slot;
+  - removing the last param deleting `params`;
+  - key case preserved;
+  - an AC with phase, then clearing the magnitude.
+- [ ] 1.3 Add `resolveKinds`, `kindBlockers`, `convertEntry` and `kindForNewTarget`. Verify with Node tests for every conversion and blocker in "Parameter entry kinds", including the empty-`value` cases, and for the add-row precedence and the `.param` fallback.
+- [ ] 1.4 Add `moveEntry(list, from, to)`. Verify with Node tests for moving up, moving down, to the ends, and a no-op.
+- [ ] 1.5 Extend `withoutBlankParameters` to drop blank `value`/`dc`/`ac` on part entries, including `"ac": ""`, but not on `.param` entries. Verify with Node tests, and that the existing blank-parameter tests still pass.
+
+## 2. Combo
+
+- [ ] 2.1 Add the optional `notes` prop to `Combo`: a muted, right-aligned note per list item, with filtering and the committed value unchanged. Verify with a static test, and that the existing Combo tests pass.
+
+## 3. ParameterGrid component
+
+- [ ] 3.1 Build `ParameterGrid` with:
+  - the column grid and per-entry wrappers keyed by object identity;
+  - the badge `<select>` (tooltips, disabled kinds with blocker tooltips, mismatch warning);
+  - the target Combo wired to the existing suggestion and commit functions;
+  - the setting lines (name Combo with suggestions, value input or AC magnitude/`∠` phase, `remove` button, the existing warnings);
+  - the fixed `value` line for `.param` entries.
+
+  Verify with a static test of the template structure and accessible names.
+- [ ] 3.2 Add the "+ setting" line, shown while focus is in the entry, with commit, duplicate message and focus to the new value. Also add the entry-actions overlay (reset and `delete` "Remove entry <target>", shown on hover or focus and kept in the tab order). Verify in the browser.
+- [ ] 3.3 Add the add row: a combined suggestion list with kind notes, commit via `kindForNewTarget`, append through `edit`, autopopulate or fill, then focus the new entry. Verify with a static test, and in the browser on `attenuverters`, `clk_pulse` and `param_divider`.
+- [ ] 3.4 Add reordering:
+  - a `drag_indicator` handle;
+  - a pointer drag with the 4px threshold, a bar at boundaries (not the two next to the dragged entry), a dimmed entry, and Escape or a release elsewhere cancelling;
+  - ArrowUp/ArrowDown on the handle, keeping focus.
+
+  Verify in the browser, including saving the new order.
+
+## 4. Panel integration
+
+- [ ] 4.1 Replace the parameters template in `app.js` with `ParameterGrid`, and remove the three add buttons, `addParameter`, `addModelParameter`, `addParamEntry`, `addParam`, `renameParam` and `removeParam`, plus their exports. Keep `CopyPrompt` and copy-from. Update the static tests that referenced the old template (the param remove-button and reset tests). Verify that the full suite passes.
+- [ ] 4.2 Style the grid in `app.css`:
+  - 12px rows and thin entry separators;
+  - the badge, the hover actions and the drag bar;
+  - warnings, in light and dark themes.
+
+  Remove the `.param` box rules. Verify in the browser at 380px and 280px.
+- [ ] 4.3 Browser walkthrough of every scenario in the new and modified requirements, including:
+  - reset and Ctrl+Z still working;
+  - copy-parameters with Skip/Overwrite still landing in the grid;
+  - an empty `dc` omitted from the saved file;
+  - `kicadspice run` accepting the saved configs.
+
+## 5. Docs and checks
+
+- [ ] 5.1 Rewrite the Parameters part of the web UI walkthrough in `docs/usage.md`: the grid, badges, the add row, "+ setting", hover actions and reordering. Verify that the text matches the spec.
+- [ ] 5.2 Run the full test suite with `NGSPICE_EXE` set to ngspice 47, and confirm that it passes.
