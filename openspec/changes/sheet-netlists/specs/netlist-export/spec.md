@@ -1,0 +1,163 @@
+## ADDED Requirements
+
+### Requirement: Hierarchical paths
+A sheet of a hierarchical schematic SHALL be named by its **hierarchical path**: the sheet names (KiCad's `Sheetname`, not the sheet's file name) from the root schematic down to the sheet, separated by `/`. The canonical form SHALL start and end with `/`, e.g. `/dut/` or `/amp/bias/`. A hierarchical path given without the leading or trailing `/` (`dut`, `/dut`, `amp/bias`) SHALL mean the same sheet. An absent hierarchical path, an empty one, and `/` SHALL all mean the root schematic, i.e. the whole design. Sheet names SHALL be matched exactly, case-sensitively.
+
+A hierarchical path SHALL be resolved by starting at the project's schematic and, for each name in turn, finding the sheet with that name placed directly in the current sheet. When a name matches no sheet placed in the current sheet, resolution SHALL fail with a message giving the hierarchical path, the name that was not found, and the sheet names that are placed there. When a name matches more than one sheet placed in the same sheet, resolution SHALL fail and say the name is not unique.
+
+Each placement of a sheet SHALL have its own hierarchical path, even when several placements use the same sheet file.
+
+#### Scenario: Nested sheet resolved
+- **WHEN** the root of `hier.kicad_sch` places sheet `amp`, and `amp` places sheet `bias`, and the hierarchical path `/amp/bias/` is resolved
+- **THEN** it resolves to the `bias` sheet placed in `amp`
+
+#### Scenario: Short forms are the same path
+- **WHEN** `amp/bias`, `/amp/bias` and `/amp/bias/` are resolved
+- **THEN** all three resolve to the same sheet
+
+#### Scenario: Root
+- **WHEN** a hierarchical path is absent, empty or `/`
+- **THEN** it means the whole design
+
+#### Scenario: Unknown sheet name
+- **WHEN** the hierarchical path `/amp/nope/` is resolved and `amp` places only `bias`
+- **THEN** resolution fails with a message naming `/amp/nope/`, `nope` and the available sheet `bias`
+
+#### Scenario: One file placed twice
+- **WHEN** the root places sheets `ch1` and `ch2`, both using `channel.kicad_sch`
+- **THEN** `/ch1/` and `/ch2/` are different hierarchical paths, and each resolves to its own placement
+
+### Requirement: Export a sheet's netlist
+kicadspice SHALL export the netlist of the sheet at a hierarchical path of a project as if that sheet were the root schematic, as KiCad's "current sheet as root" export is meant to do. The exported netlist SHALL contain exactly the components placed in that sheet and in the sheets below it. Each component SHALL have the reference it has in the whole design at that placement. Two pins SHALL be on the same net in the sheet's netlist if and only if they are on the same net in the whole design's netlist, once connections made outside the sheet are left out. No net SHALL be named `_NO_NET_`. A pin that is connected inside the sheet SHALL NOT be reported as unconnected. A net named by a label in the sheet SHALL keep that label's name, now relative to the sheet (`/DUT_OUT`, not `/dut/DUT_OUT`). A hierarchical label on the exported sheet SHALL also name its net this way. Global labels and power nets SHALL keep their names.
+
+The export SHALL be produced by `kicad-cli sch export netlist --format spice` from temporary copies of the schematic files. kicadspice SHALL NOT edit the netlist that KiCad writes. The user's schematic and project files SHALL NOT be modified. Every temporary file SHALL be removed when the export ends, whether it succeeds or fails. The netlist SHALL be written by the same rules as a whole-design export: a complete replacement, the previous netlist left in place on failure, and the error including kicad-cli's exit status and output. The export SHALL use the project settings of the project's `.kicad_pro` when one exists, and SHALL resolve paths that are relative to the project, such as `${KIPRJMOD}` in `Sim.Library`, the same as an export of the whole design.
+
+A sheet SHALL be exported this way at any depth, including sheets that place further sheets. Each placement of a sheet file SHALL export with that placement's references.
+
+Exporting the root (no hierarchical path) SHALL be the whole-design export, unchanged.
+
+#### Scenario: Unlabelled nets stay connected
+- **WHEN** the sheet `/amp/` of `hier.kicad_sch` is exported, and `amp` has unlabelled nets between its components
+- **THEN** each of those nets connects the same pins as in the whole design's netlist, and no net is named `_NO_NET_`
+
+#### Scenario: Labelled net renamed relative to the sheet
+- **WHEN** `/amp/` is exported and `amp` labels a net `OUT`
+- **THEN** that net is named `/OUT` in the sheet's netlist
+
+#### Scenario: Nested sheets are included
+- **WHEN** `/amp/` is exported and `amp` places sheet `bias`
+- **THEN** the netlist contains the components of `bias` with their whole-design references, connected to `amp`'s components as in the whole design
+
+#### Scenario: Deeper sheet exported
+- **WHEN** `/amp/bias/` is exported
+- **THEN** the netlist contains only `bias`'s components, with their whole-design references and connections
+
+#### Scenario: Each placement keeps its own references
+- **WHEN** `/ch1/` and then `/ch2/` are exported, and the two placements of `channel.kicad_sch` give its resistor the references `R11` and `R21`
+- **THEN** the `/ch1/` netlist contains `R11` and not `R21`, and the `/ch2/` netlist contains `R21` and not `R11`
+
+#### Scenario: Schematic files untouched
+- **WHEN** a sheet is exported, whether it succeeds or fails
+- **THEN** every `.kicad_sch` and `.kicad_pro` file of the project is byte-for-byte unchanged, and no temporary file is left in any of the project's directories
+
+#### Scenario: Unknown hierarchical path
+- **WHEN** an export is requested for a hierarchical path that does not resolve
+- **THEN** the export fails with the resolution message, kicad-cli is not run, and no file is written
+
+### Requirement: Sheet netlist names
+The netlist of the sheet at a hierarchical path SHALL be written in the root schematic's directory. Its name SHALL be the root schematic's base name, then each sheet name of the hierarchical path preceded by a `.`, then `.cir`. In each sheet name, every character other than an ASCII letter, a digit, `-` and `_` SHALL be replaced by `_`. The whole design's netlist SHALL keep its name, `<root>.cir`.
+
+#### Scenario: One level
+- **WHEN** the netlist of `/dut/` of `slew.kicad_sch` is named
+- **THEN** it is `slew.dut.cir`, beside `slew.kicad_sch`
+
+#### Scenario: Two levels
+- **WHEN** the netlist of `/amp/bias/` of `hier.kicad_sch` is named
+- **THEN** it is `hier.amp.bias.cir`
+
+#### Scenario: Unsafe characters
+- **WHEN** the netlist of `/Input stage/` of `hier.kicad_sch` is named
+- **THEN** it is `hier.Input_stage.cir`
+
+### Requirement: Exporting a sub-sheet file as the project
+When the schematic being exported as a whole design is itself a sheet file of some other root schematic, kicadspice SHALL export it as that sheet, as in "Export a sheet's netlist". A file counts as a sheet file when its symbols' instance data names no hierarchical path starting at the file itself. Its placement SHALL be taken from that instance data, without reading the root schematic. When the instance data shows the file placed exactly once, the export SHALL use that placement. When it shows more than one placement, the export SHALL fail without running kicad-cli. The message SHALL say the sheet is placed more than once, and tell the user to open the root schematic and set the study's hierarchical path. A schematic whose instance data starts at the file itself, or that has no symbols, SHALL be exported as it is.
+
+#### Scenario: Sub-sheet file placed once
+- **WHEN** `dut.kicad_sch`, placed once as `/dut/` in `slew.kicad_sch`, is exported on its own
+- **THEN** `dut.cir` is written with every net connected as in the `/dut/` netlist of `slew.kicad_sch`
+
+#### Scenario: Sub-sheet file placed twice
+- **WHEN** `channel.kicad_sch`, placed as both `/ch1/` and `/ch2/`, is exported on its own
+- **THEN** the export fails with a message saying it is placed more than once and pointing to the root schematic and the study's hierarchical path, and no netlist is written
+
+#### Scenario: Root schematic unchanged
+- **WHEN** `basic_R_divider.kicad_sch`, which is not placed in any other schematic, is exported
+- **THEN** the export runs on the file itself, as before
+
+### Requirement: Supported schematic format
+Exporting a sheet, and exporting a sub-sheet file as the project, SHALL require schematics that keep their instance data on each symbol, as KiCad 7 and later save them. When a schematic in the export keeps its instance data only in a root-level `symbol_instances` list (KiCad 6), the export SHALL fail. The message SHALL name the file and tell the user to open and save the project in KiCad 8 or later. A whole-design export of a root schematic SHALL NOT be subject to this rule.
+
+#### Scenario: KiCad 6 sheet
+- **WHEN** a sheet export involves a schematic saved by KiCad 6
+- **THEN** the export fails, naming the file and saying to save it in KiCad 8 or later, and no file is written
+
+## MODIFIED Requirements
+
+### Requirement: Netlist out-of-date status
+kicadspice SHALL report the status of a project's netlist, or of the netlist of one of its sheets, as one of:
+- `missing`, when the netlist file does not exist;
+- `stale`, when one of the schematic files it was exported from was modified after the netlist was written;
+- `current` otherwise.
+
+The schematic files of the whole design's netlist SHALL be the project's schematic and every sub-sheet file it references. The schematic files of a sheet's netlist SHALL be that sheet's file and every sub-sheet file it references. The root schematic SHALL NOT count, so saving a change elsewhere in the design does not mark the sheet's netlist stale.
+
+Sub-sheets SHALL be found by following each sheet's file reference from the referencing file's directory, recursively. A referenced sheet file that does not exist SHALL be ignored, and each file SHALL be read at most once even if it is referenced more than once or in a loop. kicadspice's temporary schematic copies SHALL never count.
+
+#### Scenario: Saving the schematic makes the netlist stale
+- **WHEN** a project's netlist is current and the schematic file is then saved
+- **THEN** the status is `stale`
+
+#### Scenario: Export makes the netlist current
+- **WHEN** a stale netlist is exported
+- **THEN** the status is `current`
+
+#### Scenario: Saving a sub-sheet makes the netlist stale
+- **WHEN** a schematic references a sub-sheet file and only the sub-sheet is saved after the netlist was written
+- **THEN** the status is `stale`
+
+#### Scenario: No netlist
+- **WHEN** the project's `.cir` does not exist
+- **THEN** the status is `missing`
+
+#### Scenario: Saving a sheet's file makes its netlist stale
+- **WHEN** `hier.amp.cir` is current and `bias.kicad_sch`, placed inside `amp`, is saved
+- **THEN** the status of `/amp/`'s netlist is `stale`
+
+#### Scenario: Saving another sheet leaves a sheet netlist current
+- **WHEN** `hier.amp.cir` is current and only `channel.kicad_sch` and `hier.kicad_sch` are saved
+- **THEN** the status of `/amp/`'s netlist is still `current`
+
+### Requirement: Export from the command line
+`kicadspice export-netlist <schematic>` SHALL export that schematic's netlist, print the path written, and exit with status 0. It SHALL accept `--sheet <hierarchical path>` to export the netlist of that sheet instead, to the name given by "Sheet netlist names". On failure it SHALL print the error to standard error and exit non-zero.
+
+`kicadspice run --export-netlist <config>` SHALL export, before running any study, every netlist the selected studies use: the whole design's netlist for studies without a hierarchical path, and each sheet's netlist for studies with one. Each distinct netlist SHALL be exported once. When any of these exports fails, it SHALL print the error, run no study, and exit non-zero. Without the flag, `kicadspice run` SHALL behave as before.
+
+#### Scenario: Export command
+- **WHEN** the user runs `kicadspice export-netlist basic_R_divider.kicad_sch` with kicad-cli available
+- **THEN** `basic_R_divider.cir` is written, its path is printed, and the exit status is 0
+
+#### Scenario: Export a sheet from the command line
+- **WHEN** the user runs `kicadspice export-netlist hier.kicad_sch --sheet /amp/bias/`
+- **THEN** `hier.amp.bias.cir` is written beside `hier.kicad_sch`, its path is printed, and the exit status is 0
+
+#### Scenario: Run refreshes the netlist first
+- **WHEN** the schematic was edited after the netlist was exported, and the user runs `kicadspice run --export-netlist study.json`
+- **THEN** the netlist is exported first and the studies run on the new netlist
+
+#### Scenario: Run exports each sheet once
+- **WHEN** a config has two studies on `/amp/` and one on the whole design, and the user runs `kicadspice run --export-netlist` on it
+- **THEN** `hier.cir` and `hier.amp.cir` are each exported once before any study runs
+
+#### Scenario: Run stops on a failed export
+- **WHEN** `kicadspice run --export-netlist study.json` is used and kicad-cli is not found
+- **THEN** the error is printed, no study runs, and the exit status is non-zero
