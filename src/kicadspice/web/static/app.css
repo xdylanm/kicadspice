@@ -152,15 +152,26 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .field > label { width: 80px; color: var(--muted); }
 .field > input.grow, .field > select.grow { flex: 1; min-width: 0; max-width: 360px; }
 .note { margin: -4px 0 10px; }
-.analysis { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
-.analysis .src { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; flex: 1 1 110px; min-width: 0; }
-.analysis .src input:not([type="checkbox"]) { flex: 1; min-width: 0; width: 70px; }
-.analysis .uic { flex: 0 0 auto; }
-.analysis .src.points { flex: 1 1 190px; white-space: nowrap; }
-.analysis .src.points input { min-width: 48px; }
+/* Analysis: one wrapping row of compact inputs, each captioned above; UIC sits beside its box. */
+.analysis { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-end; }
+.analysis .src { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; color: var(--muted); font-size: 12px; flex: none; white-space: nowrap; }
+.analysis .src input:not([type="checkbox"]) { width: 64px; }
+.analysis .src.uic { flex-direction: row; align-items: center; gap: 4px; padding-bottom: 5px; }
 .analysis .src select { font-size: 14px; color: var(--text); }
 .actions select { max-width: 100%; }
 h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* Config panel sections: title bar = toggle, title, muted summary (ellipsized), actions at the right. */
+.section-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.section-bar .section-title { flex: none; }
+.section-bar .section-summary { flex: 1 1 auto; min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 400; text-transform: none; letter-spacing: 0; opacity: .75; }
+.section-bar .section-actions { flex: none; display: inline-flex; gap: 4px; margin-left: auto; text-transform: none; letter-spacing: 0; }
+.section-toggle, .copy-from .icon-button { padding: 0 4px; border: 0; background: transparent; color: var(--muted); line-height: 1.2; }
+.section-toggle { margin-left: -4px; }
+.section-toggle:hover:not(:disabled), .copy-from .icon-button:hover:not(:disabled) { background: transparent; color: var(--text); }
+.combo-list.copy-menu { position: fixed; z-index: 1000; min-width: 160px; margin: 0; }
+.combo-list.copy-menu li { overflow: hidden; text-overflow: ellipsis; }
+.combo-list.copy-menu li:focus { outline: none; } /* the active row's background marks focus */
 h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .results tr.subhead th { text-align: left; padding-top: 6px; font-weight: 600; color: var(--muted); }
 .results tr.subhead th.num { text-align: right; }

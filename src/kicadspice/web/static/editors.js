@@ -1,6 +1,7 @@
 // Study editors: the suggestion combo box and the editing logic for probes, parameters and
 // test-harness sources. The markup lives in the App template; this module holds the behaviour.
 import { computed, ref, toRaw } from "./vendor/vue.esm-browser.prod.js";
+import { Icon } from "./icons.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
 import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
 
@@ -231,22 +232,134 @@ export function mergeSources(list, incoming, mode) {
   }
 }
 
-// "Copy … from…": the other studies that have something to copy, each with a count of it.
-// `candidates`: [{ id, name, count }]. Picking emits the study id and resets to the placeholder.
+// --- section summaries (config panel title bars) ---
+// Short text describing a section's current contents; a missing analysis value shows as "?".
+const shown = (value) => (value === undefined || value === null || value === "" ? "?" : String(value));
+// The analysis line as the run writes it (see tran_directive / the .ac line in cli.py).
+export function analysisSummary(study) {
+  const a = (study && study.analysis) || {};
+  if (study.type === "ac") return `.ac ${shown(a.variation)} ${shown(a.points)} ${shown(a.fstart)} ${shown(a.fstop)}`;
+  let text = `.tran ${shown(a.tstep)} ${shown(a.tstop)}`;
+  if (a.tstart !== undefined && a.tstart !== null && a.tstart !== "") text += ` ${a.tstart}`;
+  if (a.uic === true) text += " uic";
+  return text;
+}
+export function probesSummary(study) {
+  const v = probesOf(study, "voltage").length;
+  const i = probesOf(study, "current").length;
+  return `(${v}V, ${i}I)`;
+}
+export const parametersSummary = (study) => `(${copyableParameters(study).length})`;
+export const sourcesSummary = (study) => `(${Array.isArray(study.sources) ? study.sources.length : 0})`;
+
+// "Copy … from…": an icon button whose menu lists the other studies that have something to
+// copy, each with a count of it. `candidates`: [{ id, name, count }]; choosing one emits its id.
+// The menu lives in <body> (position: fixed), so the panel's scrolling never clips it; it closes
+// on an outside click, a scroll outside it, a resize, Escape (focus back on the button) or Tab.
+const MENU_ROW = 26, MENU_MAX = 260;
 export const CopyFrom = {
+  components: { Icon },
   props: { label: String, candidates: { type: Array, default: () => [] } },
   emits: ["pick"],
-  methods: {
-    pick(event) {
-      const id = event.target.value;
-      event.target.value = "";
-      if (id) this.$emit("pick", id);
+  data() { return { open: false, active: 0, pos: null }; },
+  computed: {
+    name() { return `${this.label}\u2026`; },
+    menuStyle() {
+      if (!this.pos) return null;
+      const px = (v) => (v === null ? "auto" : `${v}px`);
+      return { left: "auto", right: px(this.pos.right), top: px(this.pos.top), bottom: px(this.pos.bottom),
+        maxWidth: px(this.pos.maxWidth), maxHeight: px(this.pos.maxHeight) };
     },
   },
-  template: `<select v-if="candidates.length" class="copy-from" value="" @change="pick" :aria-label="label">
-      <option value="" disabled selected>{{ label }}&hellip;</option>
-      <option v-for="c in candidates" :key="c.id" :value="c.id">{{ c.name }} ({{ c.count }})</option>
-    </select>`,
+  watch: { "candidates.length"(n) { if (!n) this.close(false); } },
+  beforeUnmount() { this.close(false); },
+  methods: {
+    toggle() { if (this.open) this.close(true); else this.openMenu(); },
+    openMenu() {
+      const button = this.$refs.button;
+      if (!button || !this.candidates.length) return;
+      const b = button.getBoundingClientRect();
+      const width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
+      const below = height - b.bottom - 8, above = b.top - 8;
+      const tall = Math.min(this.candidates.length * MENU_ROW + 8, MENU_MAX);
+      const up = tall > below && above > below;
+      this.pos = { right: width - b.right, top: up ? null : b.bottom + 2, bottom: up ? height - b.top + 2 : null,
+        maxWidth: Math.max(b.right - 8, 120), maxHeight: Math.max(Math.min(MENU_MAX, up ? above : below), 60) };
+      this.active = 0;
+      this.open = true;
+      document.addEventListener("mousedown", this.onOutside, true);
+      window.addEventListener("scroll", this.onScroll, true);
+      window.addEventListener("resize", this.onResize);
+      this.$nextTick(this.focusActive);
+    },
+    close(refocus) {
+      if (!this.open) return;
+      this.open = false;
+      document.removeEventListener("mousedown", this.onOutside, true);
+      window.removeEventListener("scroll", this.onScroll, true);
+      window.removeEventListener("resize", this.onResize);
+      if (refocus && this.$refs.button) this.$refs.button.focus();
+    },
+    onOutside(event) {
+      const inside = (el) => el && el.contains(event.target);
+      if (!inside(this.$refs.menu) && !inside(this.$refs.button)) this.close(false);
+    },
+    onScroll(event) { if (!(this.$refs.menu && this.$refs.menu.contains(event.target))) this.close(false); },
+    onResize() { this.close(false); },
+    focusActive() {
+      const items = this.$refs.menu ? this.$refs.menu.querySelectorAll('[role="menuitem"]') : [];
+      if (items[this.active]) items[this.active].focus();
+    },
+    activate(i) { this.active = i; this.focusActive(); },
+    onKey(event) {
+      const last = this.candidates.length - 1;
+      const keys = {
+        ArrowDown: () => this.activate(this.active >= last ? 0 : this.active + 1),
+        ArrowUp: () => this.activate(this.active <= 0 ? last : this.active - 1),
+        Home: () => this.activate(0),
+        End: () => this.activate(last),
+        Enter: () => this.choose(this.active),
+        " ": () => this.choose(this.active),
+        Escape: () => this.close(true),
+      };
+      if (event.key === "Tab") { this.close(false); return; }
+      if (keys[event.key]) { event.preventDefault(); keys[event.key](); }
+    },
+    choose(i) {
+      const chosen = this.candidates[i];
+      this.close(true);
+      if (chosen) this.$emit("pick", chosen.id);
+    },
+  },
+  template: `<span v-if="candidates.length" class="copy-from">
+      <button ref="button" type="button" class="icon-button" :title="name" :aria-label="name" aria-haspopup="menu"
+              :aria-expanded="open" @click="toggle" @keydown.down.prevent="openMenu"><Icon name="content_copy"/></button>
+      <Teleport to="body">
+        <ul v-if="open" ref="menu" class="combo-list copy-menu" role="menu" :aria-label="name" :style="menuStyle" @keydown="onKey">
+          <li v-for="(c, i) in candidates" :key="c.id" role="menuitem" tabindex="-1" :class="{ active: i === active }"
+              :title="c.name + ' (' + c.count + ')'" @click="choose(i)" @mousemove="i !== active && activate(i)">{{ c.name }} ({{ c.count }})</li>
+        </ul>
+      </Teleport>
+    </span>`,
+};
+
+// A config panel section: a title bar (expand/collapse toggle, title, muted summary, actions slot)
+// over a body. Collapsed state belongs to the App (remembered per browser); this emits `toggle`.
+export const ConfigSection = {
+  components: { Icon },
+  props: { id: { type: String, required: true }, title: { type: String, required: true }, summary: { type: String, default: "" }, collapsed: Boolean },
+  emits: ["toggle"],
+  computed: { toggleName() { return `${this.collapsed ? "Expand" : "Collapse"} ${this.title}`; } },
+  template: `<section class="config-section" :class="{ collapsed }">
+      <h3 class="section-bar">
+        <button type="button" class="section-toggle" :aria-expanded="!collapsed" :aria-controls="'section-' + id"
+                :aria-label="toggleName" :title="toggleName" @click="$emit('toggle', id)"><Icon :name="collapsed ? 'expand_circle_down' : 'expand_circle_up'"/></button>
+        <span class="section-title">{{ title }}</span>
+        <span class="section-summary" :title="summary">{{ summary }}</span>
+        <span class="section-actions"><slot name="actions"></slot></span>
+      </h3>
+      <div v-show="!collapsed" :id="'section-' + id" class="section-body"><slot></slot></div>
+    </section>`,
 };
 
 // The clash choice for one copy: `prompt` is { section, clashes, modes, apply }. Choosing a mode

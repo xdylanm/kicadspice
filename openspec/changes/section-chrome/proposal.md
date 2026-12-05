@@ -9,7 +9,7 @@ This is the first of four layout changes: `section-chrome`, then `probe-tables`,
 - **Section title bars.** Each section of an editable study's config (Analysis, Probes, Parameters, Test harness sources) gets a title bar holding, from left to right:
   - an expand/collapse toggle;
   - the section title;
-  - a short muted summary (e.g. `3 V · 2 I`, `4 entries`, `tstep 1u · tstop 5m`);
+  - a short muted summary (e.g. `(3V, 2I)`, `(4)`, `.tran 1u 5m`);
   - the section's copy-from action, right-aligned, where it has one.
 - **Collapsible sections (#43).** A collapsed section shows only its title bar. The collapsed state is remembered per browser and per section, and applies to every study and project. Copying into a collapsed section expands it.
 - **Copy from… as an icon.** "Copy probes/parameters/sources from…" becomes an icon button in the title bar that opens a menu of the candidate studies with counts. The copy rules and the clash prompt are unchanged. The icon is hidden when there is nothing to copy from.

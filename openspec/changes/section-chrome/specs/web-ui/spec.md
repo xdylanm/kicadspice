@@ -6,17 +6,16 @@ For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name a
 Each section SHALL start with a title bar holding, from left to right:
 - an expand/collapse toggle;
 - the section title;
-- a short summary of the section's contents, in muted text;
+- a short summary of the section's contents, in muted text at the same size as the title;
 - the section's actions, right-aligned.
 
 The only section actions SHALL be the copy-from actions (see "Copy from menu"). A title bar SHALL NOT hold a control that adds an item. When the summary does not fit, it SHALL be cut short with an ellipsis, and its full text SHALL be its tooltip. The title and actions SHALL stay visible.
 
 The summaries SHALL be:
-- **Analysis**, `tran`: `tstep <tstep> · tstop <tstop>`, followed by ` · tstart <tstart>` when `tstart` is set and ` · UIC` when `uic` is true.
-- **Analysis**, `ac`: `<Decade|Octave|Linear> · <points> pts · <fstart>–<fstop>`.
-- **Probes**: `<n> V · <m> I`, counting voltage and current probes, or `none` when there are none.
-- **Parameters**: `<n> entries` (`1 entry` for one), counting entries that name a `ref`, `model` or `param`, or `none`.
-- **Test harness sources**: `<n> sources` (`1 source` for one), or `none`.
+- **Analysis**: the analysis line the run would use. For `tran` that is `.tran <tstep> <tstop>`, followed by ` <tstart>` when `tstart` is set and ` uic` when `uic` is true, e.g. `.tran 1u 100m`. For `ac` it is `.ac <variation> <points> <fstart> <fstop>`, e.g. `.ac dec 20 10 1Meg`.
+- **Probes**: `(<n>V, <m>I)`, counting voltage and current probes, e.g. `(4V, 2I)` or `(0V, 0I)`.
+- **Parameters**: `(<n>)`, counting entries that name a `ref`, `model` or `param`, e.g. `(4)` or `(0)`.
+- **Test harness sources**: `(<n>)`, counting sources.
 
 A summary SHALL follow the study's current, unsaved contents. An analysis value that is missing SHALL be shown as `?`.
 
@@ -32,11 +31,11 @@ Activating the toggle SHALL collapse an expanded section so that only its title 
 
 #### Scenario: Summaries follow the study
 - **WHEN** a `tran` study has `tstep` `1u` and `tstop` `5m`, voltage probes `/IN` and `/OUT`, current probe `R1`, one parameter entry and no sources
-- **THEN** the title bars show `tstep 1u · tstop 5m`, `2 V · 1 I`, `1 entry` and `none`, and adding a voltage probe changes the Probes summary to `3 V · 1 I` before saving
+- **THEN** the title bars show `.tran 1u 5m`, `(2V, 1I)`, `(1)` and `(0)`, and adding a voltage probe changes the Probes summary to `(3V, 1I)` before saving
 
 #### Scenario: AC analysis summary
 - **WHEN** an `ac` study has variation `dec`, points `20`, `fstart` `10` and `fstop` `1Meg`
-- **THEN** the Analysis title bar shows `Decade · 20 pts · 10–1Meg`
+- **THEN** the Analysis title bar shows `.ac dec 20 10 1Meg`
 
 #### Scenario: Collapse a section
 - **WHEN** the user activates the Parameters toggle
@@ -97,7 +96,7 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Studies or Config panel: collapsed rail (expand) | `left_panel_open` |
 | Simulator settings entry | `settings`, plus `bottom_panel_open` while the editor is closed and `bottom_panel_close` while it is open |
 | Source row: stimulus editor toggle | `expand_content` while the editor is collapsed, `collapse_content` while it is expanded |
-| Config panel section title bar: expand/collapse toggle | `expand_content` while the section is collapsed, `collapse_content` while it is expanded |
+| Config panel section title bar: expand/collapse toggle | `expand_circle_down` while the section is collapsed, `expand_circle_up` while it is expanded |
 | Config panel section title bar: copy from another study | `content_copy` |
 | Every control that deletes or removes an item: study delete, simulator option, component or model parameter entry, PWL point, source | `delete` |
 | Voltage or current probe chip: remove | `close` |
@@ -187,7 +186,7 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 
 #### Scenario: Section title bar icons
 - **WHEN** the Probes section is expanded and another study has probes
-- **THEN** its title bar starts with a toggle showing `collapse_content` and ends with a button showing `content_copy`, each with a tooltip and an accessible name, and collapsing the section changes the toggle to `expand_content`
+- **THEN** its title bar starts with a toggle showing `expand_circle_up` and ends with a button showing `content_copy`, each with a tooltip and an accessible name, and collapsing the section changes the toggle to `expand_circle_down`
 
 #### Scenario: Tile settings icon
 - **WHEN** a waveform tile is shown
