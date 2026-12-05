@@ -128,6 +128,62 @@ kicadspice run --export-netlist study.json             # export the project's ne
   references, was saved after the netlist was written. The web UI flags this
   (see below). Changes to model libraries are not tracked.
 
+### Simulating one sheet of a hierarchy
+
+To simulate part of a design, put it in its own sheet and give the study a
+`sheet`: the sheet's **hierarchical path**, made of KiCad sheet names (not file
+names) from the root down, such as `/dut/` or `/amp/bias/`. `dut`, `/dut` and
+`/dut/` all mean the same sheet. Leave `sheet` out, or use `"/"`, for the whole
+design.
+
+```json
+{
+    "project": "slew.kicad_sch",
+    "studies": [
+        {
+            "id": "dut",
+            "name": "DUT only",
+            "type": "op",
+            "sheet": "/dut/",
+            "probes": {"voltage": ["/DUT_OUT"], "current": []},
+            "sources": [{"name": "out", "type": "V", "nets": ["OUT", "GND"], "DC": 5}]
+        }
+    ]
+}
+```
+
+```bash
+kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes slew.dut.cir
+kicadspice run --export-netlist study.json                 # exports each study's netlist once, then runs
+```
+
+* The sheet is exported as if it were the root, like KiCad's "current sheet as
+  root" is meant to work: its components keep their references from the whole
+  design, and unlabelled nets stay connected. Net names are relative to the
+  sheet: a label `DUT_OUT` in the sheet is `/DUT_OUT`, not `/dut/DUT_OUT`.
+  Global labels and power nets keep their names. Probes, parameters and
+  sources use the sheet's names, and the sheet's ports become nets you drive
+  with test harness sources.
+* The netlist sits beside the root schematic, named after the path:
+  `/dut/` of `slew.kicad_sch` is `slew.dut.cir`, and `/amp/bias/` is
+  `<root>.amp.bias.cir`. Characters other than letters, digits, `-` and `_` in
+  a sheet name become `_`.
+* Sheets inside the sheet are included. A sheet file placed more than once has
+  one hierarchical path per placement, each with its own references.
+* kicadspice exports from temporary copies of the sheet's files in the root's
+  folder (hidden names ending in `.kicadspice-tmp.kicad_sch`, removed afterwards)
+  and uses the root's `.kicad_pro`, so project text variables and
+  `${KIPRJMOD}` work as in a whole-design export. Your schematic files are
+  never changed.
+* A sheet's netlist is out of date when the sheet's file, or a sheet inside it,
+  is saved after it. Saving another part of the design doesn't mark it.
+* A sub-sheet file can also be a config's `project` (for example
+  `dut.kicad_sch`). If it is placed once in its design, kicadspice exports it as
+  that sheet. If it is placed more than once, the export fails: use the root
+  schematic as the project and set the study's `sheet` instead.
+* Sheet exports need a project saved by KiCad 7 or later. Open and save a KiCad
+  6 project in KiCad 8 first.
+
 ### Library paths
 
 A relative `.include` or `.lib` path in the netlist is resolved against the
@@ -683,11 +739,18 @@ In the UI:
    net and component pickers reload, and unsaved edits are kept. Without
    kicad-cli the button is disabled and its tooltip says why (set
    `KICAD_CLI` to point at it).
-7. **Save** validates the config as `kicadspice run` does. If the file changed
+7. **Sheet**, below a study's description, appears when the design has
+   sheets. Pick the sheet the study simulates, or **Whole design**. The
+   pickers, the out-of-date banner and **Export netlist** then work on that
+   sheet's netlist (the button's tooltip names the file). When the study's
+   probes or sources name nets that the sheet's netlist doesn't have, a note
+   under the field counts them. A saved sheet that is no longer in the design
+   is shown as `(not found)`.
+8. **Save** validates the config as `kicadspice run` does. If the file changed
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
-8. Results appear in the **workspace** as tiles, in a **tab per study**. A
+9. Results appear in the **workspace** as tiles, in a **tab per study**. A
    tab strip shows each study as `Bias · op`, with its run
    status (spinning while it runs, a check after a successful run, an error
    mark after a failed one). Tabs can't be closed. When the tabs don't fit,
@@ -779,7 +842,7 @@ In the UI:
    added by a run or by **+ Add tile…** go at the end of the bottom-right
    area of the study's tab. Waveform tiles in an area line up their value axes; other areas keep
    their own (left and right axes separately).
-9. Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
+10. Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
    (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
    axis: zooming or panning one moves them all. The tiles a run adds share one
    group; use the badge's menu to move a tile into another group of its study
@@ -889,7 +952,7 @@ In the UI:
    * **Export → CSV** writes the raw complex response (`frequency,/out_re,/out_im`)
      over the visible range, the whole sweep or X1–X2, whatever units the tile
      shows.
-8. The workspace layout (the panes and their sizes, which pane is active,
+9. The workspace layout (the panes and their sizes, which pane is active,
    each pane's tabs in order and its active tab, and in each tab
    the areas and their sizes, tiles, their traces, which
    are hidden and which is selected, each tile's settings (grid, and an `ac` tile's units and

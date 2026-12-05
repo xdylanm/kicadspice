@@ -9,7 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
-from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, needs_sim, library_path, localized_project, shell_exe
+from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, library_path, localized_project, needs_kicad, needs_sim, shell_exe
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -1288,3 +1288,144 @@ def test_blank_param_errors_name_the_entry_and_param(entry, message):
     with pytest.raises(cli.ConfigError) as raised:
         cli.validate_config({"project": str(DIVIDER_SCHEMATIC), "studies": [study]})
     assert "malformed 'parameters' entry at index 1 " + message in str(raised.value)
+
+
+# --- studies on a sheet of a hierarchy -------------------------------------------------------
+
+HIER_DIR = Path(__file__).parent / "assets" / "hier"
+
+
+@pytest.fixture
+def hier_copy(tmp_path):
+    import shutil
+
+    project = tmp_path / "hier"
+    shutil.copytree(HIER_DIR, project, ignore=shutil.ignore_patterns("*-backups", "*.kicad_prl"))
+    return project
+
+
+def _sheet_study(study_id: str, sheet=None, probes=None) -> dict:
+    study = op_study(study_id=study_id, name=study_id, probes=probes or ["/BIAS"])
+    if sheet is not None:
+        study["sheet"] = sheet
+    return study
+
+
+def _capture_runs(monkeypatch) -> list:
+    runs = []
+
+    def fake_run(netlist_path, study, *rest, **kwargs):
+        runs.append((study["id"], Path(netlist_path).name))
+        return {"id": study["id"], "name": study["name"], "status": "ok", "results": {}}
+
+    monkeypatch.setattr(cli, "run_study", fake_run)
+    monkeypatch.setattr(cli, "render_text", lambda *a, **k: "")
+    return runs
+
+
+def test_study_on_a_sheet_uses_its_netlist(hier_copy, monkeypatch):
+    runs = _capture_runs(monkeypatch)
+    (hier_copy / "hier.amp.bias.cir").write_text(".title x\n.end\n")
+    studies = [_sheet_study("whole"), _sheet_study("bias", "/amp/bias/"), _sheet_study("short", "amp/bias")]
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
+    assert main(["run", str(config)]) == 0
+    assert runs == [("whole", "hier.cir"), ("bias", "hier.amp.bias.cir"), ("short", "hier.amp.bias.cir")]
+
+
+@pytest.mark.parametrize("root", ["", "/"])
+def test_empty_or_slash_sheet_is_the_whole_design(hier_copy, monkeypatch, root):
+    runs = _capture_runs(monkeypatch)
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [_sheet_study("s", root)]})
+    assert main(["run", str(config)]) == 0
+    assert runs == [("s", "hier.cir")]
+
+
+def test_non_string_sheet_rejected(hier_copy, monkeypatch, capsys):
+    runs = _capture_runs(monkeypatch)
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [_sheet_study("s", 3)]})
+    assert main(["run", str(config)]) != 0
+    err = capsys.readouterr().err
+    assert "'s'" in err and "'sheet'" in err
+    assert runs == []
+
+
+def test_missing_sheet_netlist_named(hier_copy, monkeypatch, capsys):
+    runs = _capture_runs(monkeypatch)
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [_sheet_study("a", "/amp/")]})
+    assert main(["run", str(config)]) != 0
+    assert "hier.amp.cir" in capsys.readouterr().err
+    assert runs == []
+
+
+def test_only_selected_studies_netlists_required(hier_copy, monkeypatch):
+    runs = _capture_runs(monkeypatch)
+    studies = [_sheet_study("whole"), _sheet_study("a", "/amp/")]
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
+    assert main(["run", "--study-id", "whole", str(config)]) == 0
+    assert runs == [("whole", "hier.cir")]
+
+
+def test_two_paths_with_the_same_netlist_name(hier_copy, monkeypatch, capsys):
+    runs = _capture_runs(monkeypatch)
+    studies = [_sheet_study("a", "/a b/"), _sheet_study("b", "/a_b/")]
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
+    assert main(["run", str(config)]) != 0
+    err = capsys.readouterr().err
+    assert "/a b/" in err and "/a_b/" in err
+    assert runs == []
+
+
+def test_run_exports_each_sheet_once(tmp_path, hier_copy, monkeypatch, capsys):
+    from tests.support import fake_kicad_cli
+
+    runs = _capture_runs(monkeypatch)
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    (hier_copy / "hier.cir").unlink()
+    studies = [_sheet_study("a1", "/amp/"), _sheet_study("whole"), _sheet_study("a2", "/amp")]
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
+    assert main(["run", "--export-netlist", str(config)]) == 0
+    exports = calls.read_text().splitlines()
+    assert len(exports) == 2
+    assert (hier_copy / "hier.cir").is_file() and (hier_copy / "hier.amp.cir").is_file()
+    assert [name for _, name in runs] == ["hier.amp.cir", "hier.cir", "hier.amp.cir"]
+
+
+def test_run_stops_when_a_sheet_does_not_resolve(tmp_path, hier_copy, monkeypatch, capsys):
+    from tests.support import fake_kicad_cli
+
+    runs = _capture_runs(monkeypatch)
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [_sheet_study("x", "/nope/")]})
+    assert main(["run", "--export-netlist", str(config)]) != 0
+    assert "nope" in capsys.readouterr().err
+    assert runs == []
+
+
+def test_export_netlist_command_with_sheet(tmp_path, hier_copy, monkeypatch, capsys):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    assert main(["export-netlist", str(hier_copy / "hier.kicad_sch"), "--sheet", "/amp/bias/"]) == 0
+    written = hier_copy / "hier.amp.bias.cir"
+    assert capsys.readouterr().out.strip() == f"Exported {written}"
+    assert written.is_file()
+
+
+@needs_kicad
+def test_real_export_netlist_command_with_sheet(hier_copy, monkeypatch, capsys):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    assert main(["export-netlist", str(hier_copy / "hier.kicad_sch"), "--sheet", "/amp/bias/"]) == 0
+    text = (hier_copy / "hier.amp.bias.cir").read_text()
+    assert "R6 /BIAS" in text and "_NO_NET_" not in text
+
+
+@needs_sim
+@needs_kicad
+def test_real_run_on_a_sheet(hier_copy, monkeypatch, capsys):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    study = _sheet_study("bias", "/amp/bias/", probes=["/BIAS"])
+    study["sources"] = [{"name": "half", "type": "V", "nets": ["V_HALF", "GND"], "DC": 4}]
+    config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [study]})
+    assert main(["run", "--export-netlist", str(config)]) == 0
+    assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.0)

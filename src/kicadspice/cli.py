@@ -14,7 +14,7 @@ from netlistmod import Dialect, Netlist, SpiceNetlistError
 from kicadspice import __version__
 from kicadspice import currents as current_probes
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
-from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist
+from kicadspice.kicad import KicadCliError, NetlistExportError, canonical_sheet_path, export_netlist, sheet_netlist_path
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
@@ -512,6 +512,10 @@ def validate_config(data: dict[str, Any]) -> None:
             raise ConfigError(f"Duplicate study id {study_id!r}.")
         seen_ids.add(study_id)
         label = study["name"]  # messages name the study as the user sees it, even when names repeat
+        if "sheet" in study and not isinstance(study["sheet"], str):
+            raise ConfigError(
+                f"Study {label!r} has a 'sheet' field that must be a hierarchical path string, such as \"/dut/\"."
+            )
         _validate_probes(label, study["probes"])
         if study["type"] not in SUPPORTED_STUDY_TYPES:
             raise ConfigError(
@@ -643,9 +647,9 @@ def resolve_schematic(config_path: Path, project: str) -> Path:
     return project_path if project_path.is_absolute() else config_path.parent / project_path
 
 
-def resolve_netlist(config_path: Path, project: str, must_exist: bool = True) -> Path:
-    """Resolve a config's 'project' schematic path to its sibling .cir netlist."""
-    netlist_path = resolve_schematic(config_path, project).with_suffix(".cir")
+def resolve_netlist(config_path: Path, project: str, must_exist: bool = True, sheet: str | None = None) -> Path:
+    """Resolve a config's 'project' schematic path to its sibling .cir netlist, or to the netlist of ``sheet``."""
+    netlist_path = sheet_netlist_path(resolve_schematic(config_path, project), sheet)
     if must_exist and not netlist_path.is_file():
         raise ConfigError(f"Cannot resolve netlist for project {project!r}: {netlist_path} does not exist.")
     return netlist_path
@@ -785,10 +789,32 @@ def render_json(results: list[dict[str, Any]]) -> str:
 EXPORT_ERRORS = (KicadCliError, NetlistExportError, OSError)
 
 
-def report_export(schematic: str) -> int:
-    """`kicadspice export-netlist`: export the schematic's SPICE netlist beside it."""
+def plan_netlists(config_path: Path, project: str, studies: list[dict[str, Any]]) -> dict[str, Path]:
+    """Each distinct hierarchical path of ``studies`` (canonical, ``/`` for the whole design) to its netlist.
+
+    Two different paths that would be written to the same netlist file are a config error.
+    """
+    netlists: dict[str, Path] = {}
+    owners: dict[Path, str] = {}
+    for study in studies:
+        sheet = canonical_sheet_path(study.get("sheet"))
+        if sheet in netlists:
+            continue
+        target = resolve_netlist(config_path, project, must_exist=False, sheet=sheet)
+        if target in owners:
+            raise ConfigError(
+                f"The hierarchical paths {owners[target]} and {sheet} would both use the netlist {target.name}; "
+                "rename one of the sheets."
+            )
+        owners[target] = sheet
+        netlists[sheet] = target
+    return netlists
+
+
+def report_export(schematic: str, sheet: str | None = None) -> int:
+    """`kicadspice export-netlist`: export the schematic's SPICE netlist (or one sheet's) beside it."""
     try:
-        written = export_netlist(Path(schematic))
+        written = export_netlist(Path(schematic), sheet=sheet)
     except EXPORT_ERRORS as error:
         print(error, file=sys.stderr)
         return 1
@@ -810,15 +836,22 @@ def report_run(
         data = load_config(config_path)
         validate_config(data)
         studies = select_studies(data["studies"], name, study_id)
+        netlists = plan_netlists(config_path, data["project"], studies)
         if export:
             schematic = resolve_schematic(config_path, data["project"])
-            target = resolve_netlist(config_path, data["project"], must_exist=False)
-            try:
-                export_netlist(schematic, target)
-            except EXPORT_ERRORS as error:
-                raise ConfigError(f"Netlist export failed, so no study was run: {error}") from error
-            print(f"Exported {target}", file=sys.stderr)
-        netlist_path = resolve_netlist(config_path, data["project"])
+            for sheet, target in netlists.items():
+                try:
+                    export_netlist(schematic, target, sheet=None if sheet == "/" else sheet)
+                except EXPORT_ERRORS as error:
+                    raise ConfigError(f"Netlist export failed, so no study was run: {error}") from error
+                print(f"Exported {target}", file=sys.stderr)
+        missing = [target for target in netlists.values() if not target.is_file()]
+        if missing:
+            raise ConfigError(
+                "\n".join(
+                    f"Cannot resolve netlist for project {data['project']!r}: {target} does not exist." for target in missing
+                )
+            )
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
@@ -828,7 +861,10 @@ def report_run(
 
     simulator = data.get("simulator")
     csv_names = plan_csv_names(studies)
-    results = [run_study(netlist_path, study, effective_output_dir, simulator, csv_names) for study in studies]
+    results = [
+        run_study(netlists[canonical_sheet_path(study.get("sheet"))], study, effective_output_dir, simulator, csv_names)
+        for study in studies
+    ]
     types = {study["id"]: study["type"] for study in studies}
 
     print(render_json(results) if as_json else render_text(results, types))
@@ -896,13 +932,17 @@ def main(argv: list[str] | None = None) -> int:
         "--export-netlist",
         dest="export_netlist",
         action="store_true",
-        help="export the project's SPICE netlist with kicad-cli before running",
+        help="export the netlist of each selected study (its sheet's, or the whole design's) with kicad-cli before running",
     )
     export_parser = subparsers.add_parser(
         "export-netlist",
         help="export a schematic's SPICE netlist (<name>.cir beside it) with kicad-cli",
     )
     export_parser.add_argument("schematic", help="path to a .kicad_sch file")
+    export_parser.add_argument(
+        "--sheet",
+        help="hierarchical path of one sheet to export as the root, e.g. /dut/ (written as <name>.<sheet>.cir)",
+    )
     serve_parser = subparsers.add_parser(
         "serve",
         help="serve the browser UI for creating, editing and running studies (127.0.0.1 only)",
@@ -913,7 +953,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         return report_run(args.config, args.study, args.study_id, args.as_json, args.output_dir, args.export_netlist)
     if args.command == "export-netlist":
-        return report_export(args.schematic)
+        return report_export(args.schematic, args.sheet)
     if args.command == "serve":
         return serve(args.root, args.port)
     parser.print_help()
