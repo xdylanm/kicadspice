@@ -12,7 +12,7 @@ The editor SHALL show the study's `description` above the probes, as text, not a
 - Line breaks in the description SHALL be shown as line breaks.
 - A description committed as empty, or containing only whitespace, SHALL remove the `description` key from the study, and a committed description SHALL otherwise be saved as written.
 
-The probes editor SHALL show two tables, **Voltage** and **Current** (see "Probe tables"). Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both tables' cells SHALL also accept any text. A probe entered in a table SHALL be saved in that kind's list of `probes`. Parameter entries SHALL be edited in the parameter grid (see "Parameter grid"). A part entry's `ref` picker SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. On a part entry, the setting names `dc` and `ac` SHALL be suggested only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and `value` only while it does not. A non-empty `value` already stored on a source entry SHALL still be shown as a setting line, highlighted as a warning, so it can be seen and removed; a `dc` or `ac` (key matched in any case) already stored on an entry whose ref is not a source SHALL likewise still be shown, highlighted as a warning, so no stored value is hidden; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. A `value`, `dc` or `ac` whose text is empty SHALL be omitted from the saved entry. The UI SHALL NOT validate `dc` or `ac` values.
+The probes editor SHALL show two tables, **Voltage** and **Current** (see "Probe tables"). Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both tables' cells SHALL also accept any text. A probe entered in a table SHALL be saved in that kind's list of `probes`. Parameter entries SHALL be edited in the parameter grid (see "Parameter grid"). A part entry's `ref` picker SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. On a part entry, the setting names `dc` and `ac` SHALL be suggested only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and `[value]` (the part's own `value`) only while it does not. A non-empty `value` already stored on a source entry SHALL still be shown as a setting line, highlighted as a warning, so it can be seen and removed; a `dc` or `ac` (key matched in any case) already stored on an entry whose ref is not a source SHALL likewise still be shown, highlighted as a warning, so no stored value is hidden; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. A `value`, `dc` or `ac` whose text is empty SHALL be omitted from the saved entry. The UI SHALL NOT validate `dc` or `ac` values.
 
 Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op`, `tran` and `ac` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
 
@@ -65,7 +65,7 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 - **THEN** the config on disk contains that study with `type` `tran`, probe `/Vout` and `analysis` `{"tstep": "1u", "tstop": "1m"}`, and `kicadspice run` accepts the config
 
 #### Scenario: Edit parameters
-- **WHEN** the user enters `R1` in the parameter grid's add row, sets its `value` setting to `47k` and saves
+- **WHEN** the user enters `R1` in the parameter grid's add row, adds the setting `[value]` = `47k` and saves
 - **THEN** the study's `parameters` in the file contains `{"ref": "R1", "value": "47k"}`
 
 #### Scenario: Set DC and AC on a source
@@ -74,15 +74,15 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 
 #### Scenario: DC and AC offered only for V and I refs
 - **WHEN** a part entry's ref is `R1`
-- **THEN** its setting pickers suggest `value` but not `dc` or `ac`, and after changing the ref to `I2` they suggest `dc` and `ac` but not `value`
+- **THEN** its setting pickers suggest `[value]` but not `dc` or `ac`, and after changing the ref to `I2` they suggest `dc` and `ac` but not `[value]`
 
 #### Scenario: No value input for V and I refs
 - **WHEN** a part entry's ref is `V1` or `I2` and it has no stored `value`
-- **THEN** the entry shows no `value` line and its setting pickers do not suggest `value`, while for `R1` they do
+- **THEN** the entry shows no `[value]` line and its setting pickers do not suggest `[value]`, while for `R1` they do
 
 #### Scenario: Stored value on a source is highlighted
 - **WHEN** a loaded config has `{"ref": "V1", "value": "5"}`
-- **THEN** a `value` line is shown with `5`, highlighted as a warning, and clearing its text or removing the line removes `value` from the saved config
+- **THEN** a `[value]` line is shown with `5`, highlighted as a warning, and clearing its text or removing the line removes `value` from the saved config
 
 #### Scenario: Stored dc/ac on a non-source ref are highlighted
 - **WHEN** a loaded config has `{"ref": "R1", "dc": "5"}`, or the user changes the ref of a source entry with DC `5` to `R1`
@@ -127,8 +127,8 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 ### Requirement: Model parameter editing
 A model entry SHALL be saved as `{"model": <name>, "params": {...}}`, and component entries SHALL be unaffected. Model entries are added from the parameter grid's add row (see "Parameter grid") and shown in the grid with the kind badge `M` (see "Parameter entry kinds"). A model entry in the grid SHALL have:
 - A model picker as its target. When the netlist is available, it SHALL offer the netlist's model names, leaving out models chosen by the study's other model entries.
-- One setting line per param, each of which can be renamed, set and removed, and the "+ setting" line for adding a param.
-- In each setting line and the "+ setting" line, a name picker. When the netlist is available, it SHALL offer the parameter names of the entry's model (matched case-insensitively), leaving out names already set on the entry.
+- One setting line per param, each of which can be renamed, set and removed, and the "+ param" line for adding a param.
+- In each setting line and the "+ param" line, a name picker. When the netlist is available, it SHALL offer the parameter names of the entry's model (matched case-insensitively), leaving out names already set on the entry.
 - The entry's remove control.
 
 The model picker and the name pickers SHALL accept any text, and SHALL offer no suggestions while the netlist is unavailable. On a model entry every setting is a param: the names `value`, `dc` and `ac` SHALL NOT be suggested and, if typed, SHALL be saved as params. A model entry loaded from a config SHALL be shown as a model entry, and saving SHALL keep its `model` and `params` as they are.
@@ -138,7 +138,7 @@ The model picker and the name pickers SHALL accept any text, and SHALL offer no 
 - **THEN** the study's `parameters` in the file contains a model entry for `__RV1` whose `params` include `"position": "0.2"`, and `kicadspice run` accepts the config
 
 #### Scenario: Model and parameter suggestions
-- **WHEN** a study of `attenuverters` already has a model entry for `__RV2`, and the user opens the target picker of another model entry, chooses `__RV1`, removes its `r` setting, and opens the name picker of its "+ setting" line
+- **WHEN** a study of `attenuverters` already has a model entry for `__RV2`, and the user opens the target picker of another model entry, chooses `__RV1`, removes its `r` setting, and opens the name picker of its "+ param" line
 - **THEN** the model picker offers `__RV1` and `__RV3` but not `__RV2`, and the name picker offers `r` but not `position`
 
 #### Scenario: Any parameter name accepted
@@ -146,7 +146,7 @@ The model picker and the name pickers SHALL accept any text, and SHALL offer no 
 - **THEN** the saved entry's `params` contains `tc1`
 
 #### Scenario: No value or source inputs on a model entry
-- **WHEN** a study has a model entry and the user opens the name picker of its "+ setting" line
+- **WHEN** a study has a model entry and the user opens the name picker of its "+ param" line
 - **THEN** the picker does not suggest `value`, `dc` or `ac`
 
 #### Scenario: Loaded model entry kept
@@ -193,10 +193,10 @@ A parameter the entry already has, with its name matched case-insensitively, SHA
 ### Requirement: .param entry editing
 A `.param` entry SHALL be saved as `{"param": <name>, "value": <value>}`, and component and model entries SHALL be unaffected. `.param` entries are added from the parameter grid's add row (see "Parameter grid") and shown in the grid with the kind badge `P` (see "Parameter entry kinds"). A `.param` entry in the grid SHALL have:
 - A name picker as its target. When the netlist is available, it SHALL offer the netlist's top-level `.param` names, leaving out names chosen by the study's other `.param` entries (matched case-insensitively). It SHALL accept any text, so a study can add a variable the netlist does not define, and SHALL offer no suggestions while the netlist is unavailable.
-- Exactly one setting line, whose name is shown as the fixed text `value` and cannot be changed or removed, holding the value input.
+- Exactly one line, holding the value input, whose setting-name cell is blank and which cannot be renamed or removed.
 - The entry's remove control.
 
-A `.param` entry SHALL NOT have `params`, `dc` or `ac`, and SHALL NOT show the "+ setting" line. A `.param` entry loaded from a config SHALL be shown as a `.param` entry, and saving SHALL keep its `param` and `value` as they are.
+A `.param` entry SHALL NOT have `params`, `dc` or `ac`, and SHALL NOT show the "+ param" line. A `.param` entry loaded from a config SHALL be shown as a `.param` entry, and saving SHALL keep its `param` and `value` as they are.
 
 When the user commits a name on a `.param` entry (by picking it or by typing it and leaving or confirming the input), the netlist is available, the netlist defines that name (matched case-insensitively), and the entry's value is empty, the UI SHALL set the entry's value to the netlist's value, as text unchanged, as an unsaved edit. A non-empty value SHALL NOT be overwritten. A commit that leaves the name unchanged (matched case-insensitively, ignoring surrounding spaces, against the name the input held when it gained focus) SHALL NOT change the entry. Nothing SHALL be set when a config is loaded.
 
@@ -390,9 +390,9 @@ The Parameters section SHALL show the study's `parameters` as one grid, in the s
 An entry's lines SHALL be, in this order:
 - **Part entry (`E`)**: `value`, `dc` and `ac` when present, then one line per `params` key in its order. This is the order in which they apply.
 - **Model entry (`M`)**: one line per `params` key in its order.
-- **`.param` entry (`P`)**: one line, named `value`.
+- **`.param` entry (`P`)**: one line holding its value, with a blank setting-name cell (e.g. `P m = 2`).
 
-A part or model entry with no settings SHALL show its "+ setting" line as its first line. On a part entry, the setting names `value`, `dc` and `ac` (in any case) SHALL refer to the entry's own keys, not to `params`. A `params` key spelled like one of them SHALL be shown as its own line, highlighted as a warning with the tooltip "A param named <name> is ambiguous here; rename it.", and kept on save.
+A part or model entry with no settings SHALL show its "+ param" line as its first line. On a part entry, the setting names `value`, `dc` and `ac` (in any case) SHALL refer to the entry's own keys, not to `params`. The `value` line's name SHALL be shown, and suggested, as `[value]`, so it is not mistaken for a param named `value`; committing `[value]` or `value` (in any case) as a name SHALL mean the part's `value`. When a `.param` entry becomes a part entry, its value SHALL show as the `[value]` line. A `params` key spelled like one of them SHALL be shown as its own line, highlighted as a warning with the tooltip "A param named <name> is ambiguous here; rename it.", and kept on save.
 
 **Target.** The target cell SHALL hold the entry's `ref`, `model` or `param` picker, with the suggestions and commit behaviour that kind already has (see "Model parameter editing", "Parameter autopopulation" and ".param entry editing").
 
@@ -402,30 +402,30 @@ A part or model entry with no settings SHALL show its "+ setting" line as its fi
 
 **Removing a setting.** Each setting line of a part or model entry SHALL have a remove button showing `remove`, with the accessible name and tooltip "Remove setting <name>". It SHALL remove that setting. A `.param` entry's line SHALL have no remove button.
 
-**Adding a setting.** While focus is inside a part or model entry, a "+ setting" line SHALL show as its last line: a name picker with the placeholder "+ setting" and the same suggestions as the entry's setting names. Committing a name there SHALL add that setting with empty text, in the position its kind takes (`value`, `dc` and `ac` in their places, params at the end), and SHALL move focus to the new line's value input. A name the entry already has SHALL be refused, with the message. An empty commit SHALL change nothing. The line SHALL hide when focus leaves the entry.
+**Adding a setting.** While focus is inside a part or model entry, a "+ param" line SHALL show as its last line: a name picker with the placeholder "+ param" and the same suggestions as the entry's setting names. Committing a name there SHALL add that setting with empty text, in the position its kind takes (`value`, `dc` and `ac` in their places, params at the end), and SHALL move focus to the new line's value input. A name the entry already has SHALL be refused, with the message. An empty commit SHALL change nothing. The line SHALL hide when focus leaves the entry.
 
 **Entry actions.** The entry's reset button (see "Reset parameters to netlist values") and its remove button SHALL show inside the right end of its target cell while the pointer is over the entry or focus is inside it, and SHALL otherwise be hidden but stay in the tab order, after the target. They SHALL show whenever one of them has focus. The remove button SHALL show `delete`, with the accessible name and tooltip "Remove entry <target>" ("Remove entry" while the target is empty), and SHALL remove the entry.
 
-**Add row.** The last row of the grid SHALL have an empty badge cell and a target picker with the placeholder "+ target". When the netlist is available, the picker SHALL offer, in one list, the part refs, models and `.param` names that the target pickers of new entries of each kind would offer. Each suggestion SHALL be labelled with its kind ("part", "model" or ".param") in muted text. Committing a name SHALL create an entry and add it at the end of `parameters`, as an unsaved edit:
+**Add row.** The last row of the grid SHALL have an empty badge cell and a target picker with the placeholder "+ new". When the netlist is available, the picker SHALL offer, in one list, the part refs, models and `.param` names that the target pickers of new entries of each kind would offer. Each suggestion SHALL be labelled with its kind ("part", "model" or ".param") in muted text. Committing a name SHALL create an entry and add it at the end of `parameters`, as an unsaved edit:
 - A picked suggestion SHALL create an entry of the suggestion's kind.
 - Typed text SHALL create an entry of the kind the netlist resolves the name to (see "Parameter entry kinds"), preferring part, then model, then `.param` when it resolves to several. A name that resolves to none, including every name while the netlist is unavailable, SHALL create a `.param` entry.
 - The new entry SHALL be autopopulated, or have its value filled in, as committing its target would.
 
-The add row SHALL then be empty again, and focus SHALL move to the new entry's first setting value input, or to its "+ setting" line when it has no settings. An empty commit SHALL change nothing.
+The add row SHALL then be empty again, and focus SHALL move to the new entry's first setting value input, or to its "+ param" line when it has no settings. An empty commit SHALL change nothing.
 
 The grid SHALL replace the separate **+ Add parameter**, **+ Add model parameter**, **+ Add .param** and **+ param** buttons, which SHALL NOT be shown.
 
 #### Scenario: One line per setting
 - **WHEN** a study has entries `{"ref": "XRV1", "params": {"pos": "0"}}`, `{"ref": "V1", "dc": "5", "ac": {"mag": "1", "phase": "90"}}`, `{"model": "__RV1", "params": {"position": "0.2"}}` and `{"param": "R_base", "value": "10k"}`
-- **THEN** the grid shows `E XRV1 pos = 0` on one line; `E V1 dc = 5`, then a line with an empty target cell and `ac = 1 ∠ 90`; `M __RV1 position = 0.2`; `P R_base value = 10k`; then the add row
+- **THEN** the grid shows `E XRV1 pos = 0` on one line; `E V1 dc = 5`, then a line with an empty target cell and `ac = 1 ∠ 90`; `M __RV1 position = 0.2`; `P R_base = 10k` with a blank setting-name cell; then the add row
 
 #### Scenario: Settings in applied order
 - **WHEN** a part entry is loaded as `{"ref": "R1", "params": {"tc1": "1m"}, "value": "47k"}`
-- **THEN** its lines are `value = 47k` then `tc1 = 1m`, and saving without edits keeps the entry unchanged
+- **THEN** its lines are `[value] = 47k` then `tc1 = 1m`, and saving without edits keeps the entry unchanged
 
 #### Scenario: Add a part from the add row
 - **WHEN** on a study of `clk_pulse` the user types `R1` in the add row and presses Enter
-- **THEN** a part entry for `R1` (badge `E`) is added at the end, the add row is empty, and focus is in the entry's "+ setting" line
+- **THEN** a part entry for `R1` (badge `E`) is added at the end, the add row is empty, and focus is in the entry's "+ param" line
 
 #### Scenario: Combined suggestions
 - **WHEN** on a study of `attenuverters` the user focuses the add row
@@ -436,8 +436,8 @@ The grid SHALL replace the separate **+ Add parameter**, **+ Add model parameter
 - **THEN** a `.param` entry `{"param": "gain", "value": ""}` is added, with badge `P`, and focus is in its value input
 
 #### Scenario: Add a setting
-- **WHEN** the user focuses the `R1` entry, types `value` in its "+ setting" line and presses Enter, then types `47k`
-- **THEN** the entry has a `value` line with `47k`, and the "+ setting" line hides when focus leaves the entry
+- **WHEN** the user focuses the `R1` entry, picks `[value]` in its "+ param" line, then types `47k`
+- **THEN** the entry has a `[value]` line with `47k` (saved as `"value": "47k"`), and the "+ param" line hides when focus leaves the entry
 
 #### Scenario: Duplicate setting name refused
 - **WHEN** an entry for `XRV1` has `R` and `POS`, and the user renames `R` to `pos`
@@ -480,7 +480,7 @@ A name *resolves to* a kind when the netlist information lists it, case-insensit
 
 #### Scenario: Change a new entry's kind
 - **WHEN** the netlist is unavailable, the user types `R1` in the add row (creating a `.param` entry with an empty value) and changes its badge to `E`
-- **THEN** the entry is `{"ref": "R1"}`, shown as a part entry
+- **THEN** the entry is `{"ref": "R1"}`, shown as a part entry; had the `.param` a value `5`, the part would show it as its `[value]` line
 
 #### Scenario: Lossy kinds disabled
 - **WHEN** a part entry for `XRV1` has params `R` and `POS`

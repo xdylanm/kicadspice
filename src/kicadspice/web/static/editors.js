@@ -207,6 +207,10 @@ export function acPart(value, field) {
 // --- the parameter grid: one line per setting ---
 // A part entry's own keys, matched in any case (an existing spelling is kept; new keys are lowercase).
 const SLOTS = ["value", "dc", "ac"];
+// A part's own value is shown as "[value]", so it can't be mistaken for a param named "value".
+// Typed back (with or without the brackets) it still means the part's value.
+export const VALUE_LABEL = "[value]";
+const settingName = (text) => { const t = String(text ?? "").trim(); return t.toLowerCase() === VALUE_LABEL ? "value" : t; };
 const KIND_KEY = { E: "ref", M: "model", P: "param" };
 export const KIND_WORD = { E: "part", M: "model", P: ".param" };
 const slotKeys = (entry, slot) => Object.keys(entry).filter((k) => k.toLowerCase() === slot);
@@ -223,7 +227,7 @@ export function entrySettings(entry) {
   const kind = kindLetter(entry);
   if (kind === "P") return [{ key: "slot:value", slot: "value", name: "value", fixed: true }];
   const lines = [];
-  if (kind === "E") for (const slot of SLOTS) if (slotKeys(entry, slot).length) lines.push({ key: `slot:${slot}`, slot, name: slot });
+  if (kind === "E") for (const slot of SLOTS) if (slotKeys(entry, slot).length) lines.push({ key: `slot:${slot}`, slot, name: slot, label: slot === "value" ? VALUE_LABEL : slot });
   for (const name of Object.keys(paramsOf(entry))) {
     lines.push({ key: `param:${name}`, slot: "param", name, ambiguous: kind === "E" && SLOTS.includes(name.toLowerCase()) });
   }
@@ -250,7 +254,7 @@ const slotFor = (entry, name) => (kindLetter(entry) === "E" && SLOTS.includes(na
 // or the fixed line of a .param). On a part, a name of value/dc/ac moves the text to that key, and
 // renaming one of those moves the text into params, at the end. Params keep their order.
 export function renameSetting(entry, line, to) {
-  const name = String(to ?? "").trim();
+  const name = settingName(to);
   if (line.fixed) return "refused";
   if (line.slot !== "param" && !name) return "refused";
   if (line.slot === "param" ? name === line.name : name.toLowerCase() === line.slot) return "same";
@@ -271,7 +275,7 @@ export function renameSetting(entry, line, to) {
 
 // Adds a setting with empty text, in the position its kind takes: "changed", "duplicate" or "empty".
 export function addSetting(entry, to) {
-  const name = String(to ?? "").trim();
+  const name = settingName(to);
   if (!name) return "empty";
   if (hasSetting(entry, name)) return "duplicate";
   const target = slotFor(entry, name);
@@ -693,7 +697,7 @@ export const ParameterGrid = {
       return entryIds.get(raw);
     },
     isFocused(entry) { return this.focused === this.idOf(entry); },
-    // An entry's lines, plus its "+ setting" line while it has focus (or as its only line).
+    // An entry's lines, plus its "+ param" line while it has focus (or as its only line).
     rowsOf(entry) {
       // `vkey` renders a param line by position, so renaming it keeps its inputs (and Tab's focus).
       let n = 0;
@@ -721,7 +725,7 @@ export const ParameterGrid = {
     },
     resetTitle(entry) { return kindLetter(entry) === "P" ? "Restore value to netlist value" : "Restore params to netlist values"; },
 
-    // --- focus: the "+ setting" line shows while focus is inside the entry ---
+    // --- focus: the "+ param" line shows while focus is inside the entry ---
     focusIn(entry) { clearTimeout(this.blurTimer); this.focused = this.idOf(entry); },
     focusOut(event) {
       const box = event.currentTarget;
@@ -749,13 +753,13 @@ export const ParameterGrid = {
       this.message = "";
       const outcome = renameSetting(entry, line, text);
       if (outcome === "duplicate") this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${String(text).trim()}`;
-      else if (outcome === "refused" && !line.fixed) this.message = `${line.name} needs its name: remove the setting instead.`;
+      else if (outcome === "refused" && !line.fixed) this.message = `${line.label || line.name} needs its name: remove the setting instead.`;
     },
     addLine(entry, text) {
       this.message = "";
-      const name = String(text).trim();
+      const name = settingName(text);
       const outcome = addSetting(entry, name);
-      if (outcome === "duplicate") { this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${name}`; return; }
+      if (outcome === "duplicate") { this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${String(text).trim()}`; return; }
       if (outcome !== "changed") return;
       const line = entrySettings(entry).find((l) => l.name.toLowerCase() === name.toLowerCase());
       if (line) this.focusLine(entry, line.key);
@@ -866,15 +870,15 @@ export const ParameterGrid = {
           </span>
           <template v-if="line.add">
             <span class="pcell pname">
-              <Combo model-value="" :options="editors.settingNameOptions(entry, null)" placeholder="+ setting" :label="'Add setting to' + (label(entry) || ' entry')"
+              <Combo model-value="" :options="editors.settingNameOptions(entry, null)" placeholder="+ param" :label="'Add param to' + (label(entry) || ' entry')"
                      commit-on-blur revert-on-escape @commit="addLine(entry, $event)" />
             </span>
             <span class="pcell peq"></span><span class="pcell pvalue"></span><span class="pcell premove"></span>
           </template>
           <template v-else>
             <span class="pcell pname">
-              <span v-if="line.fixed" class="fixed-name">value</span>
-              <Combo v-else :model-value="line.name" :options="editors.settingNameOptions(entry, line.name)" :label="'Setting name ' + line.name"
+              <!-- a .param's one line is its value: the name cell stays blank -->
+              <Combo v-if="!line.fixed" :model-value="line.label || line.name" :options="editors.settingNameOptions(entry, line.name)" :label="'Setting name ' + (line.label || line.name)"
                      :class="{ warn: line.ambiguous || (line.slot === 'param' && !line.name) }" commit-on-blur commit-empty revert-on-escape
                      @commit="renameLine(entry, line, $event)" />
             </span>
@@ -893,7 +897,7 @@ export const ParameterGrid = {
                      :aria-label="'Setting ' + line.name + (label(entry) ? ' of' + label(entry) : '')">
             </span>
             <span class="pcell premove">
-              <button v-if="!line.fixed" type="button" @click="removeLine(entry, line)" :title="'Remove setting ' + line.name" :aria-label="'Remove setting ' + line.name"><Icon name="remove"/></button>
+              <button v-if="!line.fixed" type="button" @click="removeLine(entry, line)" :title="'Remove setting ' + (line.label || line.name)" :aria-label="'Remove setting ' + (line.label || line.name)"><Icon name="remove"/></button>
             </span>
           </template>
         </div>
@@ -901,7 +905,7 @@ export const ParameterGrid = {
       <div class="pline padd">
         <span class="pcell phandle-cell"></span><span class="pcell pkind"></span>
         <span class="pcell ptarget padd-target">
-          <Combo model-value="" :options="editors.addRowOptions.value.options" :notes="editors.addRowOptions.value.notes" placeholder="+ target" label="Add parameter entry"
+          <Combo model-value="" :options="editors.addRowOptions.value.options" :notes="editors.addRowOptions.value.notes" placeholder="+ new" label="Add parameter entry"
                  commit-on-blur revert-on-escape @commit="addEntry" />
         </span>
       </div>
@@ -1057,16 +1061,16 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     if (!study.value.parameters) study.value.parameters = [];
     fn(study.value.parameters);
   }
-  // Setting names to suggest on a grid line (`name` is the line's own, or null for "+ setting"):
+  // Setting names to suggest on a grid line (`name` is the line's own, or null for "+ param"):
   // a part's value or dc/ac (by its ref) and its netlist params; a model's params; none for a .param.
   function settingNameOptions(entry, name) {
     const kind = kindLetter(entry);
     if (kind === "P") return [];
     if (kind === "M") return paramNameOptions(entry, name ?? undefined);
     const values = partValues(entry);
-    const base = [...(isSource(entry.ref) ? ["dc", "ac"] : ["value"]), ...Object.keys(values || {})];
-    const taken = entrySettings(entry).map((l) => l.name).filter((n) => n !== name);
-    return base.filter((o) => !taken.some((t) => sameName(t, o)));
+    const base = [...(isSource(entry.ref) ? ["dc", "ac"] : [VALUE_LABEL]), ...Object.keys(values || {})];
+    const taken = entrySettings(entry).map((l) => l.name).filter((n) => n !== settingName(name ?? ""));
+    return base.filter((o) => !taken.some((t) => sameName(t, settingName(o))));
   }
   // Suggestions for an entry's target, by kind (index -1: a new entry, so nothing is its own).
   const targetOptions = (entry, index) => ({ E: refOptions, M: modelOptions, P: paramDefOptions })[kindLetter(entry)](index);

@@ -445,8 +445,9 @@ def test_parameter_grid_replaces_the_add_buttons():
     for gone in ("+ Add parameter", "+ Add model parameter", "+ Add .param", "+ param<", 'class="param"', "addParamEntry"):
         assert gone not in app, gone
     grid = _parameter_grid_template()
-    assert 'placeholder="+ target"' in grid and ':notes="editors.addRowOptions.value.notes"' in grid
-    assert 'placeholder="+ setting"' in grid and '<span v-if="line.fixed" class="fixed-name">value</span>' in grid
+    assert 'placeholder="+ new"' in grid and ':notes="editors.addRowOptions.value.notes"' in grid
+    assert 'placeholder="+ param"' in grid
+    assert '<Combo v-if="!line.fixed" :model-value="line.label || line.name"' in grid  # a .param's name cell is blank
 
 
 def test_parameter_grid_entry_controls():
@@ -455,7 +456,7 @@ def test_parameter_grid_entry_controls():
     assert ":aria-label=\"'Kind of' + (label(entry) || ' entry')\"" in grid
     assert ":aria-label=\"'Move entry' + label(entry)\"" in grid and '@keydown="handleKey(i, $event)"' in grid
     assert ":aria-label=\"'Remove entry' + label(entry)\"" in grid
-    assert ":aria-label=\"'Remove setting ' + line.name\"" in grid
+    assert ":aria-label=\"'Remove setting ' + (line.label || line.name)\"" in grid
     assert 'aria-label="AC phase" title="AC phase in degrees"' in grid and "&ang;" in grid
 
 
@@ -1192,7 +1193,7 @@ def test_param_grid_icons_remove_setting_delete_entry_and_drag():
     import re
     grid = _parameter_grid_template()
     icon_after = lambda marker: re.search(re.escape(marker) + r'[^<]*?><Icon name="(\w+)"/>', grid, re.S).group(1)
-    assert icon_after(":aria-label=\"'Remove setting ' + line.name\"") == "remove"
+    assert icon_after(":aria-label=\"'Remove setting ' + (line.label || line.name)\"") == "remove"
     assert icon_after(":aria-label=\"'Remove entry' + label(entry)\"") == "delete"
     assert icon_after('@keydown="handleKey(i, $event)"') == "drag_indicator"
 
@@ -1588,3 +1589,19 @@ const cfg = { studies: [{ id: "a", parameters: [
 console.log(JSON.stringify(m.withoutBlankParameters(cfg).studies[0].parameters));
 """)
     assert out == [{"ref": "V2", "dc": "5"}, {"param": "k", "value": ""}, {"model": "M", "params": {"value": "", "x": "1"}}]
+
+
+@needs_node
+def test_part_value_is_labelled_and_round_trips(tmp_path):
+    out = _run_editors(tmp_path, """
+const line = (e, name) => m.entrySettings(e).find((l) => l.name === name);
+const r = [];
+let e = { ref: "R1", value: "47k", params: { value: "1" } };
+r.push(m.entrySettings(e).map((l) => l.label || l.name));
+r.push(m.renameSetting(e, line(e, "value"), "[value]"));      // unchanged label: no-op
+e = { ref: "R1" };
+r.push(m.addSetting(e, "[Value]"), JSON.stringify(e));          // the brackets mean the part's value
+r.push(m.addSetting(e, "value"));
+console.log(JSON.stringify(r));
+""")
+    assert out == [["[value]", "value"], "same", "changed", '{"ref":"R1","value":""}', "duplicate"]

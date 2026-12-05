@@ -220,7 +220,6 @@ h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); 
 .pvalue .ac-mag, .pvalue .ac-phase { flex: 1 1 0; }
 .pvalue input.ac-mag, .pvalue input.ac-phase { padding: 2px; } /* after .pcell input, same specificity */
 .pvalue .angle { flex: none; color: var(--muted); }
-.fixed-name { padding: 0 5px; color: var(--muted); }
 .padd { border-bottom: 0; }
 .phandle, .premove button, .entry-actions button { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
   display: inline-flex; justify-content: center; }

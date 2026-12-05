@@ -32,10 +32,10 @@
   - the badge `<select>` (tooltips, disabled kinds with blocker tooltips, mismatch warning);
   - the target Combo wired to the existing suggestion and commit functions;
   - the setting lines (name Combo with suggestions, value input or AC magnitude/`∠` phase, `remove` button, the existing warnings);
-  - the fixed `value` line for `.param` entries.
+  - the single value line for `.param` entries, with a blank name cell, and the `[value]` label on a part's own value.
 
   Verify with a static test of the template structure and accessible names.
-- [x] 3.2 Add the "+ setting" line, shown while focus is in the entry, with commit, duplicate message and focus to the new value. Also add the entry-actions overlay (reset and `delete` "Remove entry <target>", shown on hover or focus and kept in the tab order). Verify in the browser.
+- [x] 3.2 Add the "+ param" line, shown while focus is in the entry, with commit, duplicate message and focus to the new value. Also add the entry-actions overlay (reset and `delete` "Remove entry <target>", shown on hover or focus and kept in the tab order). Verify in the browser.
 - [x] 3.3 Add the add row: a combined suggestion list with kind notes, commit via `kindForNewTarget`, append through `edit`, autopopulate or fill, then focus the new entry. Verify with a static test, and in the browser on `attenuverters`, `clk_pulse` and `param_divider`.
 - [x] 3.4 Add reordering:
   - a `drag_indicator` handle;
@@ -61,5 +61,5 @@
 
 ## 5. Docs and checks
 
-- [x] 5.1 Rewrite the Parameters part of the web UI walkthrough in `docs/usage.md`: the grid, badges, the add row, "+ setting", hover actions and reordering. Verify that the text matches the spec.
+- [x] 5.1 Rewrite the Parameters part of the web UI walkthrough in `docs/usage.md`: the grid, badges, the add row, "+ param", hover actions and reordering. Verify that the text matches the spec.
 - [x] 5.2 Run the full test suite with `NGSPICE_EXE` set to ngspice 47, and confirm that it passes.
