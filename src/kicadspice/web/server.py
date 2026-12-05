@@ -23,6 +23,20 @@ STATIC_DIR = Path(__file__).parent / "static"
 KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
 
 
+class NoCacheStaticFiles(StaticFiles):
+    """Static files that the browser revalidates on every load.
+
+    Without a Cache-Control header browsers cache the UI's modules heuristically, so after an
+    upgrade or edit a page can keep running stale JavaScript and CSS, even across reloads. With
+    ``no-cache`` the browser still keeps its copy but checks the ETag first (a 304 when unchanged).
+    """
+
+    async def get_response(self, path: str, scope: Any) -> Any:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class CreateBody(BaseModel):
     path: str
 
@@ -301,5 +315,5 @@ def create_app(root: Path) -> FastAPI:
         except PreviewError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
 
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    app.mount("/", NoCacheStaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
