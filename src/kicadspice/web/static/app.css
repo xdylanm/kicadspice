@@ -165,7 +165,9 @@ h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spac
 .section-bar .section-title { flex: none; }
 .section-bar .section-summary { flex: 1 1 auto; min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-weight: 400; text-transform: none; letter-spacing: 0; opacity: .75; }
-.section-bar .section-actions { flex: none; display: inline-flex; gap: 4px; margin-left: auto; text-transform: none; letter-spacing: 0; }
+.section-bar .section-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; text-transform: none; letter-spacing: 0; }
+/* a flex box, not an inline span, so the button centres on the title line like the toggle */
+.section-bar .copy-from { display: inline-flex; align-items: center; }
 .section-toggle, .copy-from .icon-button { padding: 0 4px; border: 0; background: transparent; color: var(--muted); line-height: 1.2; }
 .section-toggle { margin-left: -4px; }
 .section-toggle:hover:not(:disabled), .copy-from .icon-button:hover:not(:disabled) { background: transparent; color: var(--text); }
@@ -230,9 +232,10 @@ h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); 
   font-size: 11px; font-weight: 600; background: var(--chip); color: var(--muted); cursor: pointer; }
 .kind-badge.warn { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
 /* An entry's reset and remove sit in the target cell's right end, shown on hover or focus. */
-.entry-actions { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; padding-left: 2px; background: var(--bg); opacity: 0; }
+/* inset 3px so the buttons sit inside the cell's border; transparent so a focused cell's tint shows through */
+.entry-actions { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; background: transparent; opacity: 0; }
 .pentry:hover .entry-actions, .pentry:focus-within .entry-actions, .entry-actions:focus-within { opacity: 1; }
-.pentry:hover .ptarget input, .pentry:focus-within .ptarget input { padding-right: 34px; }
+.pentry:hover .ptarget input, .pentry:focus-within .ptarget input { padding-right: 36px; }
 .pvalue.warn { background: var(--warn-bg); outline: 1px solid var(--warn-text); }
 .pvalue.warn input { color: var(--warn-text); }
 .pcell .combo.warn input { background: var(--warn-bg); color: var(--warn-text); outline: 1px solid var(--warn-text); }
