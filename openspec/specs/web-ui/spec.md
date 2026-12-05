@@ -138,7 +138,7 @@ The editor SHALL show the study's `description` above the probes, as text, not a
 - Line breaks in the description SHALL be shown as line breaks.
 - A description committed as empty, or containing only whitespace, SHALL remove the `description` key from the study, and a committed description SHALL otherwise be saved as written.
 
-The probes editor SHALL show two sub-headings, **Voltage** and **Current**, each with its own list of probes and its own picker. Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both pickers SHALL also accept any text. A probe added under a sub-heading SHALL be saved in that kind's list of `probes`. Parameter `ref` entry SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. The UI SHALL present `dc` and `ac` inputs for a parameter entry only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and SHALL NOT present them otherwise. The UI SHALL NOT present the `value` input for a parameter entry whose `ref` designates a voltage or current source, except that a non-empty `value` already stored on such an entry SHALL still be shown, highlighted as a warning, so it can be seen and removed; an entry already carrying `dc` or `ac` (key matched in any case) on a ref that is not a source SHALL still show those inputs, visibly highlighted as a warning, so no stored value is hidden and the user can spot and remove it; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. Clearing a `dc` or `ac` input SHALL remove that key. The UI SHALL NOT validate `dc` or `ac` values.
+The probes editor SHALL show two tables, **Voltage** and **Current** (see "Probe tables"). Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both tables' cells SHALL also accept any text. A probe entered in a table SHALL be saved in that kind's list of `probes`. Parameter `ref` entry SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. The UI SHALL present `dc` and `ac` inputs for a parameter entry only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and SHALL NOT present them otherwise. The UI SHALL NOT present the `value` input for a parameter entry whose `ref` designates a voltage or current source, except that a non-empty `value` already stored on such an entry SHALL still be shown, highlighted as a warning, so it can be seen and removed; an entry already carrying `dc` or `ac` (key matched in any case) on a ref that is not a source SHALL still show those inputs, visibly highlighted as a warning, so no stored value is hidden and the user can spot and remove it; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. Clearing a `dc` or `ac` input SHALL remove that key. The UI SHALL NOT validate `dc` or `ac` values.
 
 Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op`, `tran` and `ac` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
 
@@ -183,7 +183,7 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 - **THEN** the saved study has no `description` key
 
 #### Scenario: Add a current probe
-- **WHEN** the user adds `R1` under the **Current** sub-heading of study `op`, whose probes are `{"voltage": ["/Vout"]}`, and saves
+- **WHEN** the user enters `R1` in the blank row of the **Current** table of study `op`, whose probes are `{"voltage": ["/Vout"]}`, and saves
 - **THEN** the config on disk has `"probes": {"voltage": ["/Vout"], "current": ["R1"]}` for `op`, and `kicadspice run` accepts the config
 
 #### Scenario: Add a tran study
@@ -1394,7 +1394,8 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Config panel section title bar: expand/collapse toggle | `expand_circle_down` while the section is collapsed, `expand_circle_up` while it is expanded |
 | Config panel section title bar: copy from another study | `content_copy` |
 | Every control that deletes or removes an item: study delete, simulator option, component or model parameter entry, PWL point, source | `delete` |
-| Voltage or current probe chip: remove | `close` |
+| Voltage or current probe table row: remove | `close` |
+| Voltage or current probe table: insert a row (the bubble on the insertion bar) | `add_circle` |
 | Parameter row (one named param inside a component or model entry): remove | `remove` |
 | Study list entry: run | `play_circle` |
 | Workspace tile: close; notice: dismiss | `close` |
@@ -1437,7 +1438,11 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 
 #### Scenario: Probe chips use close
 - **WHEN** a study has voltage probe `out` and current probe `R1`
-- **THEN** each chip's remove button shows `close`, not `delete`, and keeps its accessible name ("Remove out", "Remove current probe R1")
+- **THEN** each probe row's remove button shows `close`, not `delete`, with the accessible names "Remove voltage probe out" and "Remove current probe R1"
+
+#### Scenario: Insertion bubble icon
+- **WHEN** the mouse is over the boundary between two rows of a probe table
+- **THEN** the insertion bubble shows `add_circle`, with a tooltip and an accessible name such as "Insert voltage probe above out"
 
 #### Scenario: Parameter rows use minus
 - **WHEN** a component entry for `XRV1` has param `POS`
@@ -2345,3 +2350,74 @@ When the panel is too narrow for one row, the inputs SHALL wrap onto further row
 #### Scenario: AC inputs wrap when narrow
 - **WHEN** an `ac` study is selected and the panel is narrowed to its minimum width
 - **THEN** the sweep, points, `fstart` and `fstop` inputs wrap onto more rows in that order, each still captioned above
+
+### Requirement: Probe tables
+The Probes section SHALL show a **Voltage** table and a **Current** table side by side, each taking half of the section's width, at every config panel width. Each table SHALL have a header row with its title. Below the header there SHALL be one row per probe of that kind, in the study's order, and then one blank row.
+
+An occupied row SHALL hold an editable cell showing the probe's name and, at the right, a remove button. Cell text, including the blank rows' placeholders, SHALL be 12 px, smaller than the 14 px of other editable fields, and the remove icon SHALL be sized to match. A current probe's cell SHALL have the tooltip `I(<name>)`. Names too long for the cell SHALL be cut short with an ellipsis while the cell is not being edited. Each cell SHALL offer the same suggestions as the blank row of its table, excluding names already used by the table's other probes. A cell's accessible name SHALL say the kind and the probe, e.g. "Voltage probe /out".
+
+The blank row SHALL hold an empty cell, with the placeholder "+ net" in the Voltage table and "+ element" in the Current table, and no remove button. Committing a name in the blank row SHALL append it to that kind's probes. The blank row SHALL then be empty again and keep focus, so several probes can be entered one after another.
+
+A cell's edit SHALL be committed by Enter, by picking a suggestion or by leaving the cell. On commit, after trimming surrounding whitespace:
+- an unchanged name SHALL change nothing;
+- a new name SHALL replace the probe in place, keeping its position;
+- an empty name SHALL remove the probe (in the blank row, it SHALL change nothing);
+- a name that matches, case-insensitively, another probe of the same kind SHALL be refused. The cell SHALL revert to its previous text, or to empty in the blank row, and a message under the table SHALL say that the name is already a probe of that kind, e.g. "/out is already a voltage probe". The message SHALL clear on the next edit in that table.
+
+Escape in a cell SHALL discard its uncommitted text and show the stored name again, or empty text in the blank row. The remove button SHALL remove its row's probe. Probes SHALL NOT be reorderable.
+
+Each table SHALL offer row insertion by mouse. When the pointer is over the boundary between two occupied rows, or between the header and the first occupied row, a horizontal bar SHALL show across the table at that boundary, with a round + bubble at its left end. Clicking the bubble SHALL open a blank, focused row at that position, without changing the study. Committing a name in that row SHALL insert the probe at that position. A duplicate committed with Enter SHALL be refused as above, and the row SHALL stay open for another try; a duplicate committed by leaving the row SHALL be refused, with the message, and SHALL close the row. After a name is inserted with Enter or a pick, focus SHALL move to the blank row. Leaving the row empty, or pressing Escape in it, SHALL close it without changing the study. At most one inserted row SHALL be open at a time. No bar SHALL show at the boundary above the blank row at the end, since entering a name there already appends. The bubble SHALL have a tooltip and an accessible name saying where it inserts, e.g. "Insert voltage probe above /out". The bubble SHALL NOT be a tab stop: appending through the blank row is the keyboard route.
+
+Every edit made in the tables SHALL be an unsaved edit of the config, like any other config panel edit, and the Probes summary SHALL follow it.
+
+#### Scenario: Tables side by side
+- **WHEN** a study has voltage probes `/in` and `/out` and current probe `R1`, and the config panel is 280 px wide
+- **THEN** the Probes section shows the Voltage table, with rows `/in`, `/out` and a blank "+ net" row, beside the Current table, with row `R1` and a blank "+ element" row
+
+#### Scenario: Append from the blank row
+- **WHEN** the user types `/mid` in the Voltage table's blank row and presses Enter
+- **THEN** the study's voltage probes are `/in`, `/out`, `/mid`, the blank row is empty and focused, and the summary shows `(3V, 1I)`
+
+#### Scenario: Rename in place
+- **WHEN** the user changes the `/in` cell to `/src` and leaves the cell
+- **THEN** the study's voltage probes are `/src`, `/out`
+
+#### Scenario: Duplicate refused
+- **WHEN** the user changes the `/in` cell to `/OUT` and presses Enter
+- **THEN** the cell shows `/in` again, the voltage probes are unchanged, and the message "/OUT is already a voltage probe" shows under the Voltage table
+
+#### Scenario: Duplicate in the blank row refused
+- **WHEN** the user types `r1` in the Current table's blank row and presses Enter
+- **THEN** the current probes are unchanged, the blank row is empty, and the message "r1 is already a current probe" shows under the Current table
+
+#### Scenario: Clearing a cell removes the probe
+- **WHEN** the user deletes all the text in the `/in` cell and presses Enter
+- **THEN** the study's voltage probes are `/out`
+
+#### Scenario: Escape reverts
+- **WHEN** the user types `/x` over the `/in` cell and presses Escape
+- **THEN** the cell shows `/in` and the probes are unchanged
+
+#### Scenario: Remove button
+- **WHEN** the user activates the remove button of the `R1` row
+- **THEN** the study has no current probes and the Current table shows only its blank row
+
+#### Scenario: Insert between rows
+- **WHEN** the user hovers between the `/in` and `/out` rows, clicks the bubble, types `/mid` and presses Enter
+- **THEN** the study's voltage probes are `/in`, `/mid`, `/out`
+
+#### Scenario: Insert above the first row
+- **WHEN** the user hovers between the Voltage header and the `/in` row, clicks the bubble, types `/top` and presses Enter
+- **THEN** the study's voltage probes are `/top`, `/in`, `/out`
+
+#### Scenario: Abandoned insertion
+- **WHEN** the user opens an inserted row between `/in` and `/out` and then clicks elsewhere without typing
+- **THEN** the row closes and the study has no unsaved edits
+
+#### Scenario: No bar above the blank row
+- **WHEN** the pointer is over the boundary between the `/out` row and the blank row
+- **THEN** no insertion bar or bubble shows
+
+#### Scenario: Suggestions exclude used names
+- **WHEN** the netlist has nets `/in`, `/mid` and `/out`, and the user focuses the `/in` cell
+- **THEN** the suggestions are `/in` and `/mid`, and not `/out`
