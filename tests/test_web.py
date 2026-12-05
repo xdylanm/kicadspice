@@ -1080,7 +1080,7 @@ SPEC_ICONS = [
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
     "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
-    "content_copy", "expand_circle_down", "expand_circle_up",
+    "content_copy", "expand_circle_down", "expand_circle_up", "add_circle",
 ]
 
 
@@ -1133,12 +1133,47 @@ def test_icons_module_is_served(client):
     assert response.status_code == 200 and "export const ICONS" in response.text
 
 
-def test_probe_chip_remove_buttons_use_close():
+def _probe_table_template():
+    src = _static("editors.js")
+    start = src.index("export const ProbeTable")
+    return src[start:src.index("export const CopyPrompt", start)]
+
+
+def test_probe_rows_use_close_and_bubble_uses_add_circle():
     import re
-    src = _static("app.js")
-    for call in ("removeProbe('voltage', i)", "removeProbe('current', i)"):
-        m = re.search(re.escape(call) + r'"[^>]*><Icon name="(\w+)"', src)
-        assert m and m.group(1) == "close", call
+    table = _probe_table_template()
+    m = re.search(r'class="probe-remove"[^>]*><Icon name="(\w+)"', table, re.S)
+    assert m and m.group(1) == "close"
+    assert ":aria-label=\"'Remove ' + kind + ' probe ' + probe\"" in table
+    bubble = re.search(r'<button type="button" class="insert-bubble"[^>]*>', table, re.S).group(0)
+    assert 'tabindex="-1"' in bubble and ":aria-label=" in bubble and ":title=" in bubble
+    assert '<Icon name="add_circle"/>' in table
+
+
+def test_probe_tables_replace_chips_in_the_panel():
+    app = _static("app.js")
+    assert 'class="chips"' not in app and "addProbe" not in app and "newProbe" not in app
+    v = app.index('<ProbeTable kind="voltage" title="Voltage"')
+    c = app.index('<ProbeTable kind="current" title="Current"')
+    assert app.index('<div class="probe-tables">') < v < c
+    assert 'placeholder="+ net"' in app and 'placeholder="+ element"' in app
+    assert "@edit=\"editProbes('voltage', $event)\"" in app and "@edit=\"editProbes('current', $event)\"" in app
+
+
+def test_probe_table_structure():
+    table = _probe_table_template()
+    blank = table[table.index('class="probe-row probe-blank"'):]
+    assert "insert-zone" not in blank  # no insertion bar above the appending row
+    assert table.count("commit-on-blur") == 3 and table.count("revert-on-escape") == 3
+    assert table.count("commit-empty") == 2  # rows and the inserted row; the blank row ignores blanks
+    assert 'role="status"' in table and "I(${probe})" in table
+
+
+def test_combo_blank_commit_and_escape_revert_are_opt_in():
+    src = _static("editors.js")
+    assert "commitEmpty: Boolean, revertOnEscape: Boolean" in src
+    assert "if (this.commitOnBlur && (text || this.commitEmpty)) this.commit(text);" in src
+    assert "if (this.revertOnEscape) {" in src
 
 
 def test_param_remove_buttons_use_remove_and_entry_buttons_keep_delete():
@@ -1379,3 +1414,35 @@ def test_analysis_inputs_are_captioned_stacks():
     css = _static("app.css")
     rule = re.search(r"\.analysis \.src \{([^}]*)\}", css).group(1)
     assert "flex-direction: column" in rule
+
+
+@needs_node
+def test_rename_probe_outcomes(tmp_path):
+    out = _run_editors(tmp_path, """
+const r = [];
+let l = ["/in", "/out"]; r.push(m.renameProbe(l, 0, " /src "), [...l]);
+l = ["/in", "/out"]; r.push(m.renameProbe(l, 0, "/in"), [...l]);
+l = ["/in", "/out"]; r.push(m.renameProbe(l, 0, "/OUT"), [...l]);
+l = ["/in", "/out"]; r.push(m.renameProbe(l, 0, "/IN"), [...l]);
+l = ["/in", "/out"]; r.push(m.renameProbe(l, 0, "  "), [...l]);
+console.log(JSON.stringify(r));
+""")
+    assert out == ["changed", ["/src", "/out"], "same", ["/in", "/out"], "duplicate", ["/in", "/out"],
+                   "changed", ["/IN", "/out"], "removed", ["/out"]]
+
+
+@needs_node
+def test_insert_probe_outcomes(tmp_path):
+    out = _run_editors(tmp_path, """
+const r = [];
+let l = ["/in", "/out"]; r.push(m.insertProbe(l, l.length, "/mid"), [...l]);
+l = ["/in", "/out"]; r.push(m.insertProbe(l, 0, "/top"), [...l]);
+l = ["/in", "/out"]; r.push(m.insertProbe(l, 1, "/mid"), [...l]);
+l = ["R1"]; r.push(m.insertProbe(l, 1, "r1"), [...l]);
+l = ["R1"]; r.push(m.insertProbe(l, 0, ""), [...l]);
+r.push(m.duplicateProbeMessage("/OUT ", "voltage"), m.duplicateProbeMessage("r1", "current"));
+console.log(JSON.stringify(r));
+""")
+    assert out == ["changed", ["/in", "/out", "/mid"], "changed", ["/top", "/in", "/out"],
+                   "changed", ["/in", "/mid", "/out"], "duplicate", ["R1"], "empty", ["R1"],
+                   "/OUT is already a voltage probe", "r1 is already a current probe"]

@@ -10,7 +10,9 @@ import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
 // text (Enter, picking an item, and blur when `commitOnBlur`) and, as a second argument, the
 // value the input held when it gained focus (or since the last commit), "" if it never had focus.
 export const Combo = {
-  props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean },
+  props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean,
+    // Table cells: a blank commit is meaningful (it removes), and Escape shows the stored value again.
+    commitEmpty: Boolean, revertOnEscape: Boolean },
   emits: ["update:modelValue", "commit"],
   // `activeBy`: whether the highlighted item was reached by "key" or "mouse". `maxWidth`, `maxHeight`
   // and `up` (open above the input): the list's fit inside the panel that would clip it. `tip`: the full text of a
@@ -79,7 +81,7 @@ export const Combo = {
     onInput(event) { this.hideTip(); this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
     onFocus() { this.typed = false; this.open = true; this.focusValue = this.modelValue; },
     commit(text) { const was = this.focusValue; this.focusValue = text; this.$emit("commit", text, was); },
-    onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && text) this.commit(text); },
+    onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && (text || this.commitEmpty)) this.commit(text); },
     pick(option) { this.draft = null; this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.commit(option); },
     onKey(event) {
       const count = this.filtered.length;
@@ -93,8 +95,11 @@ export const Combo = {
       } else if (event.key === "Enter") {
         event.preventDefault();
         if (this.open && this.active >= 0 && this.filtered[this.active] !== undefined) this.pick(this.filtered[this.active]);
-        else { this.open = false; const text = this.text.trim(); this.draft = null; if (text) this.commit(text); }
-      } else if (event.key === "Escape") { this.open = false; }
+        else { this.open = false; const text = this.text.trim(); this.draft = null; if (text || this.commitEmpty) this.commit(text); }
+      } else if (event.key === "Escape") {
+        this.open = false;
+        if (this.revertOnEscape) { this.hideTip(); this.draft = null; this.typed = false; this.active = -1; }
+      }
     },
   },
   template: `
@@ -184,6 +189,32 @@ export function mergeProbes(study, from) {
     for (const probe of incoming) if (!list.some((p) => lowered(p) === lowered(probe))) list.push(probe);
   }
 }
+
+// --- probe table edits ---
+// Pure list operations for the probe tables. Each trims `text`, compares names case-insensitively
+// and returns what happened; the list changes only on "changed" or "removed".
+const clashesWith = (list, text, skip) => list.some((p, i) => i !== skip && lowered(p) === lowered(text));
+
+// Renames the probe at `index` in place; an empty name removes it.
+export function renameProbe(list, index, text) {
+  const name = String(text ?? "").trim();
+  if (!name) { list.splice(index, 1); return "removed"; }
+  if (name === list[index]) return "same";
+  if (clashesWith(list, name, index)) return "duplicate";
+  list[index] = name;
+  return "changed";
+}
+
+// Inserts a probe before `index` (`list.length` appends); an empty name changes nothing.
+export function insertProbe(list, index, text) {
+  const name = String(text ?? "").trim();
+  if (!name) return "empty";
+  if (clashesWith(list, name, -1)) return "duplicate";
+  list.splice(index, 0, name);
+  return "changed";
+}
+
+export const duplicateProbeMessage = (name, kind) => `${String(name).trim()} is already a ${kind} probe`;
 
 // What a parameters entry targets ("ref:r1", "model:__rv1", "param:r_base"), or null while unnamed.
 // The kind is decided as the editor decides it (model, then .param, else a component ref).
@@ -362,6 +393,81 @@ export const ConfigSection = {
     </section>`,
 };
 
+// One kind's probes as a table: an editable cell and a remove button per probe, then a blank row
+// that appends. Hovering the boundary above a row shows an insertion bar whose bubble opens a blank
+// row there. `probes` is read-only here; every change is emitted as `edit(fn)`, where `fn(list)`
+// replaces the contents of the study's editable list, so nothing changes until a commit does.
+export const ProbeTable = {
+  components: { Combo, Icon },
+  props: { kind: { type: String, required: true }, title: { type: String, required: true },
+    probes: { type: Array, default: () => [] }, options: { type: Array, default: () => [] }, placeholder: String },
+  emits: ["edit"],
+  data() { return { inserting: null, message: "" }; },
+  methods: {
+    cellName(probe) { return `${this.title} probe ${probe}`; },
+    tooltip(probe) { return this.kind === "current" ? `I(${probe})` : null; },
+    // Runs `op` on a copy; emits only real changes, so a no-op leaves the study untouched.
+    apply(op, text) {
+      const next = [...this.probes];
+      const outcome = op(next);
+      this.message = "";
+      if (outcome === "duplicate") this.message = duplicateProbeMessage(text, this.kind);
+      else if (outcome === "changed" || outcome === "removed") this.$emit("edit", (list) => list.splice(0, list.length, ...next));
+      return outcome;
+    },
+    // Enter or a pick leaves focus in the cell: move it to the blank row, like a sheet's Enter.
+    stillFocused() { const el = document.activeElement; return !!el && this.$el.contains(el) && el.tagName === "INPUT"; },
+    focusBlank() { this.$nextTick(() => { const input = this.$el.querySelector(".probe-blank input"); if (input) input.focus(); }); },
+    // `probe` is the name the row was rendered with: a row being removed can still blur (and commit)
+    // as it leaves the page, and that stale commit must not land on whatever now sits at `index`.
+    editRow(index, probe, text) {
+      if (this.probes[index] !== probe) return;
+      const keep = this.stillFocused();
+      const outcome = this.apply((list) => renameProbe(list, index, text), text);
+      if (keep && (outcome === "changed" || outcome === "removed")) this.focusBlank();
+    },
+    remove(index) { this.message = ""; this.apply((list) => { list.splice(index, 1); return "removed"; }); },
+    append(text) { this.apply((list) => insertProbe(list, list.length, text), text); },
+    openInsert(index) {
+      this.message = "";
+      this.inserting = index;
+      this.$nextTick(() => { const input = this.$el.querySelector(".probe-insert input"); if (input) input.focus(); });
+    },
+    // Enter with a duplicate keeps the row open for another try; leaving or a blank closes it.
+    commitInsert(text) {
+      const index = this.inserting;
+      if (index === null) return;
+      const focused = this.stillFocused();
+      const outcome = this.apply((list) => insertProbe(list, index, text), text);
+      if (outcome !== "duplicate" || !focused) this.inserting = null;
+      if (focused && outcome === "changed") this.focusBlank();
+    },
+    insertName(probe) { return `Insert ${this.kind} probe above ${probe}`; },
+  },
+  template: `<div class="probe-table" role="group" :aria-label="title + ' probes'" @input="message = ''">
+      <div class="probe-head">{{ title }}</div>
+      <template v-for="(probe, i) in probes" :key="i + ':' + probe">
+        <div v-if="inserting === i" class="probe-row probe-insert" @keydown.esc="inserting = null">
+          <Combo model-value="" :options="options" :placeholder="placeholder" :label="'New ' + kind + ' probe above ' + probe"
+                 commit-on-blur commit-empty revert-on-escape @commit="commitInsert" />
+        </div>
+        <div class="probe-row" :title="tooltip(probe)">
+          <span class="insert-zone"><button type="button" class="insert-bubble" tabindex="-1" :title="insertName(probe)"
+                :aria-label="insertName(probe)" @click="openInsert(i)"><Icon name="add_circle"/></button></span>
+          <Combo :model-value="probe" :options="options" :label="cellName(probe)"
+                 commit-on-blur commit-empty revert-on-escape @commit="editRow(i, probe, $event)" />
+          <button type="button" class="probe-remove" :title="'Remove ' + kind + ' probe ' + probe"
+                  :aria-label="'Remove ' + kind + ' probe ' + probe" @click="remove(i)"><Icon name="close"/></button>
+        </div>
+      </template>
+      <div class="probe-row probe-blank">
+        <Combo model-value="" :options="options" :placeholder="placeholder" :label="'Add ' + kind + ' probe'"
+               commit-on-blur revert-on-escape @commit="append" />
+      </div>
+      <div v-if="message" class="probe-message" role="status">{{ message }}</div>
+    </div>`,
+};
+
 // The clash choice for one copy: `prompt` is { section, clashes, modes, apply }. Choosing a mode
 // closes it and applies the copy; Cancel closes it and changes nothing.
 const MODE_TEXT = { skip: "Skip", overwrite: "Overwrite", both: "Keep both" };
@@ -383,15 +489,14 @@ export const CopyPrompt = {
     </div>`,
 };
 
-// Editing behaviour for the selected study. `config`, `study`, `netlist`, `newProbe` and
-// `copyPrompt` are refs owned by the App.
-export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, functions }) {
+// Editing behaviour for the selected study. `config`, `study`, `netlist` and `copyPrompt` are
+// refs owned by the App.
+export function useStudyEditors({ config, study, netlist, copyPrompt, functions }) {
   const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
   const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
   // Top-level models of the netlist: name as written -> parameter names on its card.
   const models = computed(() => (netlist.value && netlist.value.available ? netlist.value.models || {} : {}));
   const currentEntries = computed(() => (netlist.value && netlist.value.available ? netlist.value.currents || [] : []));
-  const newCurrent = ref("");
 
   const sameName = (a, b) => a.toLowerCase() === b.toLowerCase(); // SPICE names are case-insensitive
   // Suggestions exclude what is already used: a probe once, a component ref once.
@@ -503,13 +608,8 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
     if (undoReset()) event.preventDefault();
   });
 
-  function addProbe(text, kind = "voltage") {
-    const input = kind === "current" ? newCurrent : newProbe;
-    const probe = (typeof text === "string" ? text : input.value).trim();
-    if (probe && !probesOf(study.value, kind).some((p) => sameName(p, probe))) editableProbes(study.value, kind).push(probe);
-    input.value = "";
-  }
-  function removeProbe(kind, index) { editableProbes(study.value, kind).splice(index, 1); }
+  // A probe table's edit: `fn` rewrites the kind's list (created, or upgraded from the list form, only now).
+  function editProbes(kind, fn) { fn(editableProbes(study.value, kind)); }
   function addParameter() {
     if (!study.value.parameters) study.value.parameters = [];
     study.value.parameters.push({ ref: "" });
@@ -755,7 +855,7 @@ export function useStudyEditors({ config, study, netlist, newProbe, copyPrompt, 
   return {
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, newCurrent, refOptions, models, isModelEntry, isParamEntry, addParamEntry, paramDefOptions, fillParamValue, addModelParameter, modelOptions, paramNameOptions, addProbe, removeProbe, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
+    probeOptions, currentOptions, refOptions, models, isModelEntry, isParamEntry, addParamEntry, paramDefOptions, fillParamValue, addModelParameter, modelOptions, paramNameOptions, editProbes, addParameter, setValue, isSource, showSource, showValue, sourceValue, setSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     partAc, setPartAc, partAcKnown, sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     addParam, renameParam, removeParam, analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,

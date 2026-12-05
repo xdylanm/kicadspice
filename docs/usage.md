@@ -583,11 +583,16 @@ In the UI:
    other study has anything to copy. Collapsed sections stay collapsed, for
    every study and project, until you expand them. Copying into a collapsed
    section expands it.
-3. Probes are listed under **Voltage** and **Current**. Voltage probes are
-   chosen from the netlist's nets, current probes from its current probe
-   entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`); type to
-   autocomplete, or enter any text. The **Copy probes from…** icon adds another study's
-   probes that this one lacks (names compared case-insensitively). Parameter rows take a `ref` (autocompleted from the netlist's
+3. Probes are shown in two tables side by side, **Voltage** and **Current**. Voltage
+   probes are chosen from the netlist's nets, current probes from its current probe
+   entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`). Type to
+   autocomplete, or enter any text. Type in the blank row at the bottom (**+ net** /
+   **+ element**) and press Enter to add a probe; edit a cell to rename that probe in
+   place, or clear it to remove it (or use its **×**). Escape undoes an edit you haven't
+   committed. A name that is already a probe of that kind (compared case-insensitively)
+   is refused and the cell reverts. To add a probe between two others, hover the line
+   between their rows and click the **+** bubble. Probes can't be reordered. The **Copy
+   probes from…** icon adds another study's probes that this one lacks. Parameter rows take a `ref` (autocompleted from the netlist's
    components), an optional `value` and optional named `params`. For `V`/`I` refs the `value` field is replaced by DC,
    AC and AC phase fields (the phase is enabled once AC has a value); if they are left on another kind of ref they are
    highlighted as a warning so you can clear them. **+ Add model parameter**
