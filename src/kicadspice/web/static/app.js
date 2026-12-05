@@ -1,7 +1,7 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, useStudyEditors, useSimulatorEditor, withoutBlankParameters,
-  analysisSummary, probesSummary, parametersSummary, sourcesSummary } from "./editors.js";
+  analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
@@ -220,11 +220,13 @@ const App = {
 
           <ConfigSection id="sources" title="Test harness sources" :summary="sourcesSummary(study)" :collapsed="collapsedSections.has('sources')" @toggle="toggleSection">
             <template #actions><CopyFrom label="Copy sources from" :candidates="sourceCopyCandidates" @pick="copyInto('sources', copySources, $event)" /></template>
-          <div class="stable">
-          <div class="shead"><span>name</span><span>+ net</span><span>&minus; net</span><span>DC</span><span>AC</span><span title="AC phase in degrees">&ang;</span><span></span></div>
-          <div v-for="(s, i) in study.sources || []" :key="i" class="srow" :class="{ open: expandedSource === s }" :data-source="i"
+          <div class="stable" ref="sourceTable">
+          <div class="shead"><span></span><span>name</span><span>+ net</span><span>&minus; net</span><span>DC</span><span>AC</span><span title="AC phase in degrees">&ang;</span><span></span></div>
+          <div v-for="(s, i) in study.sources || []" :key="i" class="srow" :class="{ open: expandedSource === s, dragged: sourceDrag.drag && sourceDrag.drag.active && sourceDrag.drag.from === i }" :data-source="i"
             @focusin="focusedSource = i" @focusout="leaveSource">
             <div class="sfields">
+              <button type="button" class="shandle" title="Drag to reorder" :aria-label="'Move source' + (s.name ? ' ' + s.name : '')"
+                @pointerdown="sourceRowDrag.start(i, $event)" @keydown="moveSourceByKey(i, $event)"><Icon name="drag_indicator"/></button>
               <input :value="s.name ?? ''" @input="s.name = $event.target.value" placeholder="name" :aria-label="'Name of source ' + (s.name || '')" class="src-name"
                 :class="{ warn: !!nameClash(s) }" :title="nameClash(s) ? 'V' + s.name + ' clashes with netlist element ' + nameClash(s) + '.' : 'Source name (the element is V<name>)'">
               <span class="net net-pos" :class="{ warnwrap: unknownNet(s.nets[0]) }" :title="unknownNet(s.nets[0]) ? 'Net not found in the netlist.' : ''">
@@ -294,6 +296,7 @@ const App = {
             <input v-model="newSourceName" placeholder="+ source" aria-label="Add source" title="Type a name to add a source"
               @keydown.enter.prevent="commitNewSource" @keydown.esc="newSourceName = ''" @blur="commitNewSource">
           </div>
+          <div v-if="sourceDrag.drag && sourceDrag.drag.active && sourceDrag.drag.to !== null" class="drop-bar" :style="{ top: sourceDrag.drag.barY + 'px' }"></div>
           </div>
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'sources'" :prompt="copyPrompt" @close="copyPrompt = null" />
           </ConfigSection>
@@ -346,6 +349,27 @@ const App = {
     // Source table: the source holding focus (its "DC only" stimulus line shows), and the add row's text.
     const focusedSource = ref(null);
     const newSourceName = ref("");
+    // Reordering sources: the parameter grid's handle drag and arrow keys (createRowDrag).
+    const sourceTable = ref(null);
+    const sourceDrag = reactive({ drag: null });
+    const sourceRowDrag = createRowDrag(sourceDrag, {
+      container: () => sourceTable.value,
+      rows: () => [...sourceTable.value.querySelectorAll(":scope > .srow")],
+      count: () => (study.value.sources || []).length,
+      move: (from, to) => {
+        const moved = moveEntry(study.value.sources, from, to);
+        if (moved) focusedSource.value = null;
+        return moved;
+      },
+    });
+    function moveSourceByKey(index, event) {
+      const to = event.key === "ArrowUp" ? index - 1 : index + 1;
+      if (!sourceRowDrag.key(index, event)) return;
+      nextTick(() => {
+        const handle = document.querySelector(`.stable [data-source="${to}"] .shandle`);
+        if (handle) handle.focus();
+      });
+    }
     function leaveSource(event) {
       if (!event.currentTarget.contains(event.relatedTarget)) focusedSource.value = null;
     }
@@ -610,7 +634,7 @@ const App = {
     watch(() => (config.value ? config.value.studies.map((s) => s.id).join("\u0000") : null), () => {
       if (config.value) syncTabs(layout.value, config.value.studies);
     });
-    watch(selectedId, () => { copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
+    watch(selectedId, () => { sourceRowDrag.end(); copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
@@ -622,7 +646,7 @@ const App = {
     return {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
-      panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, settingsOpen, simulatorChoices,
+      panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,

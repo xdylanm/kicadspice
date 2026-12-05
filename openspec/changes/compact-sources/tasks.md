@@ -34,8 +34,13 @@
 - [x] 3.2 Remove the `.param`, `.param .row`, `.param .kv`, `.param .src*`, `.config .param …` and `.param.source …` rules. First check with `grep` that no template uses `class="param"`. Keep the `.analysis .src` part of the shared typography rule. Verify with a static test that `app.css` has no `.param` selector.
 - [x] 3.3 Check the layout in the browser at 380 px and at 280 px. Use a study with three sources (one with AC `1` ∠ `90`, one with a `PULSE`). Check that the columns line up, no field line wraps, and the light and dark themes match. Take a screenshot.
 
-## 4. Tests and docs
+## 4. Reordering sources
 
-- [x] 4.1 Update the existing `tests/test_web.py` checks that match the old source markup or captions. Run the full suite with ngspice 47 (`NGSPICE_EXE=… .venv/bin/python -m pytest -q`) and confirm it passes.
-- [x] 4.2 Update the sources part of `docs/usage.md` to cover the table, the stimulus line, the "DC only" line on focus and the "+ source" row.
-- [x] 4.3 Run `openspec validate compact-sources --strict` and confirm it is valid.
+- [x] 4.1 Move the parameter grid's handle drag and arrow-key logic into a shared `createRowDrag(host, opts)` in `editors.js`, and use it from `ParameterGrid`. Verify with a Node test of the arrow-key moves, and that the grid's drag and keyboard tests still pass.
+- [x] 4.2 Give each source a `drag_indicator` handle column ("Move source <name>"), with the dimmed source and the drop bar, using `createRowDrag` over `study.sources`. Verify with a static test, and in the browser: a drag, ArrowUp keeping focus on the handle, and the parameter grid still reordering.
+
+## 5. Tests and docs
+
+- [x] 5.1 Update the existing `tests/test_web.py` checks that match the old source markup or captions. Run the full suite with ngspice 47 (`NGSPICE_EXE=… .venv/bin/python -m pytest -q`) and confirm it passes.
+- [x] 5.2 Update the sources part of `docs/usage.md` to cover the table, the stimulus line, the "DC only" line on focus and the "+ source" row.
+- [x] 5.3 Run `openspec validate compact-sources --strict` and confirm it is valid.

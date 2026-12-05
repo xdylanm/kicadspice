@@ -681,12 +681,80 @@ const entryIds = new WeakMap();
 let nextEntryId = 1;
 const ENTRY_DRAG_PX = 4; // how far the pointer moves before a press on a handle becomes a drag
 
+// Reordering rows by a handle, shared by the parameter grid and the source table. `host.drag` holds
+// the drag state ({ from, active, to, barY } or null) for the template: dim `from`, draw the drop bar
+// at `barY` (relative to the container) while `to` is set. `opts`: container() and rows() elements,
+// count(), and move(from, to) which applies moveEntry's boundary move and returns whether it moved.
+export function createRowDrag(host, opts) {
+  let onMove = null, onUp = null, onKey = null;
+  function end() {
+    if (onMove) window.removeEventListener("pointermove", onMove);
+    if (onUp) window.removeEventListener("pointerup", onUp);
+    if (onKey) window.removeEventListener("keydown", onKey, true);
+    onMove = onUp = onKey = null;
+    if (typeof document !== "undefined") document.body.classList.remove("dragging-entry");
+    host.drag = null;
+  }
+  // ArrowUp/ArrowDown on a handle: one place; returns whether it moved (the caller refocuses).
+  function key(index, event) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
+    event.preventDefault();
+    const to = event.key === "ArrowUp" ? index - 1 : index + 2;
+    if (to < 0 || to > opts.count()) return false;
+    return opts.move(index, to);
+  }
+  function track(event) {
+    const d = host.drag;
+    if (!d) return;
+    if (!d.active) {
+      if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < ENTRY_DRAG_PX) return;
+      d.active = true;
+      document.body.classList.add("dragging-entry");
+    }
+    event.preventDefault();
+    const box = opts.container().getBoundingClientRect();
+    const boxes = opts.rows().map((el) => el.getBoundingClientRect());
+    const ys = boxes.map((b) => b.top).concat(boxes.length ? [boxes[boxes.length - 1].bottom] : []);
+    const inside = event.clientX >= box.left - 16 && event.clientX <= box.right + 16
+      && event.clientY >= (ys[0] ?? box.top) - 16 && event.clientY <= (ys[ys.length - 1] ?? box.bottom) + 16;
+    let best = null;
+    if (inside) ys.forEach((y, k) => { if (best === null || Math.abs(event.clientY - y) < Math.abs(event.clientY - ys[best])) best = k; });
+    d.to = best !== null && best !== d.from && best !== d.from + 1 ? best : null;
+    d.barY = d.to !== null ? ys[d.to] - box.top : 0;
+  }
+  function drop() {
+    const d = host.drag;
+    if (d && d.active && d.to !== null) opts.move(d.from, d.to);
+    end();
+  }
+  function start(index, event) {
+    if (event.button !== 0) return;
+    end();
+    host.drag = { from: index, x: event.clientX, y: event.clientY, active: false, to: null, barY: 0 };
+    onMove = track;
+    onUp = drop;
+    onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); end(); } };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("keydown", onKey, true);
+  }
+  return { start, key, end };
+}
+
 export const ParameterGrid = {
   components: { Combo, Icon },
   props: { entries: { type: Array, default: () => [] }, editors: { type: Object, required: true } },
   emits: ["edit"],
   // `focused`: the id of the entry holding focus (ids, not entries: data would hand back a proxy).
   data() { return { focused: null, message: "", drag: null }; },
+  created() {
+    this.rowDrag = createRowDrag(this, {
+      container: () => this.$el,
+      rows: () => [...this.$el.querySelectorAll(":scope > .pentry")],
+      count: () => this.entries.length,
+      move: (from, to) => { let moved = false; this.$emit("edit", (list) => { moved = moveEntry(list, from, to); }); return moved; },
+    });
+  },
   beforeUnmount() { this.endDrag(); },
   methods: {
     KINDS: () => ["E", "M", "P"],
@@ -803,59 +871,13 @@ export const ParameterGrid = {
       else { this.focused = this.idOf(created); this.focusIn$(`[data-entry="${this.idOf(created)}"] [data-line="add"] .pname input`); }
     },
 
-    // --- reordering: arrow keys on the handle, or a pointer drag with a drop bar between entries ---
+    // --- reordering (see createRowDrag): arrow keys on the handle, or a pointer drag with a drop bar ---
     handleKey(index, event) {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      event.preventDefault();
-      const to = event.key === "ArrowUp" ? index - 1 : index + 2;
-      if (to < 0 || to > this.entries.length) return;
       const entry = this.entries[index];
-      let moved = false;
-      this.$emit("edit", (list) => { moved = moveEntry(list, index, to); });
-      if (moved) this.focusIn$(`[data-entry="${this.idOf(entry)}"] .phandle`);
+      if (this.rowDrag.key(index, event)) this.focusIn$(`[data-entry="${this.idOf(entry)}"] .phandle`);
     },
-    startDrag(index, event) {
-      if (event.button !== 0) return;
-      this.endDrag();
-      this.drag = { from: index, x: event.clientX, y: event.clientY, active: false, to: null, barY: 0 };
-      this.onDragMove = (e) => this.dragMove(e);
-      this.onDragUp = () => this.dropDrag();
-      this.onDragKey = (e) => { if (e.key === "Escape") { e.preventDefault(); this.endDrag(); } };
-      window.addEventListener("pointermove", this.onDragMove);
-      window.addEventListener("pointerup", this.onDragUp);
-      window.addEventListener("keydown", this.onDragKey, true);
-    },
-    dragMove(event) {
-      const d = this.drag;
-      if (!d) return;
-      if (!d.active) {
-        if (Math.hypot(event.clientX - d.x, event.clientY - d.y) < ENTRY_DRAG_PX) return;
-        d.active = true;
-        document.body.classList.add("dragging-entry");
-      }
-      event.preventDefault();
-      const grid = this.$el.getBoundingClientRect();
-      const boxes = [...this.$el.querySelectorAll(":scope > .pentry")].map((el) => el.getBoundingClientRect());
-      const ys = boxes.map((b) => b.top).concat(boxes.length ? [boxes[boxes.length - 1].bottom] : []);
-      const inside = event.clientX >= grid.left - 16 && event.clientX <= grid.right + 16
-        && event.clientY >= (ys[0] ?? grid.top) - 16 && event.clientY <= (ys[ys.length - 1] ?? grid.bottom) + 16;
-      let best = null;
-      if (inside) ys.forEach((y, k) => { if (best === null || Math.abs(event.clientY - y) < Math.abs(event.clientY - ys[best])) best = k; });
-      d.to = best !== null && best !== d.from && best !== d.from + 1 ? best : null;
-      d.barY = d.to !== null ? ys[d.to] - grid.top : 0;
-    },
-    dropDrag() {
-      const d = this.drag;
-      if (d && d.active && d.to !== null) this.$emit("edit", (list) => moveEntry(list, d.from, d.to));
-      this.endDrag();
-    },
-    endDrag() {
-      window.removeEventListener("pointermove", this.onDragMove);
-      window.removeEventListener("pointerup", this.onDragUp);
-      window.removeEventListener("keydown", this.onDragKey, true);
-      document.body.classList.remove("dragging-entry");
-      this.drag = null;
-    },
+    startDrag(index, event) { this.rowDrag.start(index, event); },
+    endDrag() { this.rowDrag.end(); },
   },
   template: `<div class="pgrid" role="group" aria-label="Parameters">
       <div v-for="(entry, i) in entries" :key="idOf(entry)" class="pentry" :data-entry="idOf(entry)"
