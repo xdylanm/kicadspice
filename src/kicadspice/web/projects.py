@@ -201,10 +201,25 @@ def _unique_names(names: Any) -> list[str]:
     return list(seen.values())
 
 
-def _setting_text(param: Any) -> str:
-    """A parameter's setting as written; netlistmod's ``Formula.text`` lacks its braces."""
-    value = param.value
+def _value_text(value: Any) -> str:
+    """A value as written; netlistmod's ``Formula.text`` lacks its braces."""
     return "{" + value.text + "}" if isinstance(value, Formula) else value.text
+
+
+def _setting_text(param: Any) -> str:
+    """A parameter's setting as written."""
+    return _value_text(param.value)
+
+
+def _element_values(netlist: Netlist) -> dict[str, str]:
+    """Designator -> the value written on its element line (``R1 a b 10k`` gives ``10k``), for the
+    elements that have one; sources, diodes, subcircuit instances and the like have none."""
+    values: dict[str, str] = {}
+    for element in netlist.elements():
+        value = getattr(element, "value", None)
+        if value is not None and getattr(value, "text", None) is not None:
+            values.setdefault(element.designator, _value_text(value))
+    return values
 
 
 def _param_settings(params: Any) -> dict[str, str]:
@@ -252,6 +267,7 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
             for statements in netlist.models.values()
         }
         param_defs = _param_defs(netlist)
+        values = _element_values(netlist)
         param_values = {
             "components": {
                 element.designator: settings
@@ -265,7 +281,7 @@ def netlist_info(root: Path, relative: str) -> dict[str, Any]:
         }
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values, "param_defs": param_defs}
+    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values, "param_defs": param_defs, "values": values}
 
 
 def _export_paths(root: Path, relative: str) -> tuple[Path, Path]:
