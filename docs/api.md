@@ -11,7 +11,7 @@ invalid or failing stimulus preview (or a `width` out of range).
 | Request | Response |
 |---|---|
 | `GET /api/info` | `{"root"}`: the resolved `--root` (the UI keys its stored layouts by it) |
-| `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]` |
+| `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]`: each `.kicad_sch` with a sibling `<name>.kicad_pro` or `<name>.json` (sub-sheet files and autosave copies are left out, but the other endpoints still accept their paths) |
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one `op` study, which starts with one `{"param", "value"}` entry per top-level netlist `.param` when the netlist can be read (no `parameters` otherwise) |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |

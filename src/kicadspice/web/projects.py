@@ -103,18 +103,30 @@ def version_of(path: Path) -> str:
     return str(path.stat().st_mtime_ns)
 
 
+def _inside_file(path: Path, resolved_root: Path) -> bool:
+    """True when ``path`` is a regular file that resolves inside the root."""
+    resolved = path.resolve()
+    return resolved.is_file() and resolved.is_relative_to(resolved_root)
+
+
 def list_projects(root: Path) -> list[dict[str, Any]]:
-    """Every ``.kicad_sch`` under the root, with whether its sibling config and netlist exist."""
+    """Each ``.kicad_sch`` under the root with a sibling ``.kicad_pro`` or config, with its config/netlist flags.
+
+    A ``.kicad_pro`` marks a KiCad project's root schematic; a config marks one already set up for
+    kicadspice. Sub-sheet files and KiCad autosave copies have neither, so they are left out.
+    """
     resolved_root = root.resolve()
     projects = []
     for schematic in sorted(resolved_root.rglob(f"*{SCHEMATIC_SUFFIX}")):
-        resolved = schematic.resolve()
-        if is_temporary_schematic(schematic) or not resolved.is_file() or not resolved.is_relative_to(resolved_root):
+        if is_temporary_schematic(schematic) or not _inside_file(schematic, resolved_root):
+            continue
+        has_config = schematic.with_suffix(".json").is_file()
+        if not has_config and not _inside_file(schematic.with_suffix(".kicad_pro"), resolved_root):
             continue
         projects.append(
             {
                 "path": schematic.relative_to(resolved_root).as_posix(),
-                "has_config": schematic.with_suffix(".json").is_file(),
+                "has_config": has_config,
                 "has_netlist": schematic.with_suffix(".cir").is_file(),
             }
         )
