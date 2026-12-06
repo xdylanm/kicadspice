@@ -152,6 +152,14 @@ def _prepare_netlist(
     return _prepare(netlist_path, directive, parameters, output_directory, sources, simulator)[0]
 
 
+def load_study_netlist(netlist_path: Path, parameters: list[dict[str, Any]] | None = None) -> Netlist:
+    """Load the netlist and apply each ``parameters`` entry in order (netlistmod makes every edit)."""
+    netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
+    for parameter in parameters or []:
+        netlist = _apply_parameter(netlist, parameter)
+    return netlist
+
+
 def _prepare(
     netlist_path: Path,
     directive: str,
@@ -160,8 +168,12 @@ def _prepare(
     sources: list[dict[str, Any]] | None = None,
     simulator: dict[str, Any] | None = None,
     currents: list[str] | None = None,
+    netlist: Netlist | None = None,
 ) -> tuple[Path, list[current_probes.CurrentVector]]:
     """Write a private edited copy of the netlist; return the netlist to simulate and the current vectors.
+
+    ``netlist`` is the circuit already loaded from ``netlist_path`` and edited (see ``load_study_netlist``);
+    when given, ``parameters`` is not applied again. ``netlist_path`` still names the written copies.
 
     Without sources the analysis directive is added to the copy and the copy is returned.
     With sources the copy is left as the bare circuit, and a generated harness netlist
@@ -169,9 +181,8 @@ def _prepare(
     The settings' ``.options`` line and, for device currents, a ``.save`` line go into the copy
     either way; neither changes the circuit's topology.
     """
-    netlist = Netlist.load(netlist_path, dialect=Dialect.NGSPICE)
-    for parameter in parameters or []:
-        netlist = _apply_parameter(netlist, parameter)
+    if netlist is None:
+        netlist = load_study_netlist(netlist_path, parameters)
     vectors = current_probes.resolve(netlist, currents or [], [s["name"] for s in sources or []])
     options = options_line(simulator)
     if options:
@@ -223,15 +234,17 @@ def run_operating_point(
     parameters: list[dict[str, Any]] | None = None,
     sources: list[dict[str, Any]] | None = None,
     simulator: dict[str, Any] | None = None,
+    netlist: Netlist | None = None,
 ) -> dict[str, dict[str, float]]:
     """Run an operating-point analysis: ``{"voltage": {net: V}, "current": {entry: A}}``.
 
-    ``probes`` is a study's ``probes`` value, either form.
+    ``probes`` is a study's ``probes`` value, either form. ``netlist`` is an already loaded and
+    edited circuit to simulate instead of loading ``netlist_path`` and applying ``parameters``.
     """
     voltages, currents = probe_lists({"probes": probes})
     with TemporaryDirectory() as output_directory:
         temporary_netlist, vectors = _prepare(
-            netlist_path, ".op", parameters, output_directory, sources, simulator, currents
+            netlist_path, ".op", parameters, output_directory, sources, simulator, currents, netlist
         )
         search_dir = netlist_path.parent.resolve()
         raw = read_raw(
@@ -260,15 +273,18 @@ def simulate_transient(
     sources: list[dict[str, Any]] | None,
     work_dir: Path,
     simulator: dict[str, Any] | None = None,
+    netlist: Netlist | None = None,
 ) -> tuple[list[float], dict[str, dict[str, list[float]]]]:
     """Run a transient analysis with its working files in ``work_dir``.
+
+    ``netlist``, when given, is the loaded and edited circuit to simulate (``parameters`` is then not applied).
 
     Returns the time axis and ``{"voltage": {net: values}, "current": {entry: values}}``, read
     once from the raw file.
     """
     voltages, currents = probe_lists({"probes": probes})
     temporary_netlist, vectors = _prepare(
-        netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator, currents
+        netlist_path, tran_directive(analysis), parameters, str(work_dir), sources, simulator, currents, netlist
     )
     search_dir = netlist_path.parent.resolve()
     raw = read_raw(
@@ -310,15 +326,18 @@ def simulate_ac(
     sources: list[dict[str, Any]] | None,
     work_dir: Path,
     simulator: dict[str, Any] | None = None,
+    netlist: Netlist | None = None,
 ) -> tuple[list[float], dict[str, dict[str, list[complex]]]]:
     """Run an AC analysis with its working files in ``work_dir``.
+
+    ``netlist``, when given, is the loaded and edited circuit to simulate (``parameters`` is then not applied).
 
     Returns the frequency axis in hertz and ``{"voltage": {net: values}, "current": {entry: values}}``,
     each value the probe's complex response at that frequency.
     """
     voltages, currents = probe_lists({"probes": probes})
     temporary_netlist, vectors = _prepare(
-        netlist_path, ac_directive(analysis), parameters, str(work_dir), sources, simulator, currents
+        netlist_path, ac_directive(analysis), parameters, str(work_dir), sources, simulator, currents, netlist
     )
     _check_ac_currents(vectors)
     search_dir = netlist_path.parent.resolve()
@@ -566,6 +585,10 @@ def validate_config(data: dict[str, Any]) -> None:
                     _validate_model_entry(prefix, parameter)
                 else:
                     _validate_ref_entry(prefix, parameter)
+        if "sweep" in study:
+            from kicadspice.sweep import validate_sweep  # sweep imports this module
+
+            validate_sweep(label, study)
 
 
 def _entry_name(parameter: dict[str, Any]) -> str:
@@ -767,10 +790,20 @@ def run_study(
     return {"id": study["id"], "name": study["name"], "status": "ok", "probes": probes}
 
 
-def render_text(results: list[dict[str, Any]], types: dict[str, str]) -> str:
-    """Grouped text; ``types`` maps study id to type, which the result entries don't carry."""
+def render_text(
+    results: list[dict[str, Any]], types: dict[str, str], swept: dict[str, dict[str, Any]] | None = None
+) -> str:
+    """Grouped text; ``types`` maps study id to type, which the result entries don't carry.
+
+    ``swept`` maps the id of each study that ran as a sweep to its study config.
+    """
     lines = []
     for result in results:
+        if swept and result["id"] in swept:
+            from kicadspice.sweep import render_sweep_text
+
+            lines.extend(render_sweep_text(result, swept[result["id"]]))
+            continue
         lines.append(f"== {result['name']} ({types[result['id']]}) ==")
         if result["status"] == "ok":
             for kind, unit in (("voltage", "V"), ("current", "A")):
@@ -783,7 +816,9 @@ def render_text(results: list[dict[str, Any]], types: dict[str, str]) -> str:
 
 
 def render_json(results: list[dict[str, Any]]) -> str:
-    return json.dumps({"studies": results}, indent=2)
+    # Keys starting with "_" are for the text output only.
+    public = [{key: value for key, value in result.items() if not key.startswith("_")} for result in results]
+    return json.dumps({"studies": public}, indent=2)
 
 
 EXPORT_ERRORS = (KicadCliError, NetlistExportError, OSError)
@@ -829,6 +864,9 @@ def report_run(
     as_json: bool,
     output_dir: str | None = None,
     export: bool = False,
+    sweep: bool = False,
+    force_sweep: bool = False,
+    jobs: int = 1,
 ) -> int:
     config_path = Path(config)
 
@@ -836,6 +874,8 @@ def report_run(
         data = load_config(config_path)
         validate_config(data)
         studies = select_studies(data["studies"], name, study_id)
+        if sweep and not force_sweep:
+            _check_point_limit(studies)
         netlists = plan_netlists(config_path, data["project"], studies)
         if export:
             schematic = resolve_schematic(config_path, data["project"])
@@ -860,16 +900,54 @@ def report_run(
     effective_output_dir.mkdir(parents=True, exist_ok=True)
 
     simulator = data.get("simulator")
-    csv_names = plan_csv_names(studies)
-    results = [
-        run_study(netlists[canonical_sheet_path(study.get("sheet"))], study, effective_output_dir, simulator, csv_names)
-        for study in studies
-    ]
+    swept = {study["id"]: study for study in studies if sweep and "sweep" in study}
+    # Swept tran/ac studies write a Parquet table instead of per-probe CSVs.
+    csv_names = plan_csv_names([study for study in studies if study["id"] not in swept])
+    stems: dict[str, str] = {}
+    if swept:
+        from kicadspice.sweep import plan_sweep_stems, run_sweep_study
+
+        stems = plan_sweep_stems(list(swept.values()))
+    results = []
+    for study in studies:
+        netlist_path = netlists[canonical_sheet_path(study.get("sheet"))]
+        if study["id"] in swept:
+            results.append(
+                run_sweep_study(netlist_path, study, effective_output_dir, simulator, stems[study["id"]], jobs)
+            )
+        else:
+            results.append(run_study(netlist_path, study, effective_output_dir, simulator, csv_names))
     types = {study["id"]: study["type"] for study in studies}
 
-    print(render_json(results) if as_json else render_text(results, types))
+    print(render_json(results) if as_json else render_text(results, types, swept))
 
-    return 1 if any(result["status"] == "error" for result in results) else 0
+    failed_point = any(result.get("sweep", {}).get("failed") for result in results)
+    return 1 if failed_point or any(result["status"] == "error" for result in results) else 0
+
+
+def _check_point_limit(studies: list[dict[str, Any]]) -> None:
+    """Refuse to run when a selected study's sweep has more points than the limit."""
+    from kicadspice.sweep import POINT_LIMIT, point_count
+
+    over = [(study, point_count(study["sweep"])) for study in studies if "sweep" in study]
+    over = [(study, count) for study, count in over if count > POINT_LIMIT]
+    if over:
+        listed = "\n".join(f"  {study['name']!r} ({study['id']}): {count} points" for study, count in over)
+        raise ConfigError(
+            f"These studies' sweeps have more than {POINT_LIMIT} points, so no study was run:\n{listed}\n"
+            "Pass --force-sweep to run them anyway."
+        )
+
+
+def positive_int(text: str) -> int:
+    """An argparse type: a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of at least 1, not {text!r}")
+    return value
 
 
 DEFAULT_PORT = 8000
@@ -934,6 +1012,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="export the netlist of each selected study (its sheet's, or the whole design's) with kicad-cli before running",
     )
+    run_parser.add_argument(
+        "--sweep",
+        action="store_true",
+        help="run each selected study that has a 'sweep' once per point; without it such a study runs once, at its parameters",
+    )
+    run_parser.add_argument(
+        "--force-sweep",
+        dest="force_sweep",
+        action="store_true",
+        help="with --sweep, run sweeps of more than 100 points",
+    )
+    run_parser.add_argument(
+        "--jobs",
+        type=positive_int,
+        default=1,
+        metavar="N",
+        help="with --sweep, run up to N points of a study at once (default 1)",
+    )
     export_parser = subparsers.add_parser(
         "export-netlist",
         help="export a schematic's SPICE netlist (<name>.cir beside it) with kicad-cli",
@@ -951,7 +1047,17 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
     args = parser.parse_args(argv)
     if args.command == "run":
-        return report_run(args.config, args.study, args.study_id, args.as_json, args.output_dir, args.export_netlist)
+        return report_run(
+            args.config,
+            args.study,
+            args.study_id,
+            args.as_json,
+            args.output_dir,
+            args.export_netlist,
+            args.sweep,
+            args.force_sweep,
+            args.jobs,
+        )
     if args.command == "export-netlist":
         return report_export(args.schematic, args.sheet)
     if args.command == "serve":

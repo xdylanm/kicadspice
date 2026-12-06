@@ -2665,6 +2665,12 @@
 		(uuid "28e3ed90-050a-44ca-bb6d-d18bb65c49a2")
 	)
 	(junction
+		(at 63.5 97.79)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "46c5eb9d-8065-4b49-89f3-5695ba51e331")
+	)
+	(junction
 		(at 123.19 73.66)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -2699,12 +2705,6 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "90a63a25-a582-4232-9215-6ebdf0a6fbe4")
-	)
-	(junction
-		(at 60.96 97.79)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "a4cca806-1f5f-4a9d-8824-809ed3859df1")
 	)
 	(junction
 		(at 83.82 100.33)
@@ -2748,10 +2748,6 @@
 		(color 0 0 0 0)
 		(uuid "fb5a2d80-89f0-4ac4-90e2-31e7622a9aa6")
 	)
-	(no_connect
-		(at 128.27 154.94)
-		(uuid "4ee09cee-134c-4a59-940e-e5fcd140d62a")
-	)
 	(wire
 		(pts
 			(xy 116.84 69.85) (xy 116.84 62.23)
@@ -2784,7 +2780,7 @@
 	)
 	(wire
 		(pts
-			(xy 60.96 97.79) (xy 60.96 88.9)
+			(xy 63.5 97.79) (xy 63.5 88.9)
 		)
 		(stroke
 			(width 0)
@@ -2824,7 +2820,7 @@
 	)
 	(wire
 		(pts
-			(xy 106.68 152.4) (xy 113.03 152.4)
+			(xy 101.6 152.4) (xy 113.03 152.4)
 		)
 		(stroke
 			(width 0)
@@ -2894,7 +2890,7 @@
 	)
 	(wire
 		(pts
-			(xy 60.96 88.9) (xy 68.58 88.9)
+			(xy 63.5 88.9) (xy 68.58 88.9)
 		)
 		(stroke
 			(width 0)
@@ -2914,7 +2910,7 @@
 	)
 	(wire
 		(pts
-			(xy 60.96 102.87) (xy 66.04 102.87)
+			(xy 63.5 102.87) (xy 66.04 102.87)
 		)
 		(stroke
 			(width 0)
@@ -2941,16 +2937,6 @@
 			(type default)
 		)
 		(uuid "46bb2690-4376-4831-a6be-0be55d0417ef")
-	)
-	(wire
-		(pts
-			(xy 106.68 151.13) (xy 106.68 152.4)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "47742cdd-0bd7-4f0f-bf3a-dcbaa9467315")
 	)
 	(wire
 		(pts
@@ -2984,7 +2970,7 @@
 	)
 	(wire
 		(pts
-			(xy 53.34 123.19) (xy 60.96 123.19)
+			(xy 53.34 123.19) (xy 63.5 123.19)
 		)
 		(stroke
 			(width 0)
@@ -3011,16 +2997,6 @@
 			(type default)
 		)
 		(uuid "55eb03cb-15d2-4b50-a05f-4a6fdcbfaa9d")
-	)
-	(wire
-		(pts
-			(xy 60.96 97.79) (xy 66.04 97.79)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "5aabf636-3bb9-4669-a151-906015cfc223")
 	)
 	(wire
 		(pts
@@ -3051,6 +3027,16 @@
 			(type default)
 		)
 		(uuid "696d63d1-8338-4e6f-a91d-35a62f03df86")
+	)
+	(wire
+		(pts
+			(xy 129.54 154.94) (xy 128.27 154.94)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "70981089-ce2f-4f3f-a327-2aef3d9da20b")
 	)
 	(wire
 		(pts
@@ -3234,7 +3220,7 @@
 	)
 	(wire
 		(pts
-			(xy 106.68 157.48) (xy 106.68 160.02)
+			(xy 106.68 157.48) (xy 106.68 162.56)
 		)
 		(stroke
 			(width 0)
@@ -3314,6 +3300,16 @@
 	)
 	(wire
 		(pts
+			(xy 63.5 97.79) (xy 66.04 97.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "dcb7a54a-fc86-457e-8bae-0208bcc999f6")
+	)
+	(wire
+		(pts
 			(xy 77.47 163.83) (xy 85.09 163.83)
 		)
 		(stroke
@@ -3321,6 +3317,16 @@
 			(type default)
 		)
 		(uuid "de4dcecc-0315-4c90-948a-cf2efa1601dc")
+	)
+	(wire
+		(pts
+			(xy 106.68 162.56) (xy 129.54 162.56)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e0fad362-5789-4a0e-a43d-5b579dfc4d43")
 	)
 	(wire
 		(pts
@@ -3334,7 +3340,7 @@
 	)
 	(wire
 		(pts
-			(xy 53.34 97.79) (xy 60.96 97.79)
+			(xy 53.34 97.79) (xy 63.5 97.79)
 		)
 		(stroke
 			(width 0)
@@ -3414,13 +3420,33 @@
 	)
 	(wire
 		(pts
-			(xy 60.96 123.19) (xy 60.96 102.87)
+			(xy 63.5 123.19) (xy 63.5 102.87)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
 		(uuid "f51aa3c0-c81a-4504-b057-edcca936befb")
+	)
+	(wire
+		(pts
+			(xy 101.6 157.48) (xy 101.6 152.4)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f9c453d8-7d5d-493c-ba66-51d8c72adc36")
+	)
+	(wire
+		(pts
+			(xy 129.54 162.56) (xy 129.54 154.94)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fb7b58ce-4c95-4426-8923-92320829ddf8")
 	)
 	(wire
 		(pts
@@ -3510,12 +3536,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 43.18 93.98 90)
+			(at 43.18 100.584 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -3596,12 +3621,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 119.38 80.01 90)
+			(at 127.508 82.55 0)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -3891,12 +3915,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 130.81 58.42 90)
+			(at 130.81 65.024 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -3976,11 +3999,10 @@
 					(size 1.27 1.27)
 				)
 				(justify right)
-				(hide yes)
 			)
 		)
-		(property "Value" "Rgb"
-			(at 55.118 113.03 0)
+		(property "Value" "100k"
+			(at 55.626 114.046 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4276,72 +4298,6 @@
 		)
 	)
 	(symbol
-		(lib_id "power:+12V")
-		(at 106.68 151.13 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "62d691ef-849f-435a-a70d-4e7db85468fd")
-		(property "Reference" "#PWR06"
-			(at 106.68 154.94 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Value" "+12V"
-			(at 106.68 146.05 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 106.68 151.13 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" ""
-			(at 106.68 151.13 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \"+12V\""
-			(at 106.68 151.13 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "98594472-9b10-413f-a8a0-1c4a4cb7dc5b")
-		)
-		(instances
-			(project "attenuverters"
-				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
-					(reference "#PWR06")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
 		(lib_id "Device:R_US")
 		(at 58.42 59.69 90)
 		(unit 1)
@@ -4359,12 +4315,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 58.42 55.88 90)
+			(at 58.42 62.23 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -4445,12 +4400,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 72.39 85.09 90)
+			(at 72.39 91.44 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -4905,12 +4859,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 146.05 50.8 90)
+			(at 146.05 57.658 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -4968,6 +4921,73 @@
 			(project "attenuverters"
 				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
 					(reference "Rfc1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 101.6 157.48 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "92b0e384-d074-48a2-a8c2-495beeec643c")
+		(property "Reference" "#PWR04"
+			(at 101.6 163.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "GND"
+			(at 101.6 162.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Footprint" ""
+			(at 101.6 157.48 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 101.6 157.48 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 101.6 157.48 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "31d9dc58-b7fa-45b2-9c29-4d594ea6d46d")
+		)
+		(instances
+			(project "attenuverters"
+				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
+					(reference "#PWR04")
 					(unit 1)
 				)
 			)
@@ -5145,11 +5165,10 @@
 					(size 1.27 1.27)
 				)
 				(justify right)
-				(hide yes)
 			)
 		)
-		(property "Value" "Rgc"
-			(at 114.046 73.66 0)
+		(property "Value" "100k"
+			(at 114.046 74.676 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -5233,73 +5252,6 @@
 			(project "attenuverters"
 				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
 					(reference "RV3")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:GND")
-		(at 106.68 160.02 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(fields_autoplaced yes)
-		(uuid "9f51bd7d-9552-4de4-91f3-ff97d13a7e47")
-		(property "Reference" "#PWR04"
-			(at 106.68 166.37 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Value" "GND"
-			(at 106.68 165.1 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Footprint" ""
-			(at 106.68 160.02 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" ""
-			(at 106.68 160.02 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
-			(at 106.68 160.02 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "1f167914-2628-49a9-ba75-3fd35812fa1a")
-		)
-		(instances
-			(project "attenuverters"
-				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
-					(reference "#PWR04")
 					(unit 1)
 				)
 			)
@@ -5455,13 +5407,12 @@
 				)
 			)
 		)
-		(property "Value" "100k"
-			(at 49.53 104.14 90)
+		(property "Value" "49.9k"
+			(at 57.15 106.172 0)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -5752,12 +5703,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 119.38 67.31 90)
+			(at 127.508 69.85 0)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -5838,12 +5788,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 73.66 48.26 90)
+			(at 73.66 54.864 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -5915,7 +5864,7 @@
 		(on_board yes)
 		(dnp no)
 		(uuid "f2a4f32c-ae65-44c3-a9d9-4346b0426cdd")
-		(property "Reference" "Rga1"
+		(property "Reference" "Rgb1"
 			(at 43.18 120.142 90)
 			(effects
 				(font
@@ -5924,12 +5873,11 @@
 			)
 		)
 		(property "Value" "100k"
-			(at 43.18 119.38 90)
+			(at 43.18 125.73 90)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(hide yes)
 			)
 		)
 		(property "Footprint" ""
@@ -5986,7 +5934,7 @@
 		(instances
 			(project "attenuverters"
 				(path "/1a5ae633-6d94-4c3b-aa67-13e7f6eb1dd5"
-					(reference "Rga1")
+					(reference "Rgb1")
 					(unit 1)
 				)
 			)
@@ -6009,11 +5957,10 @@
 					(size 1.27 1.27)
 				)
 				(justify right)
-				(hide yes)
 			)
 		)
-		(property "Value" "Rga"
-			(at 45.466 64.77 0)
+		(property "Value" "100k"
+			(at 45.466 65.532 0)
 			(effects
 				(font
 					(size 1.27 1.27)

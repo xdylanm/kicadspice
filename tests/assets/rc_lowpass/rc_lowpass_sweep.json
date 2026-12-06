@@ -1,0 +1,25 @@
+{
+  "project": "rc_lowpass.kicad_sch",
+  "description": "Sweep studies on the one-stage RC low-pass (/in -> /out): a step response and a Bode plot over three values of R1.",
+  "studies": [
+    {
+      "id": "step_r1",
+      "name": "Step response vs R1",
+      "type": "tran",
+      "probes": {"voltage": ["/out"]},
+      "sources": [{"name": "in", "type": "V", "nets": ["/in", "GND"],
+                   "stimulus": {"type": "PULSE", "params": {"v1": 0, "v2": 1, "td": "10u", "pw": "1"}}}],
+      "analysis": {"tstep": "10u", "tstop": "1m"},
+      "sweep": [{"targets": [{"ref": "R1", "field": "value"}], "values": ["1k", "2k", "4k"]}]
+    },
+    {
+      "id": "bode_r1",
+      "name": "Bode vs R1",
+      "type": "ac",
+      "probes": {"voltage": ["/out"]},
+      "sources": [{"name": "in", "type": "V", "nets": ["/in", "GND"], "DC": 0, "AC": 1}],
+      "analysis": {"variation": "dec", "points": 5, "fstart": "10", "fstop": "100k"},
+      "sweep": [{"targets": [{"ref": "R1", "field": "value"}], "values": ["1k", "2k", "4k"]}]
+    }
+  ]
+}

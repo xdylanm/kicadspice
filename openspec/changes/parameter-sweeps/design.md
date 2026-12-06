@@ -110,6 +110,18 @@ ac:    point | <cols…> | frequency | <probe>_re | <probe>_im | …
 
 Additive. Configs without `sweep` and runs without `--sweep` behave exactly as before. Rollback means reverting the change. `pyarrow` stays harmless if left installed.
 
+## Timing Baseline
+
+Measured during implementation with ngspice 47 on the `attenuverters` asset, `RV1 wiper sweep` (11-point `op` sweep), wall time of the whole `kicadspice run` command:
+
+| Run | Wall time |
+|---|---|
+| Without `--sweep` (one nominal point) | 11.5 s |
+| `--sweep --jobs 1` | 12.5 s |
+| `--sweep --jobs 4` | 12.5 s |
+
+Nearly all of the time is netlistmod building its grammar once per process (about 10 s; see `netlistmod_ready`). Each extra point costs about 0.1 s, so `--jobs` makes no visible difference at this size. Parallel points pay off only when each point's ngspice run is long (large `tran` studies). A `.dc` fast path would save at most about 0.1 s per point here, so it isn't worth doing for `op` sweeps of this size.
+
 ## Open Questions
 
 - The default `--jobs` may change once there are timings. Only the default would change.
