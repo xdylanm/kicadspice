@@ -85,11 +85,19 @@ The server SHALL create a project config by writing `<name>.json` beside an exis
 - **THEN** the config is written with a starter `op` study that has no `parameters`
 
 ### Requirement: Load and save a project config
-The server SHALL return a project's config as parsed JSON together with an identifier of the file's modification state. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis` and `sources`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's modification state differs from the identifier supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
+The server SHALL return a project's config as parsed JSON together with an identifier of the file's modification state. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis`, `sources` and `sweep`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's modification state differs from the identifier supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
 
 #### Scenario: Round-trip preserves unedited content
 - **WHEN** a config containing a `tran` study, `sources` and a `description` is loaded, an `op` study is renamed in the UI, and the config is saved
 - **THEN** the written file contains the new name and every other field and study exactly as they were
+
+#### Scenario: Round-trip preserves a sweep
+- **WHEN** a config whose study has a `sweep` is loaded, that study's parameters are edited in the UI, and the config is saved
+- **THEN** the written file has the study's `sweep` exactly as it was
+
+#### Scenario: Invalid sweep is not written
+- **WHEN** a save supplies a study whose `sweep` axis has `"step": 0`
+- **THEN** the save is rejected with the sweep validation message and the file on disk is unchanged
 
 #### Scenario: Old probes list migrated on save
 - **WHEN** a config whose studies have `"probes": ["/Vout"]` is loaded, the file is not changed by loading, and the user renames a study and saves
@@ -436,7 +444,7 @@ When the user adds a study, of any type, while the netlist is available, the new
 - **THEN** the saved study still contains that entry unchanged, and loading did not mark the config as having unsaved edits
 
 ### Requirement: Run studies
-The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>`, except that a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource"), and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is not `op`, `tran` or `ac`.
+The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one request per study, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes. Each run SHALL use the same execution as `kicadspice run --study <id>` (without `--sweep`), except that a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource"), and SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running. The server SHALL reject a request to run a study whose type is not `op`, `tran` or `ac`. A study that has a `sweep` SHALL run once with its `parameters`, as it does from the command line without `--sweep`. Its run response SHALL carry a `notice` saying that the UI does not run sweeps yet and that `kicadspice run --sweep` does, and the UI SHALL show that notice with the study's result.
 
 #### Scenario: Run all
 - **WHEN** the user runs all studies on a config with an `op` study that fails and a `tran` study that succeeds
@@ -449,6 +457,10 @@ The UI SHALL let the user run one selected study, all selected studies, or all r
 #### Scenario: Unsupported type rejected
 - **WHEN** a request asks the server to run a study whose type is not `op`, `tran` or `ac`
 - **THEN** the server rejects it with an error that names the unsupported type
+
+#### Scenario: Sweep study runs its nominal configuration
+- **WHEN** the user runs an `op` study that has a `sweep`
+- **THEN** the study runs once with its `parameters`, shows `ok` with its probe values, and shows a notice that the UI does not run sweeps yet and that `kicadspice run --sweep` does
 
 ### Requirement: Results display
 After a study runs, the UI SHALL show its result in the workspace (see "Values tile"), not in the config panel: for a successful `op` study, a table with a **Voltage** sub-heading, followed by one row per probed net and its recorded value in volts, and then a **Current** sub-heading, followed by one row per probed current, labelled `I(<entry>)`, and its value in amperes. A sub-heading is omitted when the study has no probes of that kind; for a successful `tran` study, each probe's waveform (see "Waveform tile"); for a successful `ac` study, each probe's frequency response (see "AC waveform tiles"); for a failed study, the error message instead. Results SHALL remain visible while the user selects other studies, and are not persisted across page reloads.
