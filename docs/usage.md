@@ -608,8 +608,11 @@ kicadspice serve --root ~/projects          # http://127.0.0.1:8000/
 kicadspice serve --root ~/projects --port 9000
 ```
 
-* `--root` is required: the UI lists every `.kicad_sch` under it and can read
-  or write only files inside it. Simulation working files go in a private
+* `--root` is required: the UI lists the projects under it and can read or
+  write only files inside it. A project is a `.kicad_sch` with a `.kicad_pro`
+  of the same name beside it (the root schematic of a KiCad project), or one
+  that already has a `<name>.json` config. Sub-sheet files and KiCad autosave
+  copies aren't listed. Simulation working files go in a private
   temporary directory outside the root, deleted when the server stops.
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
@@ -617,7 +620,9 @@ kicadspice serve --root ~/projects --port 9000
 In the UI:
 
 1. Pick a project. If its schematic has no `<name>.json`, **Create config**
-   writes one beside it, with a `project` entry and one empty `op` study.
+   writes one beside it, with a `project` entry and one empty `op` study. For
+   a hierarchical design, pick the root schematic and choose a sheet per study
+   (step 7).
 2. The window has three panels, left to right: **Studies**, **Config** and
    **Workspace**. The studies panel lists the studies: **+ Add study…** creates
    an `op`, `tran` or `ac` study (a new `tran` study starts with `tstep` `1u` and

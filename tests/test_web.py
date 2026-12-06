@@ -76,6 +76,7 @@ def test_list_projects_skips_symlinked_schematics_outside_root(root, tmp_path):
     outside = tmp_path / "outside.kicad_sch"
     outside.write_text("")
     symlink_or_skip(root / "evil.kicad_sch", outside)
+    (root / "evil.kicad_pro").write_text("{}")
     assert "evil.kicad_sch" not in [p["path"] for p in projects.list_projects(root)]
 
 
@@ -1720,6 +1721,70 @@ HIER = "hier/hier.kicad_sch"
 def hier_root(root):
     shutil.copytree(ASSETS / "hier", root / "hier", ignore=shutil.ignore_patterns("*-backups", "*.kicad_prl"))
     return root
+
+
+HIER_SUBSHEETS = ("hier/amp.kicad_sch", "hier/bias.kicad_sch", "hier/channel.kicad_sch")
+
+
+def listed(root):
+    return {p["path"]: p for p in projects.list_projects(root)}
+
+
+def test_listing_shows_the_root_not_sub_sheets(hier_root):
+    listing = listed(hier_root)
+    assert listing[HIER] == {"path": HIER, "has_config": False, "has_netlist": True}
+    assert not set(HIER_SUBSHEETS) & set(listing)
+
+
+def test_sub_sheet_with_a_config_is_listed(hier_root):
+    projects.create_config(hier_root, "hier/amp.kicad_sch")
+    listing = listed(hier_root)
+    assert listing["hier/amp.kicad_sch"]["has_config"] is True
+    assert "hier/bias.kicad_sch" not in listing
+
+
+def test_autosave_copy_not_listed(hier_root):
+    shutil.copy(hier_root / HIER, hier_root / "hier" / "_autosave-hier.kicad_sch")
+    assert "hier/_autosave-hier.kicad_sch" not in listed(hier_root)
+
+
+def test_project_file_without_schematic_not_listed(root):
+    (root / "lone").mkdir()
+    (root / "lone" / "x.kicad_pro").write_text("{}")
+    assert not [p for p in listed(root) if p.startswith("lone/")]
+
+
+def test_config_without_project_file_is_listed(root):
+    shutil.copytree(ASSETS / "rc_lowpass", root / "rc_lowpass")
+    assert not (root / "rc_lowpass" / "rc_lowpass.kicad_pro").exists()
+    assert listed(root)["rc_lowpass/rc_lowpass.kicad_sch"]["has_config"] is True
+
+
+def test_project_file_symlinked_from_outside_does_not_qualify(root, tmp_path):
+    (root / "stray").mkdir()
+    (root / "stray" / "s.kicad_sch").write_text("(kicad_sch)")
+    outside = tmp_path / "s.kicad_pro"
+    outside.write_text("{}")
+    symlink_or_skip(root / "stray" / "s.kicad_pro", outside)
+    assert "stray/s.kicad_sch" not in listed(root)
+
+
+def test_temporary_copy_with_project_file_not_listed(hier_root):
+    copy = hier_root / "hier" / ".hier.abc-0.kicadspice-tmp.kicad_sch"
+    shutil.copy(hier_root / HIER, copy)
+    shutil.copy(hier_root / "hier" / "hier.kicad_pro", copy.with_suffix(".kicad_pro"))
+    assert not [p for p in listed(hier_root) if "kicadspice-tmp" in p]
+
+
+def test_unlisted_sub_sheet_still_opens(hier_root, client):
+    amp = "hier/amp.kicad_sch"
+    assert amp not in listed(hier_root)
+    assert client.get("/api/projects/config", params={"path": amp}).status_code == 404
+    assert client.post("/api/projects", json={"path": amp}).status_code == 201
+    assert client.get("/api/projects/config", params={"path": amp}).json()["config"]["project"] == "amp.kicad_sch"
+    assert client.get("/api/projects/netlist", params={"path": amp}).status_code == 200
+    status = client.get("/api/projects/netlist/status", params={"path": amp})
+    assert status.status_code == 200 and status.json()["status"] == "missing"
 
 
 def test_sheet_listing(hier_root, client):
