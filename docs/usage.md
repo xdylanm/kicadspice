@@ -18,6 +18,7 @@ kicadspice run --study "DC analysis" study.json   # run every study with this na
 kicadspice run --study-id dc study.json            # run only the study with this id
 kicadspice run --json study.json       # write results as JSON instead of text
 kicadspice run --output-dir out study.json   # write tran CSV output to out/
+kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
 ```
 
 A configuration declares a `project` (a `.kicad_sch` path) and one or more
@@ -596,6 +597,175 @@ only. `parameters` overrides apply to the circuit inside the harness.
 Model libraries the circuit includes are read from the path written in its
 netlist; kicadspice does not copy them or expand environment variables in
 include paths.
+
+## Parameter Sweeps
+
+A study may declare a `sweep`: it then runs once per point and its results are
+written as one table, with the swept values as columns. Sweeps run only with
+`--sweep`. Without it, the study runs once with its `parameters`, as if it had no
+`sweep`, but the `sweep` is still validated.
+
+```bash
+kicadspice run --sweep study.json              # sweep every selected study that has a sweep
+kicadspice run --sweep --jobs 4 study.json     # run up to 4 points at once
+kicadspice run --sweep --force-sweep study.json  # allow sweeps of more than 100 points
+```
+
+```json
+{
+    "id": "wiper",
+    "name": "RV1 wiper sweep",
+    "type": "op",
+    "probes": ["/YA"],
+    "parameters": [{"model": "__RV1", "params": {"position": "0.2"}}],
+    "sweep": [
+        {"targets": [{"model": "__RV1", "param": "position"}], "start": 0, "stop": 1, "num": 11}
+    ]
+}
+```
+
+`sweep` is a list of axes. Each axis has `targets` (the settings it moves) and
+one way of giving its values:
+
+| Values | Gives |
+|---|---|
+| `"start"`, `"stop"`, `"step"` | start, start+step, ... up to and including `stop` (`step` may be negative) |
+| `"start"`, `"stop"`, `"num"` | `num` (≥ 2) values from `start` to `stop`, evenly spaced; add `"scale": "log"` for even spacing on a log scale |
+| `"values"` | a list, in any order: numbers, or SPICE text such as `"10k"` or `"{2*R}"`, written to the netlist as given |
+
+`start`, `stop` and `step` are numbers or SPICE numbers (`"1k"`, `"1Meg"`).
+Generated values are written to the netlist with up to 12 significant digits.
+
+Several axes are nested: the points are every combination, with the first axis
+outermost. An axis with several targets moves them together, so it needs a
+`values` list holding one list per point (a "zipped" sweep):
+
+```json
+{
+    "id": "nested",
+    "name": "Wiper against input",
+    "type": "op",
+    "probes": ["/YA"],
+    "parameters": [{"param": "vin", "value": "1"}],
+    "sources": [{"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": "{vin}"}],
+    "sweep": [
+        {"targets": [{"model": "__RV1", "param": "position", "name": "pos"}], "values": [0, 0.5, 1]},
+        {"targets": [{"param": "vin"}], "values": [-5, 0, 5]},
+        {"targets": [{"ref": "R5", "field": "value"}, {"ref": "R6", "field": "value"}],
+         "values": [["10k", "10k"], ["4.7k", "22k"]]}
+    ]
+}
+```
+
+That study has 3 × 3 × 2 = 18 points: (pos 0, vin -5, R5 10k, R6 10k), (pos 0, vin -5,
+R5 4.7k, R6 22k), (pos 0, vin 0, ...), and so on.
+
+A log range:
+
+```json
+{
+    "id": "load",
+    "name": "Load resistance",
+    "type": "op",
+    "probes": ["/Vout"],
+    "sweep": [{"targets": [{"ref": "RL", "field": "value"}], "start": "100", "stop": "1Meg", "num": 5, "scale": "log"}]
+}
+```
+
+**Targets** name what a [parameters](#parameter-overrides) entry can set, without the
+value. Each target's column name is its `name` if given, otherwise:
+
+| Target | Sets | Column |
+|---|---|---|
+| `{"param": "vin"}` | a top-level `.param` | `vin` |
+| `{"model": "__RV1", "param": "position"}` | a `.model` parameter | `__RV1.position` |
+| `{"ref": "R5", "field": "value"}` | a component's value | `R5` |
+| `{"ref": "V1", "field": "dc"}` (or `"ac"`) | a source's DC value (or AC magnitude) | `V1.dc` (`V1.ac`) |
+| `{"ref": "X1", "param": "gain"}` | an element parameter, or a subcircuit instance override | `X1.gain` |
+
+Each point applies its values after the study's `parameters`, so a swept value
+replaces the nominal one. Column names must be unique, and must not be `point`,
+`time`, `frequency` or a probe's column.
+
+**Sweeping a harness source.** Write the source's value as a `.param` expression
+(`"DC": "{vin}"`) and sweep that `.param`, as in the nested example above. The
+`.param` needs a nominal value, from a `parameters` entry or the netlist, so that
+the study also runs without `--sweep` (and in the web UI). Without one, ngspice
+reports the undefined parameter.
+
+**Point limit.** With `--sweep`, a selected study with more than 100 points
+stops the command before any study runs; the message lists each such study and
+its point count. `--force-sweep` runs them anyway.
+
+**Failures.** A failure before any point runs (the netlist cannot be loaded, or
+a `parameters` entry cannot be applied) fails the study. A failure in one point
+(a value the netlist cannot take, a simulation that fails, a missing probe) is
+recorded for that point and the other points still run. A target naming a
+`ref`, `model` or `.param` the netlist lacks fails every point. The study's
+status is `error` when it fails as a whole or every point fails. The command
+exits nonzero when any study failed or any point failed.
+
+### Sweep output files
+
+A swept study writes to the output directory, with `<stem>` the study's
+`<kebab-name>_<type>` (plus `_<id>` when two swept studies would share it):
+
+* `<stem>.parquet`: one row per point (`op`) or per point and sample (`tran`,
+  `ac`), in point order. Failed points have no rows.
+* `<stem>.sweep.json`: the study, its `sweep` as configured, each column's
+  target, and each point's values (as written to the netlist), `status` and
+  `error`.
+* `<stem>.csv`, for an `op` study only: the same table.
+
+Swept `tran` and `ac` studies write no per-probe CSV files. The columns are:
+
+```text
+op:    point | <target columns> | <net> ... | I(<entry>) ...
+tran:  point | <target columns> | time | <net> ... | I(<entry>) ...
+ac:    point | <target columns> | frequency | <probe>_re | <probe>_im | ...
+```
+
+A target column holds numbers when every value of that target is a plain SPICE
+number, and text otherwise (for example `"{2*R}"`). Each `tran` point keeps its
+own time steps, so points may have different numbers of rows.
+
+Load a table with pandas (or polars):
+
+```python
+import pandas as pd
+
+df = pd.read_parquet("rv1-wiper-sweep_op.parquet")
+df.plot(x="__RV1.position", y="/YA")
+
+tran = pd.read_parquet("step-response-vs-r1_tran.parquet")
+for r1, curve in tran.groupby("R1"):
+    print(r1, curve["/out"].iloc[-1])
+```
+
+### Sweep summary
+
+A 1-D `op` sweep prints a table. Any other sweep lists its points:
+
+```text
+$ kicadspice run --sweep --study-id wiper sweep.json
+== RV1 wiper sweep (op, sweep: 11 points) ==
+__RV1.position  /YA
+0               0.999993 V
+0.1             0.799994 V
+...
+1               -0.999987 V
+CSV: ./rv1-wiper-sweep_op.csv
+Parquet: ./rv1-wiper-sweep_op.parquet
+Sidecar: ./rv1-wiper-sweep_op.sweep.json
+```
+
+With `--json`, a swept study's entry has `id`, `name`, `status` and a `sweep`
+object: `points`, `failed`, `files` (`parquet`, `sidecar`, and `csv` for `op`)
+and `results`, each `{"point", "values", "status", "error"?}`.
+
+The web UI does not run sweeps yet: it runs a sweep study once with its
+`parameters` and says so with the result. It keeps a study's `sweep` when it
+saves the config.
 
 ## Web UI
 

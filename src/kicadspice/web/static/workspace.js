@@ -2452,6 +2452,7 @@ export const Workspace = {
                 </nav>
                 <div v-if="tile.kind === 'values'" class="tile-body">
                   <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
+                  <div v-if="resultOf(tile) && resultOf(tile).notice && statusOf(tile) !== 'running'" class="run-notice muted" role="note">{{ resultOf(tile).notice }}</div>
                   <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
                   <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
                     <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
@@ -2465,6 +2466,7 @@ export const Workspace = {
                   <div v-else class="muted">Not run yet.</div>
                 </div>
                 <div v-else class="tile-body wave">
+                  <div v-if="resultOf(tile) && resultOf(tile).notice && waveState(tile) !== 'running'" class="run-notice muted" role="note">{{ resultOf(tile).notice }}</div>
                   <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
                                 @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"

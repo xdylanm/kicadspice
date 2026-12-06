@@ -363,6 +363,7 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .wave .readout b.yc { color: var(--plot-ycursor); }
 .wave .readout .tname { justify-self: start; padding-left: 6px; color: var(--trace); font-weight: 600; }
 .wave .readout .full { grid-column: 1 / -1; justify-self: start; padding-left: 6px; }
+.run-notice { flex: none; padding: 3px 8px; margin-bottom: 4px; border-left: 3px solid var(--border); font-size: 12px; }
 .wave .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-top: 1px solid var(--border); font-size: 12px; }
 .wave .notice button { padding: 0 6px; margin-left: auto; }
 

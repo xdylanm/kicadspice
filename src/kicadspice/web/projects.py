@@ -408,12 +408,23 @@ def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore |
             f"Study {study_id!r} has type {study['type']!r}; only 'op', 'tran' and 'ac' studies can run from the UI."
         )
     if study["type"] == "op":
-        return run_study(netlist_path, study, config_path.parent, config.get("simulator"))
-    if runs is None:
+        result = run_study(netlist_path, study, config_path.parent, config.get("simulator"))
+    elif runs is None:
         raise BadRequest("Tran and AC studies can only run through the server.")
-    if study["type"] == "ac":
-        return _run_ac(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
-    return _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
+    elif study["type"] == "ac":
+        result = _run_ac(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
+    else:
+        result = _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
+    if "sweep" in study:
+        result = {**result, "notice": SWEEP_NOTICE}
+    return result
+
+
+# A study with a sweep runs once at its parameters from the UI, as `kicadspice run` does without --sweep.
+SWEEP_NOTICE = (
+    "This study has a sweep, but the UI does not run sweeps yet: it ran once with the study's parameters. "
+    "Run `kicadspice run --sweep` to sweep it."
+)
 
 
 def _run_tran(

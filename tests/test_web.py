@@ -1871,3 +1871,56 @@ def test_run_uses_the_study_sheet(hier_root, client, monkeypatch):
     response = client.post("/api/projects/run", json={"path": HIER, "study_id": "a"})
     assert response.status_code == 200, response.text
     assert seen == ["hier.amp.cir"]
+
+
+# --- sweeps: kept on save, run at the nominal configuration -------------------------------
+
+SWEEP_AXIS = [{"targets": [{"ref": "R1", "field": "value"}], "values": ["1k", "2k", "4k"]}]
+
+
+def _with_sweep(root: Path) -> dict:
+    loaded = projects.load_project_config(root, DIVIDER)
+    config = loaded["config"]
+    config["studies"][0]["sweep"] = json.loads(json.dumps(SWEEP_AXIS))
+    projects.save_project_config(root, DIVIDER, config, loaded["version"])
+    return projects.load_project_config(root, DIVIDER)
+
+
+def test_save_keeps_sweep_after_parameter_edit(root):
+    loaded = _with_sweep(root)
+    loaded["config"]["studies"][0]["parameters"] = [{"ref": "R2", "value": "2k"}]
+    projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    written = json.loads(config_file(root).read_text())
+    assert written["studies"][0]["sweep"] == SWEEP_AXIS
+    assert written["studies"][0]["parameters"] == [{"ref": "R2", "value": "2k"}]
+
+
+def test_save_rejects_invalid_sweep_and_leaves_file(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    before = config_file(root).read_text()
+    loaded["config"]["studies"][0]["sweep"] = [{"targets": [{"param": "a"}], "start": 0, "stop": 1, "step": 0}]
+    with pytest.raises(projects.InvalidConfig, match="'step' of zero"):
+        projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    assert config_file(root).read_text() == before
+
+
+@needs_ngspice
+def test_run_sweep_study_runs_nominal_with_notice(client, root):
+    _with_sweep(root)
+    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "ok"
+    assert result["probes"]["voltage"]["/Vout"] == pytest.approx(2.5)  # nominal R1, not a swept value
+    assert "does not run sweeps yet" in result["notice"] and "kicadspice run --sweep" in result["notice"]
+    assert not list(root.rglob("*.parquet"))
+
+
+@needs_ngspice
+def test_run_study_without_sweep_has_no_notice(root):
+    assert "notice" not in projects.run_project_study(root, DIVIDER, "op")
+
+
+def test_values_and_wave_tiles_show_run_notice():
+    source = (Path(projects.__file__).parent / "static" / "workspace.js").read_text()
+    assert source.count("resultOf(tile).notice }}") == 2

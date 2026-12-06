@@ -1,0 +1,80 @@
+{
+  "project": "attenuverters.kicad_pro",
+  "description": "Sweep studies on the attenuverters: RV1's wiper alone, then the wiper against stage A's DC input (swept through .param vin).",
+  "studies": [
+    {
+      "id": "wiper",
+      "name": "RV1 wiper sweep",
+      "type": "op",
+      "probes": ["/YA"],
+      "parameters": [{"model": "__RV1", "params": {"position": "0.2"}}],
+      "sources": [
+        {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+        {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+        {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": 1},
+        {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": 1},
+        {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": 1}
+      ],
+      "sweep": [
+        {"targets": [{"model": "__RV1", "param": "position"}], "start": 0, "stop": 1, "num": 11}
+      ]
+    },
+    {
+      "id": "wiper_vin",
+      "name": "RV1 wiper against input",
+      "type": "op",
+      "probes": ["/YA"],
+      "parameters": [{"param": "vin", "value": "1"}],
+      "sources": [
+        {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+        {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+        {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": "{vin}"},
+        {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": 1},
+        {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": 1}
+      ],
+      "sweep": [
+        {"targets": [{"model": "__RV1", "param": "position", "name": "pos"}], "values": [0, 0.5, 1]},
+        {"targets": [{"param": "vin"}], "values": [-5, 0, 5]}
+      ]
+    },
+    {
+      "id": "all_wiper_vin",
+      "name": "Compare attenuverters",
+      "type": "op",
+      "probes": ["/YA", "/YB", "/YC"],
+      "parameters": [
+	{"param": "vin_a", "value": "1"},
+	{"param": "vin_b", "value": "1"},
+	{"param": "vin_c", "value": "1"}
+      ],
+      "sources": [
+        {"name": "p12", "type": "V", "nets": ["+12V", "GND"], "DC": 12},
+        {"name": "n12", "type": "V", "nets": ["GND", "-12V"], "DC": 12},
+        {"name": "ina", "type": "V", "nets": ["/XA", "GND"], "DC": "{vin_a}"},
+        {"name": "inb", "type": "V", "nets": ["/XB", "GND"], "DC": "{vin_b}"},
+        {"name": "inc", "type": "V", "nets": ["/XC", "GND"], "DC": "{vin_c}"}
+      ],
+      "sweep": [
+	{
+          "targets": [
+	    {"model": "__RV1", "param": "position", "name": "pos_A"},
+	    {"model": "__RV2", "param": "position", "name": "pos_B"},
+	    {"model": "__RV3", "param": "position", "name": "pos_C"}],
+	  "values": [
+	    [0.0, 0.0, 0.0],
+	    [0.1, 0.1, 0.1],
+	    [0.2, 0.2, 0.2],
+	    [0.3, 0.3, 0.3],
+	    [0.4, 0.4, 0.4],
+	    [0.5, 0.5, 0.5],
+	    [0.6, 0.6, 0.6],
+	    [0.7, 0.7, 0.7],
+	    [0.8, 0.8, 0.8],
+	    [0.9, 0.9, 0.9],
+	    [1.0, 1.0, 1.0]
+	  ]
+	}
+      ]
+    }
+  ]
+}
