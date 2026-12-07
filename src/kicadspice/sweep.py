@@ -12,6 +12,7 @@ import csv
 import itertools
 import json
 import math
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -432,8 +433,15 @@ def run_sweep_study(
     simulator: dict[str, Any] | None = None,
     stem: str | None = None,
     jobs: int = 1,
+    on_point: Callable[[PointResult], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Run every point of a validated study's sweep, write its data files, and return the study's result."""
+    """Run every point of a validated study's sweep, write its data files, and return the study's result.
+
+    ``on_point`` is called with each point, in order, once its rows are written. ``should_stop`` is
+    checked before each point after the first: when it returns true no further point runs, the files
+    hold the points that ran, and the result has ``"cancelled": True``.
+    """
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -460,25 +468,34 @@ def run_sweep_study(
     except STUDY_ERRORS as error:
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
 
+    cancelled = False
     csv_handle = csv_path.open("w", newline="") if csv_path else None
     try:
         csv_writer = csv.writer(csv_handle) if csv_handle else None
         if csv_writer:
             csv_writer.writerow(schema.names)
         with pq.ParquetWriter(parquet_path, schema) as writer:
-            for point in itertools.chain([first] if first else [], point_iter):
+            point = first
+            while point is not None:
                 run.points.append(point)
-                if point.status != "ok":
-                    continue
-                rows = _rows(study, point, numeric)
-                table = pa.table([pa.array(rows[key], type=schema.field(i).type) for i, key in enumerate(internal)],
-                                 schema=schema)
-                writer.write_table(table)
-                if csv_writer:
-                    csv_writer.writerows(zip(*(rows[key] for key in internal)))
+                if point.status == "ok":
+                    rows = _rows(study, point, numeric)
+                    table = pa.table([pa.array(rows[key], type=schema.field(i).type) for i, key in enumerate(internal)],
+                                     schema=schema)
+                    writer.write_table(table)
+                    if csv_writer:
+                        csv_writer.writerows(zip(*(rows[key] for key in internal)))
+                if on_point:
+                    on_point(point)
+                if len(run.points) < len(points) and should_stop and should_stop():
+                    cancelled = True
+                    break
+                point = next(point_iter, None)
     finally:
         if csv_handle:
             csv_handle.close()
+        if hasattr(point_iter, "close"):
+            point_iter.close()  # a stop leaves the generator (and any thread pool) part way
 
     sidecar = {
         "study": {"id": study["id"], "name": study["name"], "type": study["type"]},
@@ -497,6 +514,8 @@ def run_sweep_study(
     result["status"] = "error" if every_failed else "ok"
     if every_failed:
         result["error"] = "Every point of the sweep failed."
+    if cancelled:
+        result["cancelled"] = True
     result["sweep"] = {
         "points": len(run.points),
         "failed": run.failed,

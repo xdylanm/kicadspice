@@ -1,8 +1,11 @@
-"""In-memory results of UI tran and ac runs, and the private scratch directory their working files use.
+"""In-memory results of UI tran and ac runs and sweeps, and the private scratch directory their files use.
 
-Only the latest run of each study (project path, study id) is kept. A run's samples are parsed
-from the raw file once and held as ``array('d')``; the raw file itself is deleted after reading.
+Only the latest run of each study (project path, study id) is kept: a single run, or a sweep with
+one run per point. A run's samples are parsed from the raw file once and held as ``array('d')``;
+the raw file itself is deleted after reading. A sweep runs in a background thread and keeps its
+data files (as ``kicadspice run --sweep`` writes them) in its own scratch directory.
 """
+import copy
 
 import cmath
 import math
@@ -25,6 +28,10 @@ from kicadspice.waveform import Window, window, window_many
 
 class RunNotFound(LookupError):
     """No kept run has this id, or the run did not record this probe."""
+
+
+class StudyRunning(RuntimeError):
+    """The study already has a run in progress."""
 
 
 class InvalidKind(ValueError):
@@ -293,20 +300,66 @@ def create_scratch(root: Path) -> Path:
     return scratch
 
 
+@dataclass
+class SweepJob:
+    """A sweep run in the background: its progress, its finished points and, once ended, its files."""
+
+    sweep_id: str
+    key: tuple[str, str]
+    study: dict[str, Any]  # the study as it was when the run started
+    total: int
+    columns: list[str]
+    directory: Path
+    cancel: threading.Event = field(default_factory=threading.Event)
+    results: list[dict[str, Any]] = field(default_factory=list)
+    point_runs: list[str] = field(default_factory=list)
+    state: str = "running"  # running, done, cancelled or error
+    status: str = "running"  # running, ok or error
+    error: str | None = None
+    files: dict[str, Path] = field(default_factory=dict)
+    thread: threading.Thread | None = None
+
+    @property
+    def failed(self) -> int:
+        return sum(1 for entry in self.results if entry["status"] != "ok")
+
+    def head(self) -> dict[str, Any]:
+        """The run request's response for this sweep."""
+        study = self.study
+        return {"id": study["id"], "name": study["name"], "status": "running", "type": study["type"],
+                "sweep": {"sweep_id": self.sweep_id, "total": self.total}}
+
+
 class RunStore:
     """The latest run per study, findable by run id. Safe to use from several threads."""
 
     def __init__(self, scratch: Path) -> None:
         self.scratch = scratch
         self._lock = threading.Lock()
-        self._latest: dict[tuple[str, str], Run | AcRun] = {}
+        self._latest: dict[tuple[str, str], Run | AcRun | SweepJob] = {}
         self._by_id: dict[str, Run | AcRun] = {}
+        self._sweeps: dict[str, SweepJob] = {}
+        self._running: dict[tuple[str, str], SweepJob] = {}
+
+    def _drop(self, old: "Run | AcRun | SweepJob | None") -> None:
+        """Forget a replaced run (caller holds the lock); a sweep's point runs and files go with it."""
+        if isinstance(old, SweepJob):
+            self._sweeps.pop(old.sweep_id, None)
+            for run_id in old.point_runs:
+                self._by_id.pop(run_id, None)
+            shutil.rmtree(old.directory, ignore_errors=True)
+        elif old is not None:
+            self._by_id.pop(old.run_id, None)
+
+    def check_idle(self, key: tuple[str, str]) -> None:
+        """Refuse when the study has a run in progress."""
+        with self._lock:
+            if key in self._running:
+                raise StudyRunning(f"Study {key[1]!r} is still running; cancel it or wait for it to finish.")
 
     def discard(self, key: tuple[str, str]) -> None:
         with self._lock:
-            old = self._latest.pop(key, None)
-            if old is not None:
-                self._by_id.pop(old.run_id, None)
+            self._drop(self._latest.pop(key, None))
 
     def new_run_id(self) -> str:
         return uuid.uuid4().hex
@@ -323,14 +376,7 @@ class RunStore:
 
         ``stem`` is ``study_file_stem`` of the study, used in the CSV download name.
         """
-        if not times:
-            raise LookupError("The transient results contain no time samples.")
-        probes = {
-            (kind, name.lower()): (name, array("d", values))
-            for kind, by_name in found.items()
-            for name, values in by_name.items()
-        }
-        run = Run(run_id, array("d", times), probes, stem=stem)
+        run = _make_run(run_id, times, found, stem)
         self._keep(key, run)
         return run
 
@@ -344,30 +390,123 @@ class RunStore:
         variation: str = "dec",
     ) -> AcRun:
         """Keep an AC run; ``found`` maps each kind and probe to its complex response."""
-        if not frequencies:
-            raise LookupError("The AC results contain no frequencies.")
-        probes = {
-            (kind, name.lower()): AcProbe(
-                name,
-                array("d", (v.real for v in values)),
-                array("d", (v.imag for v in values)),
-                array("d", (abs(v) for v in values)),
-                array("d", unwrap_degrees(values)),
-            )
-            for kind, by_name in found.items()
-            for name, values in by_name.items()
-        }
-        run = AcRun(run_id, array("d", frequencies), probes, stem=stem, variation=variation)
+        run = _make_ac_run(run_id, frequencies, found, stem, variation)
         self._keep(key, run)
         return run
 
     def _keep(self, key: tuple[str, str], run: "Run | AcRun") -> None:
         with self._lock:
-            old = self._latest.pop(key, None)
-            if old is not None:
-                self._by_id.pop(old.run_id, None)
+            self._drop(self._latest.pop(key, None))
             self._latest[key] = run
             self._by_id[run.run_id] = run
+
+    # --- sweeps -----------------------------------------------------------------------------------
+
+    def start_sweep(
+        self, key: tuple[str, str], study: dict[str, Any], netlist_path: Path, simulator: dict[str, Any] | None = None
+    ) -> SweepJob:
+        """Start running a validated study's sweep in the background; it becomes the study's latest run."""
+        from kicadspice import sweep  # imports pyarrow lazily, but keep the web import light
+
+        study = copy.deepcopy(study)
+        sweep_id = uuid.uuid4().hex
+        job = SweepJob(sweep_id, key, study, sweep.point_count(study["sweep"]),
+                       [sweep.column_name(t) for t in sweep.sweep_targets(study["sweep"])], self.scratch / f"sweep-{sweep_id}")
+        with self._lock:
+            if key in self._running:
+                raise StudyRunning(f"Study {key[1]!r} is still running; cancel it or wait for it to finish.")
+            self._drop(self._latest.pop(key, None))
+            job.directory.mkdir(parents=True)
+            self._latest[key] = job
+            self._sweeps[sweep_id] = job
+            self._running[key] = job
+        job.thread = threading.Thread(target=self._run_sweep, args=(job, netlist_path, simulator),
+                                      name=f"sweep-{sweep_id[:8]}", daemon=True)
+        job.thread.start()
+        return job
+
+    def _run_sweep(self, job: SweepJob, netlist_path: Path, simulator: dict[str, Any] | None) -> None:
+        from kicadspice import sweep
+
+        study = job.study
+        stem = study_file_stem(study)
+
+        def on_point(point: "sweep.PointResult") -> None:
+            entry: dict[str, Any] = {"point": point.point, "values": dict(zip(job.columns, point.values)),
+                                     "status": point.status}
+            if point.error is not None:
+                entry["error"] = point.error
+            run: Run | AcRun | None = None
+            if point.status == "ok":
+                if study["type"] == "op":
+                    entry["probes"] = point.data
+                else:
+                    axis, found = point.data
+                    try:
+                        run = (_make_ac_run(uuid.uuid4().hex, axis, found, stem, study["analysis"]["variation"])
+                               if study["type"] == "ac" else _make_run(uuid.uuid4().hex, axis, found, stem))
+                    except LookupError as error:
+                        entry.update(status="error", error=str(error))
+                    else:
+                        entry.update(run.summary())
+            with self._lock:
+                if run is not None and job.sweep_id in self._sweeps:
+                    self._by_id[run.run_id] = run
+                    job.point_runs.append(run.run_id)
+                job.results.append(entry)
+
+        try:
+            result = sweep.run_sweep_study(netlist_path, study, job.directory, simulator, stem,
+                                           on_point=on_point, should_stop=job.cancel.is_set)
+        except Exception as error:  # noqa: BLE001 - the thread must record any failure
+            result = {"status": "error", "error": f"{type(error).__name__}: {error}"}
+        with self._lock:
+            job.files = {kind: Path(path) for kind, path in result.get("sweep", {}).get("files", {}).items()}
+            if "sweep" in result and job.results and all(e["status"] != "ok" for e in job.results):
+                job.status, job.error = "error", "Every point of the sweep failed."
+            else:
+                job.status, job.error = result["status"], result.get("error")
+            job.state = "error" if "sweep" not in result else "cancelled" if result.get("cancelled") else "done"
+            if self._running.get(job.key) is job:
+                del self._running[job.key]
+
+    def sweep(self, sweep_id: str) -> SweepJob:
+        with self._lock:
+            job = self._sweeps.get(sweep_id)
+        if job is None:
+            raise RunNotFound(f"No sweep with id {sweep_id!r}; it may have been replaced by a newer run.")
+        return job
+
+    def progress(self, sweep_id: str, since: int = 0) -> dict[str, Any]:
+        """A sweep's state and its finished points from index ``since``."""
+        job = self.sweep(sweep_id)
+        with self._lock:
+            out: dict[str, Any] = {
+                "sweep_id": job.sweep_id, "state": job.state, "status": job.status, "total": job.total,
+                "done": len(job.results), "failed": job.failed, "results": copy.deepcopy(job.results[max(since, 0):]),
+            }
+            if job.error is not None:
+                out["error"] = job.error
+            if job.state == "cancelled":
+                out["cancelled"] = True
+        return out
+
+    def cancel(self, sweep_id: str) -> dict[str, Any]:
+        """Stop a sweep after its current point; nothing changes for one that has ended."""
+        self.sweep(sweep_id).cancel.set()
+        return self.progress(sweep_id)
+
+    def sweep_file(self, sweep_id: str, kind: str) -> Path:
+        """One of an ended sweep's data files: 'parquet', 'sidecar' or 'csv' (op only)."""
+        job = self.sweep(sweep_id)
+        with self._lock:
+            ended = job.state != "running"
+            path = job.files.get(kind)
+        if not ended:
+            raise RunNotFound(f"Sweep {sweep_id!r} is still running; its files are written when it ends.")
+        if path is None or not path.is_file():
+            raise RunNotFound(f"Sweep {sweep_id!r} has no {kind!r} file.")
+        return path
 
     def get(self, run_id: str) -> "Run | AcRun":
         with self._lock:
@@ -376,8 +515,48 @@ class RunStore:
             raise RunNotFound(f"No run with id {run_id!r}; it may have been replaced by a newer run.")
         return run
 
-    def close(self) -> None:
+    def close(self, timeout: float = 10.0) -> None:
+        """Cancel running sweeps (each stops after its current point), then forget every run."""
+        with self._lock:
+            jobs = list(self._running.values())
+        for job in jobs:
+            job.cancel.set()
+        for job in jobs:
+            if job.thread is not None:
+                job.thread.join(timeout)
         with self._lock:
             self._latest.clear()
             self._by_id.clear()
+            self._sweeps.clear()
+            self._running.clear()
         shutil.rmtree(self.scratch, ignore_errors=True)
+
+
+def _make_run(run_id: str, times: list[float], found: dict[str, dict[str, list[float]]], stem: str = "") -> Run:
+    if not times:
+        raise LookupError("The transient results contain no time samples.")
+    probes = {
+        (kind, name.lower()): (name, array("d", values))
+        for kind, by_name in found.items()
+        for name, values in by_name.items()
+    }
+    return Run(run_id, array("d", times), probes, stem=stem)
+
+
+def _make_ac_run(
+    run_id: str, frequencies: list[float], found: dict[str, dict[str, list[complex]]], stem: str = "", variation: str = "dec"
+) -> AcRun:
+    if not frequencies:
+        raise LookupError("The AC results contain no frequencies.")
+    probes = {
+        (kind, name.lower()): AcProbe(
+            name,
+            array("d", (v.real for v in values)),
+            array("d", (v.imag for v in values)),
+            array("d", (abs(v) for v in values)),
+            array("d", unwrap_degrees(values)),
+        )
+        for kind, by_name in found.items()
+        for name, values in by_name.items()
+    }
+    return AcRun(run_id, array("d", frequencies), probes, stem=stem, variation=variation)

@@ -493,3 +493,17 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 .svalues { margin: 0 0 2px 38px; }
 .svremove { flex: 0 0 20px; display: inline-flex; justify-content: center; }
 .svhead .svcell input { font-weight: 600; }
+/* Sweep results in the values tile: progress and the points table. */
+.sweep-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.sweep-progress progress { flex: 1 1 auto; min-width: 60px; max-width: 240px; height: 8px; }
+.sweep-progress button { padding: 1px 8px; font-size: 12px; }
+.sweep-progress span { white-space: nowrap; }
+table.sweep-points { font-size: 12px; }
+table.sweep-points th, table.sweep-points td { padding: 2px 8px; white-space: nowrap; }
+table.sweep-points thead th { color: var(--muted); font-weight: 600; }
+table.sweep-points tr.failed td { background: var(--warn-bg); color: var(--warn-text); }
+table.sweep-points tr.failed td:nth-child(n) { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+table.sweep-points tr.pickable { cursor: pointer; }
+table.sweep-points tr.pickable:hover td { background: var(--row-hover); }
+table.sweep-points tr.picked td { background: var(--row-selected); }
+table.sweep-points tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

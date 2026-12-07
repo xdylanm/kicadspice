@@ -198,3 +198,120 @@ When an `op` study, or a `tran` or `ac` study with an enabled sweep axis, runs a
 #### Scenario: Values tile for a tran sweep
 - **WHEN** the user closes a `tran` sweep study's values tile
 - **THEN** that tab's "+ Add tile…" offers the values tile
+
+### Requirement: Material Symbols icons for icon-only controls
+Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) icon and no Unicode glyph or text, as listed below. Each icon SHALL take the color of its control's text and be sized to the control's text line. Each icon-only button SHALL have a tooltip and an accessible name that say what it does, and the icon itself SHALL be hidden from assistive technology. Icons SHALL be served with the UI and SHALL NOT need network access.
+
+| Control | Icon |
+|---|---|
+| Studies or Config panel: collapse button in the panel header | `left_panel_close` |
+| Studies or Config panel: collapsed rail (expand) | `left_panel_open` |
+| Simulator settings entry | `settings`, plus `bottom_panel_open` while the editor is closed and `bottom_panel_close` while it is open |
+| Source row: stimulus editor toggle | `expand_content` while the editor is collapsed, `collapse_content` while it is expanded |
+| Config panel section title bar: expand/collapse toggle | `expand_circle_down` while the section is collapsed, `expand_circle_up` while it is expanded |
+| Config panel section title bar: copy from another study | `content_copy` |
+| Every control that deletes or removes an item: study delete, simulator option, parameter entry (any kind), PWL point, source | `delete` |
+| Voltage or current probe table row: remove | `close` |
+| Voltage or current probe table: insert a row (the bubble on the insertion bar) | `add_circle` |
+| Parameter grid setting line (one setting of a part or model entry): remove | `remove` |
+| Parameter grid entry or source table row: drag handle | `drag_indicator` |
+| Study list entry: run | `play_circle` |
+| Study list entry: cancel a running sweep | `stop_circle` |
+| Workspace tile: close; notice: dismiss | `close` |
+| Workspace tile: move up / move down | `arrow_upward` / `arrow_downward` |
+| Waveform tile side bar: Fit | `fit_screen` |
+| Waveform tile side bar: X cursors toggle / Y cursors toggle | `width` / `height` |
+| Waveform tile side bar: export menu | `download` |
+| Values tile side bar: sweep data download menu | `download` |
+| Tile side bar: overflow menu of folded controls | `more_horiz` |
+| Tile side bar: drag grip | `drag_indicator` |
+| Waveform tile side bar: Add trace | `vital_signs` |
+| Waveform tile side bar: tile settings | `tune` |
+| Trace chip: show or hide the trace | `visibility` while shown, `visibility_off` while hidden |
+| Trace chip: remove the trace | `close` |
+| Plot label: position field, in the selected trace's colour | `trip_origin` |
+| Workspace pane strip: split menu | `splitscreen_right` |
+| Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
+| Parameter entry: reset | `restore_page` |
+
+Text-labelled buttons (for example **Save**, **Run selected**, **Export netlist**) SHALL keep their text. The X-group badge in a waveform tile's side bar is text-labelled and SHALL show its group's label as text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
+
+While a study is running, its `progress_activity` status icon, in the study list and in any tile's side bar, SHALL rotate continuously. It SHALL stop when the run ends. When the user's system asks for reduced motion, the icon SHALL be shown without rotating.
+
+The panel collapse control in the Studies and Config panel headers SHALL show only its icon, without a button border or background. Its icon SHALL be muted and SHALL change color on hover. The collapsed rail SHALL likewise show its icon and label with no button border or background around the icon. Both SHALL stay clickable and reachable by keyboard, and SHALL show the visible focus outline when focused.
+
+#### Scenario: Panel collapse and expand icons
+- **WHEN** the user collapses the studies panel
+- **THEN** the header button they clicked showed `left_panel_close` with the tooltip "Hide studies", and the rail now shows `left_panel_open` with the label "Studies" and the tooltip "Show studies"
+
+#### Scenario: Settings entry reflects open state
+- **WHEN** the Simulator settings editor is closed and the user selects the entry
+- **THEN** the entry shows the `settings` icon before and after, and its state icon changes from `bottom_panel_open` to `bottom_panel_close`
+
+#### Scenario: Stimulus toggle icon
+- **WHEN** a source row with a stimulus is collapsed and the user expands its editor
+- **THEN** the toggle changes from `expand_content` to `collapse_content`, and its accessible name changes from "Edit stimulus of <name>" to "Collapse <name>"
+
+#### Scenario: Removal uses the trash can
+- **WHEN** a study with an option, a component entry, a source and a PWL stimulus is shown
+- **THEN** the study's delete button in the list and the remove controls of the option, the entry, the source and each PWL point show the `delete` icon with no `×` or "Remove" text, and each has an accessible name
+
+#### Scenario: Probe chips use close
+- **WHEN** a study has voltage probe `out` and current probe `R1`
+- **THEN** each probe row's remove button shows `close`, not `delete`, with the accessible names "Remove voltage probe out" and "Remove current probe R1"
+
+#### Scenario: Insertion bubble icon
+- **WHEN** the mouse is over the boundary between two rows of a probe table
+- **THEN** the insertion bubble shows `add_circle`, with a tooltip and an accessible name such as "Insert voltage probe above out"
+
+#### Scenario: Parameter rows use minus
+- **WHEN** a component entry for `XRV1` has param `POS`
+- **THEN** the `POS` line's remove button shows `remove` with the accessible name "Remove setting POS", the entry's own remove button shows `delete` with the accessible name "Remove entry XRV1", and its drag handle shows `drag_indicator`
+
+#### Scenario: Close is not delete
+- **WHEN** a workspace tile is shown
+- **THEN** its close button shows `close` and not `delete`, and its move buttons show `arrow_upward` and `arrow_downward`
+
+#### Scenario: Waveform side bar icons
+- **WHEN** a waveform tile is plotting a run
+- **THEN** its side bar shows Fit as `fit_screen`, the X and Y cursor toggles as `width` and `height`, and the export menu button as `download`, each with a tooltip and an accessible name and no text
+
+#### Scenario: Drag grip icon
+- **WHEN** any tile is shown
+- **THEN** the top of its side bar shows `drag_indicator`, with a tooltip and an accessible name that say it moves the tile
+
+#### Scenario: Trace chip icons
+- **WHEN** a waveform tile has traces `/in`, shown, and `/out`, hidden
+- **THEN** the `/in` chip's toggle shows `visibility`, the `/out` chip's toggle shows `visibility_off`, each chip's remove button shows `close`, and the side bar's Add trace button shows `vital_signs`, each with a tooltip and an accessible name
+
+#### Scenario: Run status icons
+- **WHEN** a study is running, then finishes successfully
+- **THEN** its list entry status shows a rotating `progress_activity` while running and a still `check_circle` afterwards, and a failed run shows `error`
+
+#### Scenario: Reduced motion
+- **WHEN** the system asks for reduced motion and a study is running
+- **THEN** its status shows `progress_activity` without rotating
+
+#### Scenario: Borderless panel toggles
+- **WHEN** the studies panel is expanded
+- **THEN** its header shows the `left_panel_close` icon with no button border or background, clicking it or pressing Enter or Space on it collapses the panel, and keyboard focus on it shows the focus outline
+
+#### Scenario: Works offline
+- **WHEN** the UI is loaded with no internet access
+- **THEN** every icon listed above still renders
+
+#### Scenario: Split menu icon
+- **WHEN** the user looks at the end of a pane's tab strip
+- **THEN** the split menu shows the `splitscreen_right` icon, with a tooltip and an accessible name saying it splits the pane
+
+#### Scenario: Section title bar icons
+- **WHEN** the Probes section is expanded and another study has probes
+- **THEN** its title bar starts with a toggle showing `expand_circle_up` and ends with a button showing `content_copy`, each with a tooltip and an accessible name, and collapsing the section changes the toggle to `expand_circle_down`
+
+#### Scenario: Tile settings icon
+- **WHEN** a waveform tile is shown
+- **THEN** its side bar's tile settings button shows `tune`, with a tooltip and an accessible name saying it opens the tile's settings
+
+#### Scenario: Cancel icon on a running sweep
+- **WHEN** study `a`'s sweep is running
+- **THEN** its study list entry shows a `stop_circle` button named "Cancel a" in place of the `play_circle` Run button

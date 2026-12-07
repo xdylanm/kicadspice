@@ -701,3 +701,44 @@ def test_all_axes_disabled_runs_unswept(tmp_path, capsys, fake_points, monkeypat
     assert sorted(p.name for p in (tmp_path / "a").iterdir()) == sorted(p.name for p in (tmp_path / "b").iterdir())
     assert "sweep:" not in text_a
     assert text_a.replace(str(tmp_path / "a"), "") == text_b.replace(str(tmp_path / "b"), "")
+
+
+# --- hooks for UI runs ----------------------------------------------------------------------------
+
+
+def _hook_study(tmp_path, values):
+    (tmp_path / "x.cir").write_text(".title x\nR1 /out 0 1k\n.end\n")
+    study = _study(sweep=[_axis(values=values)])
+    validate_config({"project": "x.kicad_sch", "studies": [study]})
+    return tmp_path / "x.cir", study
+
+
+def test_on_point_sees_each_point_in_order(tmp_path, fake_points):
+    netlist, study = _hook_study(tmp_path, [1, 2, 3, 4, 5])
+    seen = []
+    result = sweep.run_sweep_study(netlist, study, tmp_path, on_point=lambda p: seen.append((p.point, p.data)))
+    assert [point for point, _ in seen] == [0, 1, 2, 3, 4]
+    assert seen[2][1] == {"voltage": {"/out": 3.0}, "current": {}}
+    assert "cancelled" not in result and result["sweep"]["points"] == 5
+
+
+def test_should_stop_keeps_points_that_ran(tmp_path, fake_points):
+    netlist, study = _hook_study(tmp_path, [1, 2, 3, 4, 5])
+    seen = []
+    result = sweep.run_sweep_study(netlist, study, tmp_path, on_point=lambda p: seen.append(p.point),
+                                   should_stop=lambda: len(seen) >= 2)
+    assert seen == [0, 1] and len(fake_points) == 2
+    assert result["cancelled"] is True and result["sweep"]["points"] == 2
+    assert pq.read_table(tmp_path / "swept_op.parquet").column("point").to_pylist() == [0, 1]
+    sidecar = json.loads((tmp_path / "swept_op.sweep.json").read_text())
+    assert [p["point"] for p in sidecar["points"]] == [0, 1]
+    assert [row[0] for row in csv.reader((tmp_path / "swept_op.csv").open())][1:] == ["0", "1"]
+
+
+def test_stop_after_last_point_is_not_cancelled(tmp_path, fake_points):
+    netlist, study = _hook_study(tmp_path, [1, 2])
+    result = sweep.run_sweep_study(netlist, study, tmp_path, should_stop=lambda: True)
+    assert len(fake_points) == 1 and result["cancelled"] is True
+    netlist, study = _hook_study(tmp_path, [1])
+    result = sweep.run_sweep_study(netlist, study, tmp_path, should_stop=lambda: True)
+    assert "cancelled" not in result and result["sweep"]["points"] == 1
