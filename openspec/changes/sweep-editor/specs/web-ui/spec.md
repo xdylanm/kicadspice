@@ -7,7 +7,7 @@ Each setting line of the parameter grid SHALL *match* at most one sweep target, 
 - a part entry's `value`, `dc` or `ac` line matches `{"ref": <ref>, "field": "value" | "dc" | "ac"}`;
 - a part entry's line for param `<p>` matches `{"ref": <ref>, "param": <p>}`.
 
-A line is *swept* when a target of one of the study's sweep axes matches it. The axes SHALL be numbered from 1 in their order in `sweep`. A swept line's axis cell SHALL show its axis number, dimmed when that axis is disabled. A line that is not swept SHALL show an empty axis cell, meaning the setting is fixed at its value.
+A line is *swept* when a target of one of the study's sweep axes matches it. The axes SHALL be numbered from 1 in their order in `sweep`. A swept line's axis cell SHALL show its axis number, dimmed when that axis is disabled. A line that is not swept SHALL show an empty axis cell, meaning the setting is fixed at its value. An empty axis cell SHALL still be visible, drawn with a solid grey border and a light grey fill.
 
 The axis cell SHALL be a button with the accessible name "Sweep axis of <target> <setting>" that opens a menu offering each axis, as "Axis <n>" followed by its targets' column names, then "New axis", then "Fixed". The menu SHALL be operable by keyboard as the copy-from menu is. Choosing:
 - **New axis** SHALL append an enabled axis whose only target matches the line, with `values` holding the line's value as its only item, saved as a list item the user has edited is (see "Sweep section");
@@ -57,15 +57,26 @@ The Sweep section SHALL be shown for `op`, `tran` and `ac` studies. When the stu
 - a drag handle, reordering axes with the same pointer and keyboard behaviour as parameter entries (see "Reordering parameter entries");
 - an enabled checkbox with the accessible name "Enable axis <n>";
 - the axis number;
-- for an axis with one target, the target's column name input and, for a range, the range inputs (see below);
-- the axis's point count, e.g. `11 pts`;
+- for an axis with one target, the target's column name input; for an axis with several targets, their column names;
+- while the axis is folded, a one-line summary of its values (see below);
+- a fold toggle, icon only, with the accessible name "Edit axis <n>" while folded and "Fold axis <n>" while open, reporting its state through `aria-expanded`;
 - a remove button showing `delete`, with the accessible name and tooltip "Remove axis <n>", which removes the axis, leaving its lines fixed.
+
+The first row SHALL NOT show a separate point count. The column name input SHALL keep a usable width when the panel is narrow; the summary SHALL shrink first, ending in an ellipsis.
+
+**Folding.** An axis SHALL start folded when a config is loaded. An axis made with "New axis" SHALL start open. Toggling SHALL show or hide the axis's value editing, below the first row; it SHALL NOT change the study, and SHALL NOT be remembered across reloads. The summary SHALL read `<mode>: <start>..<stop> <n>pts` for `lin` and `log` (e.g. `lin: 100m..2 7pts`), `step: <start>..<stop> by <step> <n>pts` for `step`, and `list: <v1>, <v2>, <v3>[, …] <n>pts` for a one-target list, showing at most its first 3 values. An axis with several targets SHALL show `<n>pts`. One point SHALL read `1pt`, and a count that cannot be worked out `?pts`.
 
 A disabled axis SHALL be shown dimmed, keep its targets, values and position, and be saved with `"enabled": false`. Enabling it SHALL save it without `enabled` or with `"enabled": true`. Every edit in the section SHALL be an unsaved edit.
 
-**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. `list` SHALL show the values as a table with one row per point and a "+ value" row at its end. An axis with several targets SHALL always use a list, shown as a table with one column per target, headed by the target's column name input, and one row per point, with a "+ point" row at its end. Each table row SHALL have a remove button. A list of more than 4 rows SHALL show collapsed, as its first values and a count, with a toggle to expand it.
+**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the second row of an open axis. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, headed by the target's column name input, and one row per point, with a "+ point" row at its end. Each table row SHALL have a remove button.
 
-A list item the user has not edited SHALL be saved as it was loaded. An edited item SHALL be saved as a JSON number when its text is a plain decimal number, and as text otherwise.
+On an open axis's second row, the mode picker SHALL be as tall as the inputs, and the range inputs SHALL share the row's width so that the rightmost ends where a list input would. A focused input or picker in the section SHALL be marked inside its own box, as in the dense tables (see the parameter grid), with no outer focus ring.
+
+A range input SHALL be highlighted as an error once committed when it cannot be used: a `start`, `stop` or `step` that does not read as a SPICE number, or a `num` that is not a whole number of at least 2. An empty list SHALL be highlighted the same way.
+
+**Number display.** A value saved as a JSON number SHALL be shown as JSON writes it, except that a nonzero number smaller than 1e-2 in size SHALL be shown in scientific notation (e.g. `0.0001` as `1e-4`). Text values SHALL be shown as given. This applies to the range inputs, list inputs, table cells and summaries.
+
+A list item the user has not edited SHALL be saved as it was loaded; in a comma-separated list, an item whose text is unchanged counts as not edited, even when the items around it change. An edited item SHALL be saved as a JSON number when its text is a plain decimal number, and as text otherwise.
 
 **Changing mode.** Changing a range (`lin`, `log` or `step`) to `list` SHALL write out the range's values as the list. Changing between range modes SHALL keep `start` and `stop`. Changing `list` to a range mode SHALL keep the first and last values as `start` and `stop` when they read as SPICE numbers, and leave the inputs empty otherwise.
 
@@ -77,7 +88,23 @@ A list item the user has not edited SHALL be saved as it was loaded. An edited i
 
 #### Scenario: Axis blocks in order
 - **WHEN** a study's sweep has an axis on `vin` with `"values": [-5, 0, 5]` and an axis on `__RV1.position` with `"start": 0, "stop": 1, "num": 11`
-- **THEN** the section shows axis 1 (`vin`, `list`, `3 pts`) then axis 2 (`__RV1.position`, `lin`, start `0`, stop `1`, num `11`, `11 pts`), and the summary is `3 × 11 = 33 points`
+- **THEN** the section shows axis 1 folded as `vin` `list: -5, 0, 5 3pts`, then axis 2 folded as `__RV1.position` `lin: 0..1 11pts`, and the summary is `3 × 11 = 33 points`
+
+#### Scenario: Open an axis
+- **WHEN** the user activates "Edit axis 2" on that study
+- **THEN** axis 2's summary is hidden and its second row shows the mode `lin` with start `0`, stop `1` and num `11`
+
+#### Scenario: Comma-separated list
+- **WHEN** axis 1 is a `list` and the user types `1, 2.2, 4.7k` in its values input and commits it
+- **THEN** the saved `values` are `[1, 2.2, "4.7k"]`
+
+#### Scenario: Whole number required for num
+- **WHEN** the user types `2.5` in a `lin` axis's num input and leaves it
+- **THEN** the num input is highlighted as an error
+
+#### Scenario: Small numbers in scientific notation
+- **WHEN** an axis has `lin` start `100u`, stop `300u`, num `3`, and the user changes its mode to `list`
+- **THEN** its saved `values` are `[0.0001, 0.0002, 0.0003]` and its values input shows `1e-4, 2e-4, 3e-4`
 
 #### Scenario: Disable an axis
 - **WHEN** the user unchecks "Enable axis 1" on that study and saves

@@ -687,6 +687,26 @@ Each point applies its values after the study's `parameters`, so a swept value
 replaces the nominal one. Column names must be unique, and must not be `point`,
 `time`, `frequency` or a probe's column.
 
+**Turning an axis off.** Add `"enabled": false` to an axis to leave it out without
+losing its values or its place. Its targets keep their nominal values, and it adds
+no points and no columns. It is still validated, and its column names still have to
+be unique. A study whose axes are all off runs as if it had no `sweep`, even with
+`--sweep`. This study has 3 points, all with `vin` at 1:
+
+```json
+{
+    "id": "pos_only",
+    "name": "Wiper with vin held",
+    "type": "op",
+    "probes": ["/YA"],
+    "parameters": [{"param": "vin", "value": "1"}],
+    "sweep": [
+        {"targets": [{"model": "__RV1", "param": "position"}], "values": [0, 0.5, 1]},
+        {"targets": [{"param": "vin"}], "values": [-5, 0, 5], "enabled": false}
+    ]
+}
+```
+
 **Sweeping a harness source.** Write the source's value as a `.param` expression
 (`"DC": "{vin}"`) and sweep that `.param`, as in the nested example above. The
 `.param` needs a nominal value, from a `parameters` entry or the netlist, so that
@@ -763,9 +783,47 @@ With `--json`, a swept study's entry has `id`, `name`, `status` and a `sweep`
 object: `points`, `failed`, `files` (`parquet`, `sidecar`, and `csv` for `op`)
 and `results`, each `{"point", "values", "status", "error"?}`.
 
+### Editing sweeps in the web UI
+
+In the UI, every swept setting is a line of the study's **Parameters** grid, so
+its nominal value is always visible. The cell just before a line's remove button
+is its *axis cell*: blank means the setting is fixed, and a number is the axis
+that sweeps it. Click it to choose an axis, **New axis** or **Fixed**. Lines on the
+same axis move together (zipped). Putting a line with an empty value on an axis
+fills the value from the netlist, and a swept line with an empty value can't be
+saved.
+
+```text
+PARAMETERS (3)
+  P vin              = 1      [1]
+  M __RV1 position   = 0.2    [2]
+  E R5    [value]    = 10k    [ ]     <- fixed
+
+SWEEP  3 x 11 = 33 points
+  :: [x] 1  vin   list: -5, 0, 5 3pts           [edit] [delete]
+  :: [x] 2  pos                                 [fold] [delete]
+            [lin v] [0      ] [1      ] [11  ]
+```
+
+The **Sweep** section, after Parameters, lists the axes in order. Each axis is
+one line: a drag handle to reorder it, a checkbox to turn it off (saved as
+`"enabled": false`), its column name (the default name shows greyed out), and,
+while folded, a summary such as `lin: 100m..2 7pts`. Axes start folded when a
+config loads; an axis you have just made starts open. Open an axis to edit its
+values on the line below: choose `lin`, `log` or `step` and fill in its range, or
+`list` and type the values separated by commas (`1, 2.2, 4.7k`). An input that
+can't be used, such as a `num` that isn't a whole number of at least 2, is
+highlighted. Small numbers show in scientific notation (`1e-4`). A zipped axis is
+always a list: a table with one column per setting and one row per point. The
+title bar shows the point count, and is highlighted above 100 points, the limit
+beyond which `--force-sweep` is needed.
+
+Renaming a swept line, changing its kind or removing it in the grid updates the
+sweep to match. A target with no matching line, for example from a hand-written
+config, is highlighted in the Sweep section, with a button that adds the line.
+
 The web UI does not run sweeps yet: it runs a sweep study once with its
-`parameters` and says so with the result. It keeps a study's `sweep` when it
-saves the config.
+`parameters` and says so with the result.
 
 ## Web UI
 

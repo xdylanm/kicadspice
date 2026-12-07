@@ -4,6 +4,7 @@ import { computed, ref, toRaw } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
 import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
+import * as sw from "./sweep.js";
 
 // Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
 // list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
@@ -159,6 +160,60 @@ function setsNothing(entry) {
   if ("param" in entry) return isBlank(entry.param) && isBlank(entry.value);
   return Object.entries(entry).every(([k, v]) => NAME_KEYS.includes(k) || isBlank(v));
 }
+// The swept grid lines of a study whose value is empty, as "<target> <setting>" labels. A swept
+// setting needs a nominal value: the blank-row cleanup would otherwise drop the line.
+export function sweptBlank(study) {
+  if (!study || !Array.isArray(study.sweep) || !Array.isArray(study.parameters)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const entry of study.parameters) {
+    if (!plainObject(entry)) continue;
+    const kind = kindLetter(entry), name = String(targetOf(entry)).trim();
+    for (const line of entrySettings(entry)) {
+      const key = sw.lineKey(kind, name, line);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!sw.findTarget(study.sweep, key)) continue;
+      const v = settingText(entry, line);
+      const text = v !== null && typeof v === "object" ? acPart(v, "mag") : v;
+      if (isBlank(text)) out.push(kind === "P" ? name : `${name} ${line.label || line.name}`);
+    }
+  }
+  return out;
+}
+// An entry's lines before an edit, as { name, key }; `name` stands in for its target text.
+export function sweepSnapshot(entry, name) {
+  if (!plainObject(entry)) return [];
+  const kind = kindLetter(entry), target = String(name ?? targetOf(entry)).trim();
+  return entrySettings(entry).map((l) => ({ name: l.name.toLowerCase(), key: sw.lineKey(kind, target, l) }));
+}
+// After an edit to `entry` (null: it was removed), keeps the study's sweep pointing at its lines: a
+// line found again by name (`renamed` maps an old lowercase name to its new one) has its target
+// retargeted; a line that is gone takes its target off its axis, unless another line still sets that key.
+export function syncSweepLines(study, entry, before, renamed = {}) {
+  if (!Array.isArray(study.sweep)) return;
+  const now = entry && plainObject(entry) ? entrySettings(entry) : [];
+  const keysNow = () => (study.parameters || []).filter(plainObject).flatMap((e) => sweepSnapshot(e).map((l) => l.key));
+  for (const old of before) {
+    if (!Array.isArray(study.sweep)) return;
+    const name = renamed[old.name] ?? old.name;
+    const line = now.find((l) => l.name.toLowerCase() === name);
+    if (line) {
+      const target = sw.targetForLine(kindLetter(entry), String(targetOf(entry)).trim(), line);
+      if (sw.targetKey(target) !== old.key) sw.retarget(study, old.key, target);
+    } else if (!keysNow().includes(old.key)) sw.untarget(study, old.key);
+  }
+}
+
+// The save error for a config with swept settings that have no value, or "".
+export function sweptBlankError(config) {
+  for (const study of (config && config.studies) || []) {
+    const blank = sweptBlank(study);
+    if (blank.length) return `Study ${study.name || study.id}: ${blank.join(", ")} ${blank.length > 1 ? "are" : "is"} swept, and a swept setting needs a nominal value.`;
+  }
+  return "";
+}
+
 // A copy of `config` without the ignored rows, for saving; `config` itself is not changed.
 export function withoutBlankParameters(config) {
   const copy = JSON.parse(JSON.stringify(config));
@@ -482,18 +537,16 @@ export function probesSummary(study) {
 export const parametersSummary = (study) => `(${copyableParameters(study).length})`;
 export const sourcesSummary = (study) => `(${Array.isArray(study.sources) ? study.sources.length : 0})`;
 
-// "Copy … from…": an icon button whose menu lists the other studies that have something to
-// copy, each with a count of it. `candidates`: [{ id, name, count }]; choosing one emits its id.
-// The menu lives in <body> (position: fixed), so the panel's scrolling never clips it; it closes
-// on an outside click, a scroll outside it, a resize, Escape (focus back on the button) or Tab.
+// A button that opens a menu of `items` ([{ key, text, title? }]); choosing one emits `pick` with its key.
+// The menu lives in <body> (position: fixed), so the panel's scrolling never clips it; it closes on an
+// outside click, a scroll outside it, a resize, Escape (focus back on the button) or Tab. Arrow keys,
+// Home and End move; Enter or Space chooses. The button's content is the default slot.
 const MENU_ROW = 26, MENU_MAX = 260;
-export const CopyFrom = {
-  components: { Icon },
-  props: { label: String, candidates: { type: Array, default: () => [] } },
+export const MenuButton = {
+  props: { label: String, items: { type: Array, default: () => [] }, buttonClass: { type: [String, Object, Array], default: "" }, title: String, active0: { type: Number, default: 0 } },
   emits: ["pick"],
   data() { return { open: false, active: 0, pos: null }; },
   computed: {
-    name() { return `${this.label}\u2026`; },
     menuStyle() {
       if (!this.pos) return null;
       const px = (v) => (v === null ? "auto" : `${v}px`);
@@ -501,21 +554,21 @@ export const CopyFrom = {
         maxWidth: px(this.pos.maxWidth), maxHeight: px(this.pos.maxHeight) };
     },
   },
-  watch: { "candidates.length"(n) { if (!n) this.close(false); } },
+  watch: { "items.length"(n) { if (!n) this.close(false); } },
   beforeUnmount() { this.close(false); },
   methods: {
     toggle() { if (this.open) this.close(true); else this.openMenu(); },
     openMenu() {
       const button = this.$refs.button;
-      if (!button || !this.candidates.length) return;
+      if (!button || !this.items.length) return;
       const b = button.getBoundingClientRect();
       const width = document.documentElement.clientWidth, height = document.documentElement.clientHeight;
       const below = height - b.bottom - 8, above = b.top - 8;
-      const tall = Math.min(this.candidates.length * MENU_ROW + 8, MENU_MAX);
+      const tall = Math.min(this.items.length * MENU_ROW + 8, MENU_MAX);
       const up = tall > below && above > below;
       this.pos = { right: width - b.right, top: up ? null : b.bottom + 2, bottom: up ? height - b.top + 2 : null,
         maxWidth: Math.max(b.right - 8, 120), maxHeight: Math.max(Math.min(MENU_MAX, up ? above : below), 60) };
-      this.active = 0;
+      this.active = Math.min(Math.max(this.active0, 0), this.items.length - 1);
       this.open = true;
       document.addEventListener("mousedown", this.onOutside, true);
       window.addEventListener("scroll", this.onScroll, true);
@@ -542,7 +595,7 @@ export const CopyFrom = {
     },
     activate(i) { this.active = i; this.focusActive(); },
     onKey(event) {
-      const last = this.candidates.length - 1;
+      const last = this.items.length - 1;
       const keys = {
         ArrowDown: () => this.activate(this.active >= last ? 0 : this.active + 1),
         ArrowUp: () => this.activate(this.active <= 0 ? last : this.active - 1),
@@ -556,20 +609,35 @@ export const CopyFrom = {
       if (keys[event.key]) { event.preventDefault(); keys[event.key](); }
     },
     choose(i) {
-      const chosen = this.candidates[i];
+      const chosen = this.items[i];
       this.close(true);
-      if (chosen) this.$emit("pick", chosen.id);
+      if (chosen) this.$emit("pick", chosen.key);
     },
   },
-  template: `<span v-if="candidates.length" class="copy-from">
-      <button ref="button" type="button" class="icon-button" :title="name" :aria-label="name" aria-haspopup="menu"
-              :aria-expanded="open" @click="toggle" @keydown.down.prevent="openMenu"><Icon name="content_copy"/></button>
+  template: `<span class="menu-button">
+      <button ref="button" type="button" :class="buttonClass" :title="title ?? label" :aria-label="label" aria-haspopup="menu"
+              :aria-expanded="open" @click="toggle" @keydown.down.prevent="openMenu"><slot/></button>
       <Teleport to="body">
-        <ul v-if="open" ref="menu" class="combo-list copy-menu" role="menu" :aria-label="name" :style="menuStyle" @keydown="onKey">
-          <li v-for="(c, i) in candidates" :key="c.id" role="menuitem" tabindex="-1" :class="{ active: i === active }"
-              :title="c.name + ' (' + c.count + ')'" @click="choose(i)" @mousemove="i !== active && activate(i)">{{ c.name }} ({{ c.count }})</li>
+        <ul v-if="open" ref="menu" class="combo-list copy-menu" role="menu" :aria-label="label" :style="menuStyle" @keydown="onKey">
+          <li v-for="(item, i) in items" :key="String(item.key)" role="menuitem" tabindex="-1" :class="{ active: i === active }"
+              :title="item.title || item.text" @click="choose(i)" @mousemove="i !== active && activate(i)">{{ item.text }}<span v-if="item.note" class="note">{{ item.note }}</span></li>
         </ul>
       </Teleport>
+    </span>`,
+};
+
+// "Copy … from…": an icon button whose menu lists the other studies that have something to
+// copy, each with a count of it. `candidates`: [{ id, name, count }]; choosing one emits its id.
+export const CopyFrom = {
+  components: { Icon, MenuButton },
+  props: { label: String, candidates: { type: Array, default: () => [] } },
+  emits: ["pick"],
+  computed: {
+    name() { return `${this.label}\u2026`; },
+    items() { return this.candidates.map((c) => ({ key: c.id, text: `${c.name} (${c.count})` })); },
+  },
+  template: `<span v-if="candidates.length" class="copy-from">
+      <MenuButton :label="name" :items="items" button-class="icon-button" @pick="$emit('pick', $event)"><Icon name="content_copy"/></MenuButton>
     </span>`,
 };
 
@@ -577,7 +645,9 @@ export const CopyFrom = {
 // over a body. Collapsed state belongs to the App (remembered per browser); this emits `toggle`.
 export const ConfigSection = {
   components: { Icon },
-  props: { id: { type: String, required: true }, title: { type: String, required: true }, summary: { type: String, default: "" }, collapsed: Boolean },
+  // summaryWarn highlights the summary; summaryTitle replaces its tooltip (the summary itself by default).
+  props: { id: { type: String, required: true }, title: { type: String, required: true }, summary: { type: String, default: "" }, collapsed: Boolean,
+    summaryWarn: Boolean, summaryTitle: String },
   emits: ["toggle"],
   computed: { toggleName() { return `${this.collapsed ? "Expand" : "Collapse"} ${this.title}`; } },
   template: `<section class="config-section" :class="{ collapsed }">
@@ -585,7 +655,7 @@ export const ConfigSection = {
         <button type="button" class="section-toggle" :aria-expanded="!collapsed" :aria-controls="'section-' + id"
                 :aria-label="toggleName" :title="toggleName" @click="$emit('toggle', id)"><Icon :name="collapsed ? 'expand_circle_down' : 'expand_circle_up'"/></button>
         <span class="section-title">{{ title }}</span>
-        <span class="section-summary" :title="summary">{{ summary }}</span>
+        <span class="section-summary" :class="{ warn: summaryWarn }" :title="summaryTitle || summary">{{ summary }}</span>
         <span class="section-actions"><slot name="actions"></slot></span>
       </h3>
       <div v-show="!collapsed" :id="'section-' + id" class="section-body"><slot></slot></div>
@@ -742,7 +812,7 @@ export function createRowDrag(host, opts) {
 }
 
 export const ParameterGrid = {
-  components: { Combo, Icon },
+  components: { Combo, Icon, MenuButton },
   props: { entries: { type: Array, default: () => [] }, editors: { type: Object, required: true } },
   emits: ["edit"],
   // `focused`: the id of the entry holding focus (ids, not entries: data would hand back a proxy).
@@ -817,19 +887,39 @@ export const ParameterGrid = {
     // --- edits ---
     setTarget(entry, text) { entry[({ E: "ref", M: "model", P: "param" })[kindLetter(entry)]] = text; },
     commitTarget(entry, text, was) {
+      // The target changes as it is typed; `was` is its text on focus, which the sweep still names.
+      const before = was !== undefined ? this.editors.lineSnapshot(entry, was) : [];
       if (kindLetter(entry) === "P") this.editors.fillParamValue(entry, text, was);
       else this.editors.autopopulateEntry(entry, text, was);
+      this.editors.syncSweep(entry, before);
     },
     changeKind(entry, event) {
       const kind = event.target.value;
       if (this.blocked(entry, kind)) { event.target.value = kindLetter(entry); return; }
+      const before = this.editors.lineSnapshot(entry);
       convertEntry(entry, kind);
+      this.editors.syncSweep(entry, before);
+    },
+    // --- the axis cell: which sweep axis a line is on (blank: fixed) ---
+    axisOf(entry, line) { return this.editors.axisOfLine(entry, line); },
+    axisItems() { return this.editors.axisChoices().map((c) => ({ key: c.to === null ? "fixed" : String(c.to), text: c.label, note: c.note })); },
+    axisLabel(entry, line) { return `Sweep axis of${this.label(entry)} ${kindLetter(entry) === "P" ? "" : (line.label || line.name)}`.trim(); },
+    axisTitle(entry, line) {
+      const at = this.axisOf(entry, line);
+      if (!at) return "Fixed: not swept. Choose an axis to sweep this setting.";
+      return `Swept on axis ${at.index + 1}${at.enabled ? "" : " (turned off)"}. Choose another axis, or Fixed.`;
+    },
+    pickAxis(entry, line, key) {
+      const to = key === "fixed" ? null : key === "new" ? "new" : Number(key);
+      this.editors.assignAxis(entry, line, to);
     },
     // A line's name commit; a row being re-rendered away can still blur, so check it is still there.
     renameLine(entry, line, text) {
       if (!entrySettings(entry).some((l) => l.key === line.key)) return;
       this.message = "";
+      const before = this.editors.lineSnapshot(entry);
       const outcome = renameSetting(entry, line, text);
+      if (outcome === "changed") this.editors.syncSweep(entry, before, { [line.name.toLowerCase()]: settingName(text).toLowerCase() });
       if (outcome === "duplicate") this.message = `${String(targetOf(entry)).trim() || "This entry"} already has ${String(text).trim()}`;
       else if (outcome === "refused" && !line.fixed) this.message = `${line.label || line.name} needs its name: remove the setting instead.`;
     },
@@ -844,8 +934,18 @@ export const ParameterGrid = {
     },
     setText(entry, line, text) { setSettingText(entry, line, text); },
     setAc(entry, field, text) { setSettingAc(entry, field, text); },
-    removeLine(entry, line) { this.message = ""; removeSetting(entry, line); },
-    removeEntry(index) { this.message = ""; this.$emit("edit", (list) => list.splice(index, 1)); },
+    removeLine(entry, line) {
+      this.message = "";
+      const before = this.editors.lineSnapshot(entry).filter((l) => l.name === line.name.toLowerCase());
+      removeSetting(entry, line);
+      this.editors.syncSweep(entry, before);
+    },
+    removeEntry(index) {
+      this.message = "";
+      const before = this.editors.lineSnapshot(this.entries[index]);
+      this.$emit("edit", (list) => list.splice(index, 1));
+      this.editors.syncSweep(null, before);
+    },
     // The add row: the picked suggestion's kind, else the netlist's, else a .param.
     addEntry(text) {
       this.message = "";
@@ -910,7 +1010,7 @@ export const ParameterGrid = {
               <Combo model-value="" :options="editors.settingNameOptions(entry, null)" placeholder="+ param" :label="'Add param to' + (label(entry) || ' entry')"
                      commit-on-blur revert-on-escape @commit="addLine(entry, $event)" />
             </span>
-            <span class="pcell peq"></span><span class="pcell pvalue"></span><span class="pcell premove"></span>
+            <span class="pcell peq"></span><span class="pcell pvalue"></span><span class="pcell paxis"></span><span class="pcell premove"></span>
           </template>
           <template v-else>
             <span class="pcell pname">
@@ -932,6 +1032,11 @@ export const ParameterGrid = {
               </template>
               <input v-else :value="text(entry, line)" @input="setText(entry, line, $event.target.value)" placeholder="setting"
                      :aria-label="'Setting ' + line.name + (label(entry) ? ' of' + label(entry) : '')">
+            </span>
+            <span class="pcell paxis">
+              <MenuButton :label="axisLabel(entry, line)" :title="axisTitle(entry, line)" :items="axisItems()"
+                          :button-class="{ 'axis-cell': true, swept: !!axisOf(entry, line), off: axisOf(entry, line) && !axisOf(entry, line).enabled }"
+                          @pick="pickAxis(entry, line, $event)">{{ axisOf(entry, line) ? axisOf(entry, line).index + 1 : "" }}</MenuButton>
             </span>
             <span class="pcell premove">
               <button v-if="!line.fixed" type="button" @click="removeLine(entry, line)" :title="'Remove setting ' + (line.label || line.name)" :aria-label="'Remove setting ' + (line.label || line.name)"><Icon name="remove"/></button>
@@ -1318,7 +1423,92 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   }
   const noticeFor = (source) => (importNotice.value && importNotice.value.source === source ? importNotice.value.text : "");
 
+  // --- sweeps: each swept setting is a grid line (see sweep.js for the keys and edits) ---
+  // The key of an entry's line; `name` stands in for the entry's target (its text before an edit).
+  const keyOfLine = (entry, line, name) => sw.lineKey(kindLetter(entry), String(name ?? targetOf(entry)).trim(), line);
+  // Every key a line of the study sets, in grid order.
+  const allLineKeys = () => (study.value.parameters || []).filter(plainObject).flatMap((e) => entrySettings(e).map((l) => keyOfLine(e, l)));
+  // The axis a grid line is on, as { index, enabled }, or null when it is fixed. Only the first line in
+  // grid order with a key is linked, so a duplicate entry shows no axis.
+  function axisOfLine(entry, line) {
+    const sweep = study.value && study.value.sweep;
+    if (!Array.isArray(sweep) || !sweep.length) return null;
+    const key = keyOfLine(entry, line);
+    for (const other of study.value.parameters || []) {
+      if (!plainObject(other)) continue;
+      if (toRaw(other) === toRaw(entry)) break;
+      if (entrySettings(other).some((l) => keyOfLine(other, l) === key)) return null;
+    }
+    const at = sw.findTarget(sweep, key);
+    return at ? { index: at.axis, enabled: sw.isEnabled(sweep[at.axis]) } : null;
+  }
+  // The axis menu's choices for a line: each axis (with its column names), then new axis, then fixed.
+  function axisChoices() {
+    const sweep = (study.value && study.value.sweep) || [];
+    return [
+      ...sweep.map((axis, i) => ({ to: i, label: `Axis ${i + 1}`, note: (axis.targets || []).map(sw.columnName).join(", ") })),
+      { to: "new", label: "New axis", note: "" },
+      { to: null, label: "Fixed", note: "" },
+    ];
+  }
+  // The netlist's value for a line's setting, or null: a .param's definition, a part's value, a
+  // part or model param. A source's dc and ac have none.
+  function netlistNominal(entry, line) {
+    const kind = kindLetter(entry);
+    if (kind === "P") return paramDefValue(entry.param);
+    if (kind === "E" && line.slot === "value") return partValue(entry.ref);
+    if (line.slot !== "param") return null;
+    const values = partValues(entry) || {};
+    const key = Object.keys(values).find((k) => sameName(k, line.name));
+    return key === undefined ? null : values[key];
+  }
+  // A line's value as one sweep value: its text, or an AC value's magnitude.
+  function lineNominal(entry, line) {
+    const v = settingText(entry, line);
+    if (v === undefined || v === null) return "";
+    return typeof v === "object" ? acPart(v, "mag") : String(v);
+  }
+  // Puts a line on axis `to` (an index, "new", or null for fixed); an empty value is filled from the netlist first.
+  function assignAxis(entry, line, to) {
+    if (to !== null && isBlank(lineNominal(entry, line))) {
+      const value = netlistNominal(entry, line);
+      if (value !== null) {
+        if (line.slot === "ac" && kindLetter(entry) === "E") setSettingAc(entry, "mag", value);
+        else setSettingText(entry, line, value);
+      }
+    }
+    sw.assignLine(study.value, sw.targetForLine(kindLetter(entry), String(targetOf(entry)).trim(), line), to, lineNominal(entry, line));
+    if (to === "new") markNewAxis(study.value.sweep[study.value.sweep.length - 1]);
+  }
+  const lineSnapshot = sweepSnapshot;
+  const syncSweep = (entry, before, renamed) => { if (study.value) syncSweepLines(study.value, entry, before, renamed); };
+  // The Sweep section's view of the study.
+  const sweepUnlinked = () => sw.unlinkedTargets(study.value && study.value.sweep, study.value ? allLineKeys() : []);
+  // Adds the grid line an unlinked target names: to the study's entry for its target, else a new entry.
+  function linkTarget(target) {
+    const kind = "model" in target ? "M" : "ref" in target ? "E" : "P";
+    const name = kind === "M" ? target.model : kind === "E" ? target.ref : target.param;
+    editParameters((list) => {
+      let entry = list.find((e) => plainObject(e) && kindLetter(e) === kind && sameName(String(targetOf(e)).trim(), name));
+      if (!entry) { list.push(newEntry(kind, name)); entry = list[list.length - 1]; }
+      const setting = kind === "P" ? "value" : kind === "M" ? target.param : target.field || target.param;
+      if (kind !== "P") {
+        const exists = entrySettings(entry).some((l) => sw.lineKey(kind, name, l) === sw.targetKey(target));
+        if (!exists) {
+          if (kind === "E" && target.field) entry[target.field] = "";
+          else entry.params = { ...paramsOf(entry), [setting]: "" };
+        }
+      }
+      const line = entrySettings(entry).find((l) => sw.lineKey(kind, name, l) === sw.targetKey(target));
+      if (line && isBlank(lineNominal(entry, line))) {
+        const value = netlistNominal(entry, line);
+        if (value !== null) setSettingText(entry, line, value);
+      }
+    });
+  }
+
   return {
+    keyOfLine, axisOfLine, axisChoices, assignAxis, lineSnapshot, syncSweep, sweepUnlinked, linkTarget, netlistNominal,
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
     probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, partValue, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, modelOptions, paramNameOptions, editProbes, isSource,
@@ -1394,3 +1584,146 @@ export function useSimulatorEditor({ config, choices }) {
   }
   return { compat, setCompatibility, options, optionText, setOption, addOption, renameOption, removeOption, simulatorSummary };
 }
+
+// The study's sweep, one block per axis in order: handle | enabled | number | name | mode | range or
+// count | remove, then a values table for a list (one column per target, one row per point). Edits
+// change `study.sweep` in place (sweep.js); which settings are on which axis is chosen in the
+// parameter grid's axis cells. `editors` is useStudyEditors' result (unlinked targets, linkTarget).
+const axisIds = new WeakMap();
+let nextAxisId = 1;
+const MODES = [["lin", "lin"], ["log", "log"], ["step", "step"], ["list", "list"]];
+// Axes made in this session through "New axis": they start open; every other axis starts folded.
+const newAxes = new WeakSet();
+export const markNewAxis = (axis) => { if (axis) newAxes.add(toRaw(axis)); };
+export const SweepEditor = {
+  components: { Icon },
+  props: { study: { type: Object, required: true }, editors: { type: Object, required: true } },
+  data() { return { drag: null, open: {} }; },
+  created() {
+    this.rowDrag = createRowDrag(this, {
+      container: () => this.$el,
+      rows: () => [...this.$el.querySelectorAll(":scope > .saxis")],
+      count: () => this.axes.length,
+      move: (from, to) => moveEntry(this.study.sweep, from, to),
+    });
+  },
+  beforeUnmount() { this.rowDrag.end(); },
+  computed: {
+    axes() { return Array.isArray(this.study.sweep) ? this.study.sweep : []; },
+    clashes() { return sw.nameClashes(this.study); },
+    unlinked() {
+      const out = {};
+      for (const u of this.editors.sweepUnlinked()) out[`${u.axis}:${u.target}`] = u;
+      return out;
+    },
+  },
+  methods: {
+    MODES: () => MODES,
+    idOf(axis) {
+      const raw = toRaw(axis);
+      if (!axisIds.has(raw)) axisIds.set(raw, nextAxisId++);
+      return axisIds.get(raw);
+    },
+    enabled: sw.isEnabled,
+    mode: sw.axisMode,
+    columnName: sw.columnName,
+    generatedName: sw.generatedName,
+    summary: sw.axisSummary,
+    shown: sw.displayValue,
+    rows(axis) {
+      const values = Array.isArray(axis.values) ? axis.values : [];
+      return axis.targets.length <= 1 ? values.map((v) => [v]) : values.map((r) => (Array.isArray(r) ? r : [r]));
+    },
+    isOpen(axis) { const id = this.idOf(axis); return id in this.open ? this.open[id] : newAxes.has(toRaw(axis)); },
+    toggleOpen(axis) { this.open = { ...this.open, [this.idOf(axis)]: !this.isOpen(axis) }; },
+    zipLabel(axis) { return axis.targets.map(sw.columnName).join(", "); },
+    clash(a, t) { return this.clashes[`${a}:${t}`] || ""; },
+    unlinkedAt(a, t) { return this.unlinked[`${a}:${t}`] || null; },
+    nameTitle(a, t, target) {
+      if (this.clash(a, t)) return this.clash(a, t);
+      if (this.unlinkedAt(a, t)) return `No parameter sets ${sw.columnName(target)}; add one so its nominal value is shown.`;
+      return `Column name (default ${sw.generatedName(target)})`;
+    },
+    setName(target, event) { sw.setTargetName(target, event.target.value); event.target.value = target.name || ""; },
+    setEnabled(axis, event) { sw.setEnabled(axis, event.target.checked); },
+    setMode(axis, event) { sw.setMode(axis, event.target.value); },
+    rangeValue(axis, key) { return this.shown(axis[key]); },
+    rangeBad: sw.rangeFieldBad,
+    setRange(axis, key, event) { sw.setRangeField(axis, key, event.target.value); event.target.value = this.rangeValue(axis, key); },
+    listText: sw.listText,
+    listBad(axis) { return !Array.isArray(axis.values) || !axis.values.length; },
+    setList(axis, event) { sw.setListText(axis, event.target.value); event.target.value = sw.listText(axis); },
+    setItem(axis, row, column, event) { sw.setItem(axis, row, column, event.target.value); },
+    addPoint(axis) { sw.addRow(axis); },
+    removeRow(axis, row) { sw.removeRow(axis, row); },
+    removeAxis(a) { sw.removeAxis(this.study, a); },
+    link(target) { this.editors.linkTarget(target); },
+    handleKey(a, event) {
+      const axis = this.axes[a];
+      if (this.rowDrag.key(a, event)) this.$nextTick(() => { const el = this.$el.querySelector(`[data-axis-id="${this.idOf(axis)}"] .phandle`); if (el) el.focus(); });
+    },
+    startDrag(a, event) { this.rowDrag.start(a, event); },
+  },
+  template: `<div class="sweep-editor" role="group" aria-label="Sweep">
+      <div v-if="!axes.length" class="sweep-empty">Choose an axis in a parameter's axis cell to sweep it.</div>
+      <div v-for="(axis, a) in axes" :key="idOf(axis)" class="saxis" :data-axis-id="idOf(axis)"
+           :class="{ off: !enabled(axis), dragged: drag && drag.active && drag.from === a }">
+        <div class="saxis-head">
+          <button type="button" class="phandle" title="Drag to reorder" :aria-label="'Move axis ' + (a + 1)"
+                  @pointerdown="startDrag(a, $event)" @keydown="handleKey(a, $event)"><Icon name="drag_indicator"/></button>
+          <input type="checkbox" class="saxis-on" :checked="enabled(axis)" :aria-label="'Enable axis ' + (a + 1)"
+                 :title="enabled(axis) ? 'Turn this axis off (its settings stay at their values)' : 'Turn this axis on'" @change="setEnabled(axis, $event)">
+          <span class="saxis-num">{{ a + 1 }}</span>
+          <span v-if="axis.targets.length === 1" class="saxis-name" :class="{ warn: !!clash(a, 0) || !!unlinkedAt(a, 0) }">
+            <input :value="axis.targets[0].name || ''" :placeholder="generatedName(axis.targets[0])" :title="nameTitle(a, 0, axis.targets[0])"
+                   :aria-label="'Column name of ' + generatedName(axis.targets[0])" @change="setName(axis.targets[0], $event)">
+            <button v-if="unlinkedAt(a, 0)" type="button" class="link-target" title="Add parameter" aria-label="Add parameter"
+                    @click="link(axis.targets[0])"><Icon name="add_circle"/></button>
+          </span>
+          <span v-else class="saxis-zip" :title="'Zipped: ' + zipLabel(axis) + ' move together, one row per point'">{{ zipLabel(axis) }}</span>
+          <span v-if="!isOpen(axis)" class="saxis-summary" :title="summary(axis)">{{ summary(axis) }}</span>
+          <button type="button" class="saxis-fold" :aria-expanded="isOpen(axis) ? 'true' : 'false'"
+                  :title="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)" :aria-label="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)"
+                  @click="toggleOpen(axis)"><Icon :name="isOpen(axis) ? 'collapse_content' : 'expand_content'"/></button>
+          <button type="button" class="saxis-remove" :title="'Remove axis ' + (a + 1)" :aria-label="'Remove axis ' + (a + 1)" @click="removeAxis(a)"><Icon name="delete"/></button>
+        </div>
+        <div v-if="isOpen(axis) && axis.targets.length === 1" class="saxis-edit">
+          <select class="saxis-mode" :value="mode(axis)" :aria-label="'Values of axis ' + (a + 1)" @change="setMode(axis, $event)">
+            <option v-for="[m, text] in MODES()" :key="m" :value="m">{{ text }}</option>
+          </select>
+          <span v-if="mode(axis) === 'list'" class="slist" :class="{ warn: listBad(axis) }">
+            <input :value="listText(axis)" placeholder="values, separated by commas" :aria-label="'Values of ' + columnName(axis.targets[0])"
+                   title="Values, separated by commas (SPICE numbers such as 10k are fine)" @change="setList(axis, $event)">
+          </span>
+          <template v-else>
+            <span v-for="key in (mode(axis) === 'step' ? ['start', 'stop', 'step'] : ['start', 'stop', 'num'])" :key="key"
+                  class="srange" :class="{ snum: key === 'num', warn: rangeBad(axis, key) }">
+              <input :value="rangeValue(axis, key)" :placeholder="key" :aria-label="key"
+                     :title="key === 'num' ? 'num: how many values, a whole number of at least 2' : key" @change="setRange(axis, key, $event)">
+            </span>
+          </template>
+        </div>
+        <div v-if="isOpen(axis) && axis.targets.length > 1" class="svalues">
+          <div class="svrow svhead">
+            <span v-for="(target, t) in axis.targets" :key="t" class="svcell" :class="{ warn: !!clash(a, t) || !!unlinkedAt(a, t) }">
+              <input :value="target.name || ''" :placeholder="generatedName(target)" :title="nameTitle(a, t, target)"
+                     :aria-label="'Column name of ' + generatedName(target)" @change="setName(target, $event)">
+              <button v-if="unlinkedAt(a, t)" type="button" class="link-target" title="Add parameter" aria-label="Add parameter" @click="link(target)"><Icon name="add_circle"/></button>
+            </span>
+            <span class="svremove"></span>
+          </div>
+          <div v-for="(row, r) in rows(axis)" :key="r" class="svrow">
+            <span v-for="(item, t) in row" :key="t" class="svcell" :class="{ warn: shown(item).trim() === '' }">
+              <input :value="shown(item)" :aria-label="'Value ' + (r + 1) + ' of ' + columnName(axis.targets[t] || axis.targets[0])" @change="setItem(axis, r, t, $event)">
+            </span>
+            <span class="svremove"><button type="button" :title="'Remove row ' + (r + 1)" :aria-label="'Remove row ' + (r + 1)" @click="removeRow(axis, r)"><Icon name="remove"/></button></span>
+          </div>
+          <div class="svrow svadd">
+            <span class="svcell"><button type="button" class="svadd-point" @click="addPoint(axis)">+ point</button></span>
+            <span class="svremove"></span>
+          </div>
+        </div>
+      </div>
+      <div v-if="drag && drag.active && drag.to !== null" class="drop-bar" :style="{ top: drag.barY + 'px' }"></div>
+    </div>`,
+};

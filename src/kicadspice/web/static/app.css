@@ -216,6 +216,14 @@ h4 { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); 
 .peq { flex: 0 0 10px; justify-content: center; color: var(--muted); }
 .pvalue { flex: 1 1 0; gap: 2px; border-radius: 4px; }
 .premove { flex: 0 0 20px; }
+.paxis { flex: 0 0 20px; justify-content: center; }
+.menu-button { display: inline-flex; }
+/* The axis cell: blank while the setting is fixed, else its sweep axis number (dimmed while that axis is off). */
+.axis-cell { width: 18px; height: 16px; padding: 0; border: 1px solid var(--muted); border-radius: 4px; background: var(--chip);
+  color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; }
+.axis-cell:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
+.axis-cell.swept { border-style: solid; border-color: var(--accent); color: var(--accent); background: transparent; }
+.axis-cell.swept.off { opacity: .45; }
 .pcell .combo { flex: 1 1 auto; min-width: 0; display: block; }
 .pcell input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; border-color: transparent; background: transparent;
   padding: 2px 4px; font-size: 12px; color: var(--text); text-overflow: ellipsis; }
@@ -446,3 +454,42 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
   .status.running .icon { transform-origin: center; animation: spin 1s linear infinite; }
   .drop-gap { animation: gap-open .12s ease-out; }
 }
+
+/* Sweep section: one block per axis (handle | on | number | name | mode | range | count | remove), then a
+   values table for a list. 12px, thin separators, as in the parameter grid. */
+.section-bar .section-summary.warn { color: var(--warn-text); opacity: 1; }
+.sweep-editor { position: relative; font-size: 12px; }
+.sweep-empty { color: var(--muted); padding: 2px 0 4px; }
+.saxis { border-bottom: 1px solid var(--border); padding: 1px 0; }
+.saxis.dragged { opacity: .4; }
+.saxis.off .saxis-head > :not(.saxis-on):not(.phandle):not(.saxis-remove):not(.saxis-fold), .saxis.off .saxis-edit, .saxis.off .svalues { opacity: .45; }
+.saxis-head, .saxis-edit, .svrow { display: flex; align-items: center; gap: 2px; min-height: 22px; }
+.saxis-edit { margin: 0 0 2px 38px; }
+.saxis-on { margin: 0 2px; }
+.saxis-num { flex: 0 0 14px; text-align: center; font-weight: 600; color: var(--accent); }
+.saxis-name, .svcell, .slist, .srange { flex: 1 1 0; min-width: 0; display: flex; align-items: center; position: relative; border-radius: 4px; }
+.saxis-head input:not([type="checkbox"]), .saxis-edit input, .svcell input { width: 100%; min-width: 0; box-sizing: border-box; border-color: transparent; background: transparent;
+  padding: 2px 4px; font-size: 12px; color: var(--text); text-overflow: ellipsis; }
+.saxis-head input:not([type="checkbox"]):hover, .saxis-edit input:hover, .svcell input:hover { border-color: var(--border); }
+.saxis-name.warn input, .svcell.warn input, .slist.warn input, .srange.warn input { background: var(--warn-bg); color: var(--warn-text); }
+.saxis-mode { flex: none; font-size: 12px; padding: 0 2px; color: var(--text); }
+.saxis-edit .saxis-mode, .saxis-edit input { height: 22px; box-sizing: border-box; }
+.saxis-edit .srange { flex: 1 1 0; }
+.saxis-edit .srange.snum { flex-grow: .6; }
+.saxis-edit .srange input, .saxis-edit .slist input { border-color: var(--border); }
+/* Focus as in the dense tables: inside the field's own box, no outer ring; warning fields keep their colour. */
+.sweep-editor input:not([type="checkbox"]):focus, .sweep-editor select:focus {
+  outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.sweep-editor .warn input:focus { background: var(--warn-bg); }
+.saxis-head .saxis-name { min-width: 80px; }
+.saxis-zip { flex: 1 1 0; min-width: 80px; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+.saxis-summary { flex: 0 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; font-size: 12px; }
+.saxis-remove, .saxis-fold, .svremove button, .link-target, .svadd-point { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
+  display: inline-flex; align-items: center; gap: 2px; }
+.saxis-remove:hover:not(:disabled), .saxis-fold:hover:not(:disabled), .svremove button:hover:not(:disabled), .link-target:hover:not(:disabled),
+  .svadd-point:hover:not(:disabled) { background: transparent; color: var(--text); }
+.link-target { position: absolute; right: 3px; color: var(--warn-text); }
+.svalues { margin: 0 0 2px 38px; }
+.svremove { flex: 0 0 20px; display: inline-flex; justify-content: center; }
+.svhead .svcell input { font-weight: 600; }

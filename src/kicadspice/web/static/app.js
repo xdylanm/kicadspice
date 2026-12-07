@@ -1,8 +1,9 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, useStudyEditors, useSimulatorEditor, withoutBlankParameters,
+import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, useStudyEditors, useSimulatorEditor, withoutBlankParameters, sweptBlankError,
   analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
+import { pointSummary, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
@@ -34,7 +35,7 @@ const GROUND_NETS = new Set(["gnd", "0"]);
 const PANELS_KEY = "kicadspice:panels";
 // Config panel sections the user collapsed, remembered per browser (not per study or project).
 const SECTIONS_KEY = "kicadspice:sections";
-const SECTION_IDS = ["analysis", "probes", "parameters", "sources"];
+const SECTION_IDS = ["analysis", "probes", "parameters", "sweep", "sources"];
 function loadCollapsedSections() {
   const stored = loadJSON(SECTIONS_KEY, []);
   return Array.isArray(stored) ? stored.filter((id) => SECTION_IDS.includes(id)) : [];
@@ -72,7 +73,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -230,6 +231,12 @@ const App = {
             <template #actions><CopyFrom label="Copy parameters from" :candidates="parameterCopyCandidates" @pick="copyInto('parameters', copyParameters, $event)" /></template>
           <ParameterGrid :entries="study.parameters || []" :editors="parameterEditors" @edit="editParameters" />
           <CopyPrompt v-if="copyPrompt && copyPrompt.section === 'parameters'" :prompt="copyPrompt" @close="copyPrompt = null" />
+          </ConfigSection>
+
+          <ConfigSection id="sweep" title="Sweep" :summary="sweepSummary(study).text" :summary-warn="sweepSummary(study).warn"
+            :summary-title="sweepSummary(study).warn ? sweepSummary(study).text + ': a sweep of more than ' + POINT_LIMIT + ' points needs --force-sweep to run.' : ''"
+            :collapsed="collapsedSections.has('sweep')" @toggle="toggleSection">
+          <SweepEditor :study="study" :editors="parameterEditors" />
           </ConfigSection>
 
           <ConfigSection id="sources" title="Test harness sources" :summary="sourcesSummary(study)" :collapsed="collapsedSections.has('sources')" @toggle="toggleSection">
@@ -567,6 +574,8 @@ const App = {
     }
 
     async function save(overwrite = false) {
+      const blank = sweptBlankError(config.value);
+      if (blank) { message.value = blank; return false; }
       try {
         const saved = await api("PUT", "/api/projects/config" + query(selectedPath.value),
           { config: withoutBlankParameters(config.value), version: version.value, overwrite });
@@ -704,7 +713,7 @@ const App = {
     window.addEventListener("beforeunload", (event) => { if (dirty.value) { event.preventDefault(); event.returnValue = ""; } });
 
     return {
-      collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary,
+      collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary, sweepSummary: (st) => pointSummary(st.sweep), POINT_LIMIT,
       projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,

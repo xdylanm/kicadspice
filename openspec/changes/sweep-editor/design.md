@@ -71,10 +71,10 @@ v Parameters                                           (4)
      + new
 
 v Sweep                             3 x 11 x 2 = 66 points
-  :: [x] 1  vin             list               3 pts  del
-            -5 | 0 | 5   (expand)
-  :: [x] 2  pos_____        lin  0  1  num 11  11 pts del
-  :: [ ] 3  (dimmed)                            2 pts del
+  :: [x] 1  vin   list: -5, 0, 5 3pts             [edit] del
+  :: [x] 2  pos_____                              [fold] del
+            [lin v] [0      ] [1      ] [11  ]
+  :: [ ] 3  R5, R6  2pts                          [fold] del
             | R5       | R6       |
             | 10k      | 10k      | x
             | 4.7k     | 22k      | x
@@ -83,7 +83,8 @@ v Sweep                             3 x 11 x 2 = 66 points
 
 - The axis cell is narrow (about 2 characters) and sits before the remove button, so the existing columns keep their widths.
 - The Sweep section reuses `createRowDrag` for reordering axes, and the dense-table styles for the values tables, as the probe and source tables do.
-- A one-target axis's name input is on its first row. A zipped axis's names are its table's column headers.
+- Each axis is one header row (handle, checkbox, number, name, summary while folded, fold, delete) with its value editing folded below, so the name input keeps its width in a narrow panel. Axes start folded on load; one made with "New axis" starts open. A one-target list is one comma-separated input; a zipped axis's names are its table's column headers.
+- Numbers smaller than 1e-2 are shown in scientific notation, so a range written out as a list stays readable (`1e-4`, not `0.0001`).
 
 ### 6. Nominal fill
 
@@ -111,5 +112,5 @@ In `sweep.py`:
 - **The JS and Python expansions could drift** (for example SPICE suffix parsing or rounding at the step tolerance). → The shared-case test from decision 4 runs both on the same inputs, including edge cases (a negative step, a `stop` that the step overshoots slightly, `1Meg` versus `1m`).
 - **A rename path could miss its hook**, leaving a target unlinked after a rename. → It fails visibly: the unlinked warning and its "Add parameter" action. Tests cover each of the five paths.
 - **Duplicate entries** (two grid entries with the same target, which the grid allows) both match one target. → The first line in grid order is the linked one; the duplicate shows an empty axis cell. This is acceptable for a case the grid already treats as unusual.
-- **Long lists make the panel tall.** → Lists of more than 4 rows are collapsed by default.
+- **Long lists make the panel tall.** → A one-target list is one comma-separated input, and axes start folded to a one-line summary.
 - **All-disabled runs unswept.** A user might expect a single-point Parquet file instead. → This is documented, and it matches what "run nominal" will mean in `sweep-runs`.

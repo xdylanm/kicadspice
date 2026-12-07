@@ -1405,7 +1405,7 @@ def test_config_sections_order_and_title_bars():
     import re
     app = _static("app.js")
     sections = re.findall(r'<ConfigSection[^>]*\bid="(\w+)"', app)
-    assert sections == ["analysis", "probes", "parameters", "sources"]
+    assert sections == ["analysis", "probes", "parameters", "sweep", "sources"]
     assert "<h3>" not in app[app.index('<div class="config-body">'):app.index("</aside>", app.index('<div class="config-body">'))].split("v-else-if=\"study.sources")[0]
     editors = _static("editors.js")
     section = editors[editors.index("export const ConfigSection"):]
@@ -1428,7 +1428,8 @@ def test_collapsed_sections_are_remembered_per_browser():
 
 def test_copy_from_is_an_icon_menu():
     editors = _static("editors.js")
-    copy = editors[editors.index("export const CopyFrom"):editors.index("export const ConfigSection")]
+    # the menu itself is MenuButton, which CopyFrom (and the parameter grid's axis cell) use
+    copy = editors[editors.index("export const MenuButton"):editors.index("export const ConfigSection")]
     assert '<Icon name="content_copy"/>' in copy and 'aria-haspopup="menu"' in copy and 'role="menu"' in copy and 'role="menuitem"' in copy
     assert '<span v-if="candidates.length"' in copy and "<select" not in copy
     for key in ["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Escape", "Tab"]:
@@ -1924,3 +1925,52 @@ def test_run_study_without_sweep_has_no_notice(root):
 def test_values_and_wave_tiles_show_run_notice():
     source = (Path(projects.__file__).parent / "static" / "workspace.js").read_text()
     assert source.count("resultOf(tile).notice }}") == 2
+
+
+@needs_node
+def test_sweep_edited_in_ui_round_trips(client, root, tmp_path):
+    """A sweep built with the editor's own edits saves through the API, and kicadspice run accepts it."""
+    import subprocess
+
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    study = loaded["config"]["studies"][0]
+    study["parameters"] = [{"ref": "R1", "value": "1k"}, {"ref": "R2", "value": "1k"}, {"param": "gain", "value": "2"}]
+    script = tmp_path / "edit.mjs"
+    script.write_text(
+        "const m = await import(process.argv[2]);\n"
+        f"const s = {json.dumps(study)};\n"
+        "m.assignLine(s, { ref: 'R1', field: 'value' }, 'new', '1k');\n"
+        "m.setMode(s.sweep[0], 'log'); m.setRangeField(s.sweep[0], 'start', '1k');\n"
+        "m.setRangeField(s.sweep[0], 'stop', '100k'); m.setRangeField(s.sweep[0], 'num', '3');\n"
+        "m.assignLine(s, { ref: 'R2', field: 'value' }, 0, '1k');\n"          # zipped: the range becomes a list
+        "m.setItem(s.sweep[0], 2, 1, '47k');\n"
+        "m.setTargetName(s.sweep[0].targets[1], 'Rlow');\n"
+        "m.assignLine(s, { param: 'gain' }, 'new', '2'); m.addRow(s.sweep[1], ['{2*gain}']);\n"
+        "m.setEnabled(s.sweep[1], false);\n"
+        "console.log(JSON.stringify(s));\n"
+    )
+    sweep_js = Path(projects.__file__).parent / "static" / "sweep.js"
+    edited = json.loads(subprocess.run(["node", str(script), sweep_js.as_uri()], capture_output=True, text=True, check=True).stdout)
+    loaded["config"]["studies"][0] = edited
+    saved = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": loaded["config"], "version": loaded["version"]})
+    assert saved.status_code == 200, saved.text
+    written = json.loads(config_file(root).read_text())["studies"][0]["sweep"]
+    assert written == [
+        {"targets": [{"ref": "R1", "field": "value"}, {"ref": "R2", "field": "value", "name": "Rlow"}],
+         "values": [[1000, "1k"], [10000, "1k"], [100000, "47k"]]},
+        {"targets": [{"param": "gain"}], "values": [2, "{2*gain}"], "enabled": False},
+    ]
+    reloaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()["config"]
+    cli.validate_config(reloaded)
+    from kicadspice import sweep
+
+    assert sweep.point_count(written) == 3
+    assert sweep.sweep_targets(written) == written[0]["targets"]
+
+
+def test_sweep_range_error_comes_back_from_save(client, root):
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    loaded["config"]["studies"][0]["sweep"] = [{"targets": [{"param": "a"}], "start": 1, "stop": 0, "step": 0.5}]
+    response = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": loaded["config"], "version": loaded["version"]})
+    assert response.status_code == 422
+    assert "points away from 'stop'" in response.json()["error"]
