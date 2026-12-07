@@ -623,10 +623,81 @@ def _documented_sweep_studies():
 
 def test_documented_sweep_examples_are_valid():
     studies = _documented_sweep_studies()
-    assert len(studies) == 3
+    assert len(studies) == 4
     validate_config({"project": "x.kicad_sch", "studies": studies})
     counts = {study["id"]: sweep.point_count(study["sweep"]) for study in studies}
-    assert counts == {"wiper": 11, "nested": 18, "load": 5}
+    assert counts == {"wiper": 11, "nested": 18, "load": 5, "pos_only": 3}
     nested = sweep.expand_points(studies[1]["sweep"])
     assert nested[:3] == [("0", "-5", "10k", "10k"), ("0", "-5", "4.7k", "22k"), ("0", "0", "10k", "10k")]
     assert sweep.axis_values(studies[2]["sweep"][0]) == [("100",), ("1000",), ("10000",), ("100000",), ("1000000",)]
+
+
+# --- disabled axes (sweep-editor) -----------------------------------------------------------------
+
+
+def test_enabled_must_be_boolean():
+    with pytest.raises(ConfigError, match=r"'Swept'.*'enabled' 'no' that must be true or false"):
+        _validate([_axis(values=[1], enabled="no")])
+
+
+def test_disabled_axis_still_validated():
+    with pytest.raises(ConfigError, match="zero"):
+        _validate([_axis(values=[1]), {**_axis(start=0, stop=1, step=0), "enabled": False}])
+
+
+def test_disabled_axis_names_count_for_clashes():
+    with pytest.raises(ConfigError, match="'a'"):
+        _validate([_axis(values=[1]), {**_axis(values=[2]), "enabled": False}])
+
+
+def test_disabled_axis_left_out_of_points():
+    sweep_value = [
+        {"targets": [{"param": "a"}], "values": [1, 2]},
+        {"targets": [{"param": "b"}], "values": [10, 20, 30], "enabled": False},
+    ]
+    _validate(sweep_value)
+    assert sweep.point_count(sweep_value) == 2
+    assert sweep.sweep_targets(sweep_value) == [{"param": "a"}]
+    assert sweep.expand_points(sweep_value) == [("1",), ("2",)]
+
+
+def test_disabled_axis_run_has_no_column(tmp_path, capsys, fake_points):
+    sweep_value = [
+        {"targets": [{"param": "a"}], "values": [1, 2]},
+        {"targets": [{"param": "b"}], "values": [10, 20, 30], "enabled": False},
+    ]
+    study = _study(parameters=[{"param": "b", "value": "5"}], sweep=sweep_value)
+    config = _fake_config(tmp_path, [study])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 0
+    assert fake_points == [("1",), ("2",)]
+    table = pq.read_table(tmp_path / "o" / "swept_op.parquet")
+    assert table.column_names == ["point", "a", "/out"]
+    sidecar = json.loads((tmp_path / "o" / "swept_op.sweep.json").read_text())
+    assert sidecar["sweep"] == sweep_value
+    assert all(set(point["values"]) == {"a"} for point in sidecar["points"])
+
+
+def test_disabled_axis_not_counted_for_limit(tmp_path, capsys, fake_points):
+    sweep_value = [BIG_SWEEP[0], {**BIG_SWEEP[1], "enabled": False}]
+    config = _fake_config(tmp_path, [_study(sweep=sweep_value)])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 0
+    assert len(fake_points) == 11
+
+
+def test_all_axes_disabled_runs_unswept(tmp_path, capsys, fake_points, monkeypatch):
+    nominal = []
+    monkeypatch.setattr(cli, "run_operating_point",
+                        lambda *a, **k: nominal.append(a) or {"voltage": {"/out": 1.0}, "current": {}})
+    disabled = _study(sweep=[{**BIG_SWEEP[0], "enabled": False}])
+    plain = _study()
+    config = _fake_config(tmp_path, [disabled])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "a")]) == 0
+    text_a = capsys.readouterr().out
+    (tmp_path / "p").mkdir()
+    config_plain = _fake_config(tmp_path / "p", [plain])
+    assert main(["run", str(config_plain), "--sweep", "--output-dir", str(tmp_path / "b")]) == 0
+    text_b = capsys.readouterr().out
+    assert fake_points == [] and len(nominal) == 2
+    assert sorted(p.name for p in (tmp_path / "a").iterdir()) == sorted(p.name for p in (tmp_path / "b").iterdir())
+    assert "sweep:" not in text_a
+    assert text_a.replace(str(tmp_path / "a"), "") == text_b.replace(str(tmp_path / "b"), "")

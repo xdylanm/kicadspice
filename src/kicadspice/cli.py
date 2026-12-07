@@ -900,7 +900,7 @@ def report_run(
     effective_output_dir.mkdir(parents=True, exist_ok=True)
 
     simulator = data.get("simulator")
-    swept = {study["id"]: study for study in studies if sweep and "sweep" in study}
+    swept = {study["id"]: study for study in studies if sweep and has_active_sweep(study)}
     # Swept tran/ac studies write a Parquet table instead of per-probe CSVs.
     csv_names = plan_csv_names([study for study in studies if study["id"] not in swept])
     stems: dict[str, str] = {}
@@ -925,11 +925,19 @@ def report_run(
     return 1 if failed_point or any(result["status"] == "error" for result in results) else 0
 
 
+def has_active_sweep(study: dict[str, Any]) -> bool:
+    """Whether a validated study has a sweep with at least one enabled axis.
+
+    A study whose axes are all disabled runs as if it had no ``sweep``, even with ``--sweep``.
+    """
+    return any(axis.get("enabled", True) for axis in study.get("sweep") or [])
+
+
 def _check_point_limit(studies: list[dict[str, Any]]) -> None:
     """Refuse to run when a selected study's sweep has more points than the limit."""
     from kicadspice.sweep import POINT_LIMIT, point_count
 
-    over = [(study, point_count(study["sweep"])) for study in studies if "sweep" in study]
+    over = [(study, point_count(study["sweep"])) for study in studies if has_active_sweep(study)]
     over = [(study, count) for study, count in over if count > POINT_LIMIT]
     if over:
         listed = "\n".join(f"  {study['name']!r} ({study['id']}): {count} points" for study, count in over)

@@ -32,6 +32,7 @@ from kicadspice.cli import (
     simulate_ac,
     simulate_transient,
     spice_number,
+    has_active_sweep,
     study_file_stem,
 )
 from kicadspice.harness import netlistmod_ready
@@ -120,6 +121,8 @@ def _axis_problem(axis: Any) -> str | None:
     for target in targets:
         if problem := _target_problem(target):
             return problem
+    if "enabled" in axis and not isinstance(axis["enabled"], bool):
+        return f"has an 'enabled' {axis['enabled']!r} that must be true or false"
     forms = [form for form in VALUE_FORMS if form in axis]
     if len(forms) != 1:
         found = f" (it has {', '.join(repr(f) for f in forms)})" if forms else ""
@@ -261,18 +264,24 @@ def axis_length(axis: dict[str, Any]) -> int:
     return len(axis_values(axis))
 
 
+def active_axes(sweep: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The axes of a validated sweep that take part in its points: those without ``"enabled": false``."""
+    return [axis for axis in sweep if axis.get("enabled", True)]
+
+
 def point_count(sweep: list[dict[str, Any]]) -> int:
-    return math.prod(axis_length(axis) for axis in sweep)
+    """The number of points of a validated sweep, counting its enabled axes only."""
+    return math.prod(axis_length(axis) for axis in active_axes(sweep))
 
 
 def sweep_targets(sweep: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every target of a validated sweep, in axis then target order."""
-    return [target for axis in sweep for target in axis["targets"]]
+    """Every target of a validated sweep's enabled axes, in axis then target order."""
+    return [target for axis in active_axes(sweep) for target in axis["targets"]]
 
 
 def expand_points(sweep: list[dict[str, Any]]) -> list[tuple[str, ...]]:
     """Each point's netlist text for every target (in ``sweep_targets`` order), first axis outermost."""
-    per_axis = [axis_values(axis) for axis in sweep]
+    per_axis = [axis_values(axis) for axis in active_axes(sweep)]
     return [tuple(value for part in combination for value in part) for combination in itertools.product(*per_axis)]
 
 
@@ -363,7 +372,7 @@ def iter_points(
 
 def plan_sweep_stems(studies: list[dict[str, Any]]) -> dict[str, str]:
     """File stem of each swept study, keyed by id; a stem two studies would share gets ``_<id>`` on each."""
-    swept = [study for study in studies if "sweep" in study]
+    swept = [study for study in studies if has_active_sweep(study)]
     counts: dict[str, int] = {}
     for study in swept:
         counts[study_file_stem(study)] = counts.get(study_file_stem(study), 0) + 1
