@@ -59,9 +59,20 @@
 - [x] 4.3 Add the download menu to the values tile (Parquet, Sidecar, and CSV for `op`), enabled once the run has ended with at least one point.
   - Verify in the browser that each download saves the CLI's file name, and that a cancelled run's sidecar lists only the points that ran.
 
-## 5. Docs and checks
+## 5. Run and Run sweep
 
-- [x] 5.1 Update `docs/usage.md`. "Editing sweeps in the web UI" becomes editing and running: progress, cancel, the 100-point confirmation, the points table, plotting a point, the downloads, and the earlier-version note. Remove the "does not run sweeps yet" note.
+- [x] 5.1 Split the study's run actions:
+  - `nominal` on `POST /api/projects/run` runs a swept study once;
+  - the study list has a `playlist_play` Run sweep button before Run on swept studies, and Run runs once;
+  - Cancel replaces Run sweep while the sweep runs, and Run is disabled;
+  - the empty tab offers both actions;
+  - batches still run sweeps;
+  - add `playlist_play` to `icons.js`, `vendor/VERSION.txt` and the icon test.
+  - Verify with a web test that `nominal` runs a swept `op` study once, and in the browser that Run and Run sweep do what they say.
+
+## 6. Docs and checks
+
+- [x] 6.1 Update `docs/usage.md`. "Editing sweeps in the web UI" becomes editing and running: progress, cancel, the 100-point confirmation, the points table, plotting a point, the downloads, and the earlier-version note. Remove the "does not run sweeps yet" note.
   - Verify that the docs match the UI.
-- [x] 5.2 Run the full suite with `NGSPICE_EXE` set to ngspice 47, and `openspec validate sweep-runs --strict`.
+- [x] 6.2 Run the full suite with `NGSPICE_EXE` set to ngspice 47, and `openspec validate sweep-runs --strict`.
   - Verify that both pass.

@@ -56,6 +56,7 @@ function loadPanels() {
 // Study types the config panel edits (the UI runs RUNNABLE_TYPES).
 const EDITABLE_TYPES = ["op", "tran", "ac"];
 const isRunnable = (study) => RUNNABLE_TYPES.includes(study.type);
+const isSwept = (study) => activeAxes(study.sweep).length > 0;
 // What the UI calls a study: its name. The id is internal and never shown.
 const studyName = (study) => study.name || "Untitled";
 
@@ -131,8 +132,11 @@ const App = {
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)"><Icon v-if="STATUS_ICON[statusOf(s.id)]" :name="STATUS_ICON[statusOf(s.id)]"/></span>
           <span class="label">{{ studyName(s) }}</span>
           <span class="badge">{{ s.type }}</span>
-          <button v-if="isSweeping(s.id)" class="run-one" :disabled="results[s.id].sweep.cancelling" @click.stop="cancelSweep(s.id)" :title="'Cancel ' + studyName(s)" :aria-label="'Cancel ' + studyName(s)"><Icon name="stop_circle"/></button>
-          <button v-else-if="isRunnable(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
+          <template v-if="isRunnable(s)">
+            <button v-if="isSweeping(s.id)" class="run-one" :disabled="results[s.id].sweep.cancelling" @click.stop="cancelSweep(s.id)" :title="'Cancel ' + studyName(s)" :aria-label="'Cancel ' + studyName(s)"><Icon name="stop_circle"/></button>
+            <button v-else-if="isSwept(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run sweep ' + studyName(s)" :aria-label="'Run sweep ' + studyName(s)"><Icon name="playlist_play"/></button>
+            <button class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id], { nominal: true })" :title="isSwept(s) ? 'Run ' + studyName(s) + ' once' : 'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
+          </template>
           <button class="delete-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
         </li>
       </ul>
@@ -337,7 +341,7 @@ const App = {
     </template>
 
     <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :selected="selectedId" :running="running"
-               @activate="selectedId = $event" @run="runStudies([$event])" @cancel="cancelSweep($event)" />
+               @activate="selectedId = $event" @run="runStudies([$event], { nominal: true })" @run-sweep="runStudies([$event])" @cancel="cancelSweep($event)" />
   </div>
   <div v-else class="middle"><div class="empty">Select a project to begin.</div></div>
   `,
@@ -653,7 +657,8 @@ const App = {
     // during it. Each run's tiles go to its own tab.
     // A single study's run returns once it has started: a sweep then runs in the background. A batch
     // (several ids) waits for each sweep to end before the next study, and skips studies already running.
-    async function runStudies(ids) {
+    // With nominal, studies run once at their parameters even if they have a sweep.
+    async function runStudies(ids, { nominal = false } = {}) {
       if (running.value || !ids.length) return;
       running.value = true;
       const generation = runGeneration;
@@ -667,7 +672,7 @@ const App = {
           if (!live()) return;
           if (statusOf(id) === "running") continue;
           const target = config.value.studies.find((s) => s.id === id);
-          const swept = !!target && activeAxes(target.sweep).length > 0;
+          const swept = !nominal && !!target && isSwept(target);
           let force = false;
           if (swept) {
             const { total } = pointSummary(target.sweep);
@@ -684,7 +689,7 @@ const App = {
           const ranWith = target ? JSON.stringify(target) : "";
           statuses[id] = "running"; delete results[id];
           try {
-            const outcome = await api("POST", "/api/projects/run", { path, study_id: id, ...(force ? { force } : {}) });
+            const outcome = await api("POST", "/api/projects/run", { path, study_id: id, ...(force ? { force } : {}), ...(nominal ? { nominal } : {}) });
             if (!live()) return;
             results[id] = { ...outcome, ranWith };
             if (outcome.status === "running" && outcome.sweep) {
@@ -782,7 +787,7 @@ const App = {
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
-      current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
+      current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable, isSwept,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf,

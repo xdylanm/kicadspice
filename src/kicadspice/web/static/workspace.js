@@ -1550,7 +1550,7 @@ export const Workspace = {
   },
   // activate: a tab was pressed, a pane was pressed or a tab was dropped (the app selects the study
   // of the active pane's active tab); run: an empty tab's Run button; cancel: a running sweep's Cancel.
-  emits: ["activate", "run", "cancel"],
+  emits: ["activate", "run", "run-sweep", "cancel"],
   provide() { return { ws: this }; },
   // None of this is saved, so a reload starts each group unset with its cursors off.
   // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
@@ -1697,6 +1697,7 @@ export const Workspace = {
     tabType(id) { const study = this.studyById(id); return study ? study.type : ""; },
     tabStatus(id) { return this.statuses[id] || "idle"; },
     canRun(id) { const study = this.studyById(id); return Boolean(study && RUNNABLE_TYPES.includes(study.type)); },
+    canSweep(id) { const study = this.studyById(id); return Boolean(study && activeAxes(study.sweep).length); },
     tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
     // The tile's name in control labels: the probe for a waveform tile, the study's name for a values tile.
     tileName(tile) { return tile.kind === "waveform" ? tileLabel(tile) : this.tileTitle(tile); },
@@ -2515,7 +2516,10 @@ export const Workspace = {
                 <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
                 <button v-if="sweepRunning(id)" class="primary" :disabled="results[id].sweep.cancelling" @click="$emit('cancel', id)" :title="'Cancel ' + tabName(id)"
                         :aria-label="'Cancel ' + tabName(id)"><Icon name="stop_circle"/>Cancel</button>
-                <button v-else class="primary" :disabled="running || statuses[id] === 'running'" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+                <template v-else>
+                  <button v-if="canSweep(id)" class="primary" :disabled="running || statuses[id] === 'running'" @click="$emit('run-sweep', id)" :title="'Run sweep ' + tabName(id)"><Icon name="playlist_play"/>Run sweep</button>
+                  <button :class="{ primary: !canSweep(id) }" :disabled="running || statuses[id] === 'running'" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+                </template>
               </template>
               <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
             </div>

@@ -389,14 +389,16 @@ RUNNABLE_TYPES = ("op", "tran", "ac")
 
 
 def run_project_study(
-    root: Path, relative: str, study_id: str, runs: RunStore | None = None, force: bool = False
+    root: Path, relative: str, study_id: str, runs: RunStore | None = None, force: bool = False,
+    nominal: bool = False,
 ) -> dict[str, Any]:
     """Run one saved study as ``kicadspice run --study`` would; a ``tran`` or ``ac`` run is kept in ``runs``.
 
     An ``op`` study returns its probed values. A ``tran`` or ``ac`` study writes no CSV files: its
     working files go in the store's scratch directory (deleted once read), and it returns a run summary.
     A study with an enabled sweep axis starts a background sweep (as ``--sweep`` would) and returns at
-    once with its ``sweep_id``; more than ``POINT_LIMIT`` points need ``force``.
+    once with its ``sweep_id``; more than ``POINT_LIMIT`` points need ``force``. With ``nominal``, such a
+    study runs once with its ``parameters`` instead, as ``kicadspice run`` without ``--sweep`` would.
     """
     schematic = _schematic(root, relative)
     config_path = _config_path(schematic)
@@ -425,7 +427,7 @@ def run_project_study(
             runs.check_idle(key)
         except StudyRunning as error:
             raise Conflict(str(error)) from error
-    if has_active_sweep(study):
+    if has_active_sweep(study) and not nominal:
         if runs is None:
             raise BadRequest("Sweeps can only run through the server.")
         return _start_sweep(runs, key, netlist_path, study, config.get("simulator"), force)

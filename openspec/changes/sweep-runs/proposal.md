@@ -7,13 +7,13 @@ This is the second phase 2 change of #72. It runs a sweep from the UI in the bac
 ## What Changes
 
 **Running a sweep**
-- **Background sweep runs.** Running a study that has an enabled sweep axis starts a background run of every point on the server, with the same execution as `kicadspice run --sweep`. The request returns at once. The UI follows the run's progress (points done out of the total, each point's status) and stays usable meanwhile: the user can edit, plot other results, and run other studies.
+- **Background sweep runs.** A study that has an enabled sweep axis gets a Run sweep action in the study list, next to its Run action, which still runs the study once. Run sweep starts a background run of every point on the server, with the same execution as `kicadspice run --sweep`. The request returns at once. The UI follows the run's progress (points done out of the total, each point's status) and stays usable meanwhile: the user can edit, plot other results, and run other studies.
 - **Cancel.** A running sweep can be cancelled. It stops after the point that is running. The finished points are kept and can be viewed and downloaded.
 - **One run per study.** A study can have one run at a time. The server refuses to start a second one, and the UI shows a Cancel action in place of that study's Run while it runs.
   - **Run selected / Run all:** these still run studies one at a time, in order. A sweep study is waited for before the next study starts, and a study that is already running is skipped.
 - **Point limit.** Running a sweep of more than 100 enabled points asks for confirmation, in place of the CLI's `--force-sweep`. Without that confirmation the server refuses, naming the count.
 - **The run keeps its config.** A sweep runs the saved config as it was when the run started. Edits made during the run don't change it. Results whose study has changed since they ran are marked as being from an earlier version of the study.
-- **No more nominal run with a notice.** A study whose axes are all disabled still runs once at its parameters, as from the CLI.
+- **No more nominal run with a notice.** Run runs a study once at its parameters with no notice, swept or not, as the CLI does without `--sweep`. Run selected and Run all run each swept study's sweep.
 
 **Results**
 - **Kept in server memory for the session.** A study's latest sweep replaces its previous run, sweep or nominal, as other runs do. Nothing is cached in the project.

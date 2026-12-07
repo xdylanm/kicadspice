@@ -58,6 +58,7 @@ class RunBody(BaseModel):
     path: str
     study_id: str
     force: bool = False  # run a sweep of more than the point limit
+    nominal: bool = False  # run a swept study once at its parameters
 
 
 class Gate(BaseModel):
@@ -215,7 +216,7 @@ def create_app(root: Path) -> FastAPI:
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
     def run(body: RunBody) -> dict[str, Any]:
-        return projects.run_project_study(root, body.path, body.study_id, store, body.force)
+        return projects.run_project_study(root, body.path, body.study_id, store, body.force, body.nominal)
 
     @app.get("/api/sweeps/{sweep_id}")
     def sweep_progress(sweep_id: str, since: int = Query(default=0, ge=0)) -> dict[str, Any]:

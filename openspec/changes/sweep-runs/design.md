@@ -54,7 +54,7 @@ The motivation is in proposal.md, and the observable behaviour is in `specs/web-
 
 ### 3. HTTP surface
 
-- **`POST /api/projects/run`, `{path, study_id, force?}`:** for a study with an active sweep, it validates and checks the limit (HTTP 422 naming the count when above `POINT_LIMIT` without `force`), starts the job, and returns `{id, name, status: "running", type, sweep: {sweep_id, total}}`. Other studies behave as today, minus the notice.
+- **`POST /api/projects/run`, `{path, study_id, force?}`:** for a study with an active sweep, it validates and checks the limit (HTTP 422 naming the count when above `POINT_LIMIT` without `force`), starts the job, and returns `{id, name, status: "running", type, sweep: {sweep_id, total}}`. Other studies behave as today, minus the notice. With `nominal: true`, a swept study runs once at its parameters instead, as it does without `--sweep`.
 - **`GET /api/sweeps/{sweep_id}?since=N`:** returns `{state, status, total, done, failed, results, error?, cancelled?}`, where `results` are the points with index ≥ N. The client passes `since` = the count it already holds, so polls stay small.
 - **`POST /api/sweeps/{sweep_id}/cancel`:** sets the event and returns the current progress. It's idempotent.
 - **`GET /api/sweeps/{sweep_id}/files/{kind}`**, with `kind` in `parquet | sidecar | csv`: a `FileResponse` with `Content-Disposition` set to the CLI's file name. It returns 404 while the job is still running, or for `csv` on a non-`op` study.
@@ -74,6 +74,8 @@ The snapshot is the config that `run_project_study` loads at the start of the re
 - **Confirmation.** The 100-point confirmation uses `confirm()`, as deleting a study and discarding edits already do. The count comes from `sw.pointSummary(study.sweep).total`. The request sends `force: true` after a yes.
 - **Earlier-version flag.** When a run starts (after the save), `results[id].ranWith` stores `JSON.stringify` of the study. The values tile compares it with `JSON.stringify(currentStudy)` to show the note. This is cheap at config sizes, and covers both saved and unsaved edits.
 - **Point selection.** The `Workspace` holds `selectedPoint[id]`. `resultOf(tile)` for a waveform tile of a sweep study returns the selected point's summary merged with `{id, name, status, type}`, so `WaveformPlot`, the exports and the measurements see an ordinary run result with that point's `run_id`. Changing the selected point therefore refetches through the existing waveform path. Because the x-groups and cursors live in `views`, which is keyed by group and not by run, they are kept.
+
+- **Run and Run sweep.** A swept study's entry in the study list has two buttons: Run sweep (`playlist_play`) and Run (`play_circle`). Run always runs the study once (`nominal: true`), and Run sweep runs its sweep, so each button does one thing. Run sweep goes before Run so the Run buttons line up across entries. While the sweep runs, Cancel (`stop_circle`) takes Run sweep's place and Run is disabled. Run selected and Run all run sweeps for swept studies.
 
 ### 5. Values tile layout for sweeps
 

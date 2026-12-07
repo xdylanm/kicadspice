@@ -1,10 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Sweep run resource
-When the UI runs a study that has at least one enabled sweep axis, the server SHALL run the study's sweep in the background with the same execution as `kicadspice run --study <id> --sweep`: one point at a time, in point order, with a failing point not stopping later points. Each run SHALL use the saved config as it was when the run started; saving the config during the run SHALL NOT change it.
+When the UI runs the sweep of a study that has at least one enabled sweep axis, the server SHALL run the study's sweep in the background with the same execution as `kicadspice run --study <id> --sweep`: one point at a time, in point order, with a failing point not stopping later points. Each run SHALL use the saved config as it was when the run started; saving the config during the run SHALL NOT change it.
 
 **Starting.**
-- The run request SHALL return at once with `{"id", "name", "status": "running", "type", "sweep": {"sweep_id", "total"}}`. `sweep_id` is new and unique for the life of the server process, and `total` is the number of points.
+- A run request SHALL run the study's sweep unless it sets `nominal` to true; a `nominal` request SHALL run the study once with its `parameters`, as for a study without a sweep.
+- A sweep run request SHALL return at once with `{"id", "name", "status": "running", "type", "sweep": {"sweep_id", "total"}}`. `sweep_id` is new and unique for the life of the server process, and `total` is the number of points.
 - When the study's enabled axes have more than 100 points, the server SHALL refuse the run unless the request sets `force` to true. The refusal SHALL name the point count, and no point SHALL run.
 - A study SHALL have at most one run in progress, identified by project path and study id. A request to run a study that is still running SHALL be refused with an error saying it is running.
 - A sweep that fails before any point runs (for example, its netlist cannot be loaded) SHALL end with status `error` and the error message.
@@ -53,7 +54,7 @@ The request MAY ask only for results after a given point count. For an `op` stud
 - **THEN** the earlier sweep's `sweep_id` and point `run_id`s are reported as not found
 
 ### Requirement: Sweep progress and cancel
-While a study's sweep runs, its status SHALL be running, and its values tile SHALL show the progress as `Point <done> of <total>` with a progress bar and a Cancel button. The study list's and the tab's Run action for that study SHALL be replaced by a Cancel action with the accessible name "Cancel <study name>". The UI SHALL update the progress and the points table at least once a second while the run is in progress. Cancelling SHALL send a cancel request. A cancelled run SHALL show `Cancelled after <done> of <total> points` above its points table. A run's status SHALL be `ok` or `error` as the server ends it.
+While a study's sweep runs, its status SHALL be running, and its values tile SHALL show the progress as `Point <done> of <total>` with a progress bar and a Cancel button. The study list's Run sweep action and the tab's Run sweep action for that study SHALL be replaced by a Cancel action with the accessible name "Cancel <study name>". The UI SHALL update the progress and the points table at least once a second while the run is in progress. Cancelling SHALL send a cancel request. A cancelled run SHALL show `Cancelled after <done> of <total> points` above its points table. A run's status SHALL be `ok` or `error` as the server ends it.
 
 Running a single sweep study SHALL release the UI once the sweep has started. While it runs, the user MAY edit and save the config, view other studies' results, and run other studies. Switching to another project SHALL cancel the sweeps the page started.
 
@@ -137,16 +138,18 @@ When a study's latest sweep ran with a version of the study that differs from th
 ## MODIFIED Requirements
 
 ### Requirement: Run studies
-The UI SHALL let the user run one selected study, all selected studies, or all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one at a time, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes.
+The UI SHALL let the user run one study, run the sweep of one study, run all selected studies, or run all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one at a time, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes.
 
 **Execution.** Each run SHALL use the same execution as `kicadspice run --study <id>`, except that:
 - a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource");
-- a study with at least one enabled sweep axis SHALL run as a background sweep (see "Sweep run resource");
-- a study whose `sweep` axes are all disabled SHALL run once with its `parameters`, as it does from the command line.
+- a study's Run action SHALL run it once with its `parameters`, whether or not it has a sweep, as it does from the command line without `--sweep`;
+- a study with at least one enabled sweep axis SHALL also offer a Run sweep action, which SHALL run its sweep in the background (see "Sweep run resource").
+
+**Study list actions.** Each runnable study's entry SHALL have a Run button (`play_circle`, accessible name "Run <study name>"). A study with at least one enabled sweep axis SHALL also have a Run sweep button (`playlist_play`, accessible name "Run sweep <study name>"), placed before the Run button so that Run buttons line up. A study without an enabled axis SHALL show no Run sweep button. The tab of a study that has not run SHALL offer the same actions.
 
 **Isolation.** Each run SHALL be isolated from the others: a failing study SHALL NOT stop later studies from running.
 
-**Batches.** In a batch (Run selected or Run all), a sweep study SHALL be waited for until its sweep ends before the next study starts, and a study that is already running SHALL be skipped.
+**Batches.** A batch (Run selected or Run all) SHALL run the sweep of each study that has an enabled sweep axis, and run other studies once. A sweep study SHALL be waited for until its sweep ends before the next study starts, and a study that is already running SHALL be skipped.
 
 **Unsupported types.** The server SHALL reject a request to run a study whose type is not `op`, `tran` or `ac`.
 
@@ -163,8 +166,16 @@ The UI SHALL let the user run one selected study, all selected studies, or all r
 - **THEN** the server rejects it with an error that names the unsupported type
 
 #### Scenario: Sweep study runs its sweep
-- **WHEN** the user runs an `op` study that has an enabled sweep axis
+- **WHEN** the user activates "Run sweep a" on `op` study `a`, which has an enabled sweep axis
 - **THEN** every point of its sweep runs, and its values tile shows the points table
+
+#### Scenario: Run runs a sweep study once
+- **WHEN** the user activates "Run a" on `op` study `a`, which has an enabled sweep axis
+- **THEN** the study runs once with its `parameters` and its values tile shows its probe values, with no points table
+
+#### Scenario: Run sweep only on swept studies
+- **WHEN** study `a` has an enabled sweep axis and study `b` has none
+- **THEN** `a`'s entry shows a `playlist_play` button named "Run sweep a" before its Run button, and `b`'s entry shows only its Run button
 
 #### Scenario: Sweep study runs its nominal configuration
 - **WHEN** the user runs an `op` study whose sweep axes are all disabled
@@ -216,6 +227,7 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Parameter grid setting line (one setting of a part or model entry): remove | `remove` |
 | Parameter grid entry or source table row: drag handle | `drag_indicator` |
 | Study list entry: run | `play_circle` |
+| Study list entry: run the study's sweep | `playlist_play` |
 | Study list entry: cancel a running sweep | `stop_circle` |
 | Workspace tile: close; notice: dismiss | `close` |
 | Workspace tile: move up / move down | `arrow_upward` / `arrow_downward` |
@@ -314,4 +326,4 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 
 #### Scenario: Cancel icon on a running sweep
 - **WHEN** study `a`'s sweep is running
-- **THEN** its study list entry shows a `stop_circle` button named "Cancel a" in place of the `play_circle` Run button
+- **THEN** its study list entry shows a `stop_circle` button named "Cancel a" in place of the `playlist_play` Run sweep button, and its Run button is disabled

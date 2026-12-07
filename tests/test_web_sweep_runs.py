@@ -300,6 +300,23 @@ def test_all_disabled_sweep_runs_nominal_without_notice(client, root):
     assert result["probes"]["voltage"]["/Vout"] == pytest.approx(2.5)
 
 
+
+@needs_sim
+def test_nominal_runs_a_swept_study_once(client, root):
+    _set_study(root, DIVIDER, "op", sweep=DIVIDER_SWEEP)
+    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op", "nominal": True})
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "ok" and "sweep" not in result
+    assert result["probes"]["voltage"]["/Vout"] == pytest.approx(2.5)
+
+
+def test_nominal_ignores_the_point_limit(client, root, monkeypatch):
+    _set_study(root, DIVIDER, "op", sweep=BIG)
+    monkeypatch.setattr("kicadspice.web.projects.run_study", lambda *a, **k: {"id": "op", "status": "ok"})
+    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op", "nominal": True})
+    assert response.status_code == 200 and response.json()["status"] == "ok"
+
 BIG = [{"targets": [{"ref": "R1", "field": "value"}], "start": "1k", "stop": "11k", "step": "1k"},
        {"targets": [{"ref": "R2", "field": "value"}], "start": "1k", "stop": "11k", "step": "1k"}]
 
