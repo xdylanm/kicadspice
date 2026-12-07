@@ -822,15 +822,17 @@ Renaming a swept line, changing its kind or removing it in the grid updates the
 sweep to match. A target with no matching line, for example from a hand-written
 config, is highlighted in the Sweep section, with a button that adds the line.
 
-**Running.** Running a study with an enabled axis runs its sweep on the server,
-in the background, as `kicadspice run --sweep` would. A study whose axes are all
-off runs once with its `parameters`. The run uses the saved config as it was when
+**Running.** A study with an enabled axis has two buttons in the study list:
+**Run sweep** (the playlist icon) runs its sweep on the server, in the
+background, as `kicadspice run --sweep` would, and **Run** (the play icon) runs
+it once with its `parameters`, as `kicadspice run` without `--sweep` would. A
+study whose axes are all off has only **Run**. A sweep uses the saved config as it was when
 it started, so you can keep editing, saving, and running other studies while it
 runs. A sweep of more than 100 points asks for confirmation first. While it runs,
 the study's values tile shows `Point 4 of 9` with a progress bar, and its Run
-buttons become **Cancel**. Cancelling stops after the point that is running and
-keeps the finished points. **Run all** and **Run selected** run studies one at a
-time, waiting for each sweep to finish.
+sweep button becomes **Cancel**. Cancelling stops after the point that is running and
+keeps the finished points. **Run all** and **Run selected** run the sweep of each
+study that has one, one study at a time, waiting for each sweep to finish.
 
 ```text
 Step . tran                                    [download]
