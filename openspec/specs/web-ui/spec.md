@@ -2320,7 +2320,7 @@ A clash choice for a copy of sources or parameters SHALL appear in the section b
 - **THEN** the choice is dismissed and the first study is unchanged
 
 ### Requirement: Config panel sections
-For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name and Description fields first, followed by the Sheet field when it applies (see "Study sheet picker"). It SHALL then show these sections, each only when it applies, in this order: **Analysis** (`tran` and `ac` studies only), **Probes**, **Parameters** and **Test harness sources**.
+For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name and Description fields first, followed by the Sheet field when it applies (see "Study sheet picker"). It SHALL then show these sections, each only when it applies, in this order: **Analysis** (`tran` and `ac` studies only), **Probes**, **Parameters**, **Sweep** and **Test harness sources**.
 
 Each section SHALL start with a title bar holding, from left to right:
 - an expand/collapse toggle;
@@ -2334,6 +2334,7 @@ The summaries SHALL be:
 - **Analysis**: the analysis line the run would use. For `tran` that is `.tran <tstep> <tstop>`, followed by ` <tstart>` when `tstart` is set and ` uic` when `uic` is true, e.g. `.tran 1u 100m`. For `ac` it is `.ac <variation> <points> <fstart> <fstop>`, e.g. `.ac dec 20 10 1Meg`.
 - **Probes**: `(<n>V, <m>I)`, counting voltage and current probes, e.g. `(4V, 2I)` or `(0V, 0I)`.
 - **Parameters**: `(<n>)`, counting entries that name a `ref`, `model` or `param`, e.g. `(4)` or `(0)`.
+- **Sweep**: the point count (see "Sweep section"), e.g. `3 × 11 × 2 = 66 points`, `11 points`, `off` or `(none)`.
 - **Test harness sources**: `(<n>)`, counting sources.
 
 A summary SHALL follow the study's current, unsaved contents. An analysis value that is missing SHALL be shown as `?`.
@@ -2342,19 +2343,19 @@ Activating the toggle SHALL collapse an expanded section so that only its title 
 
 #### Scenario: Analysis comes first
 - **WHEN** a `tran` study is selected
-- **THEN** the panel shows Name, Description, then the Analysis, Probes, Parameters and Test harness sources sections in that order
+- **THEN** the panel shows Name, Description, then the Analysis, Probes, Parameters, Sweep and Test harness sources sections in that order
 
 #### Scenario: Sheet field before the sections
 - **WHEN** a `tran` study of a hierarchical project is selected
-- **THEN** the panel shows Name, Description, Sheet, then the Analysis, Probes, Parameters and Test harness sources sections in that order
+- **THEN** the panel shows Name, Description, Sheet, then the Analysis, Probes, Parameters, Sweep and Test harness sources sections in that order
 
 #### Scenario: No Analysis section for op
 - **WHEN** an `op` study is selected
-- **THEN** the panel shows the Probes, Parameters and Test harness sources sections and no Analysis section
+- **THEN** the panel shows the Probes, Parameters, Sweep and Test harness sources sections and no Analysis section
 
 #### Scenario: Summaries follow the study
 - **WHEN** a `tran` study has `tstep` `1u` and `tstop` `5m`, voltage probes `/IN` and `/OUT`, current probe `R1`, one parameter entry and no sources
-- **THEN** the title bars show `.tran 1u 5m`, `(2V, 1I)`, `(1)` and `(0)`, and adding a voltage probe changes the Probes summary to `(3V, 1I)` before saving
+- **THEN** the title bars show `.tran 1u 5m`, `(2V, 1I)`, `(1)`, `(none)` and `(0)`, and adding a voltage probe changes the Probes summary to `(3V, 1I)` before saving
 
 #### Scenario: AC analysis summary
 - **WHEN** an `ac` study has variation `dec`, points `20`, `fstart` `10` and `fstop` `1Meg`
@@ -2480,7 +2481,7 @@ Every edit made in the tables SHALL be an unsaved edit of the config, like any o
 - **THEN** the suggestions are `/in` and `/mid`, and not `/out`
 
 ### Requirement: Parameter grid
-The Parameters section SHALL show the study's `parameters` as one grid, in the study's order, followed by an add row. The grid SHALL have these columns: a drag handle, a kind badge (see "Parameter entry kinds"), the target, the setting name, `=`, the setting's value, and a remove button. Every setting of an entry SHALL take one line. The handle, badge and target SHALL show only on the entry's first line, and the entry's other lines SHALL leave those cells empty, so all targets, names and values line up. Entries SHALL be separated by thin lines, not drawn as boxes. Grid text SHALL be 12 px, as in the probe tables.
+The Parameters section SHALL show the study's `parameters` as one grid, in the study's order, followed by an add row. The grid SHALL have these columns: a drag handle, a kind badge (see "Parameter entry kinds"), the target, the setting name, `=`, the setting's value, an axis cell (see "Sweep axis assignment"), and a remove button. The "+ param" line and the add row SHALL leave the axis cell empty. Every setting of an entry SHALL take one line. The handle, badge and target SHALL show only on the entry's first line, and the entry's other lines SHALL leave those cells empty, so all targets, names and values line up. Entries SHALL be separated by thin lines, not drawn as boxes. Grid text SHALL be 12 px, as in the probe tables.
 
 An entry's lines SHALL be, in this order:
 - **Part entry (`E`)**: `value`, `dc` and `ac` when present, then one line per `params` key in its order. This is the order in which they apply.
@@ -2761,3 +2762,148 @@ The netlist introspection, out-of-date status and export endpoints SHALL accept 
 #### Scenario: Sheet netlist missing
 - **WHEN** the selected study is on `/amp/` and `hier.amp.cir` does not exist
 - **THEN** the pickers report the netlist as unavailable and fall back to free-text entry with a notice, as for a missing project netlist
+
+### Requirement: Sweep axis assignment
+Each setting line of the parameter grid SHALL *match* at most one sweep target, compared case-insensitively:
+- a `.param` entry's line matches `{"param": <name>}`;
+- a model entry's line for param `<p>` matches `{"model": <model>, "param": <p>}`;
+- a part entry's `value`, `dc` or `ac` line matches `{"ref": <ref>, "field": "value" | "dc" | "ac"}`;
+- a part entry's line for param `<p>` matches `{"ref": <ref>, "param": <p>}`.
+
+A line is *swept* when a target of one of the study's sweep axes matches it. The axes SHALL be numbered from 1 in their order in `sweep`. A swept line's axis cell SHALL show its axis number, dimmed when that axis is disabled. A line that is not swept SHALL show an empty axis cell, meaning the setting is fixed at its value. An empty axis cell SHALL still be visible, drawn with a solid grey border and a light grey fill.
+
+The axis cell SHALL be a button with the accessible name "Sweep axis of <target> <setting>" that opens a menu offering each axis, as "Axis <n>" followed by its targets' column names, then "New axis", then "Fixed". The menu SHALL be operable by keyboard as the copy-from menu is. Choosing:
+- **New axis** SHALL append an enabled axis whose only target matches the line, with `values` holding the line's value as its only item, saved as a list item the user has edited is (see "Sweep section");
+- **Axis <n>** SHALL add a target matching the line to that axis (see "Sweep section" for how its values change);
+- **Fixed** SHALL remove the line's target from its axis.
+
+A line moved from one axis to another SHALL leave its old axis. When a line leaves an axis that then has no targets, that axis SHALL be removed and the other axes SHALL keep their order. Every choice SHALL be an unsaved edit.
+
+When a line is put on an axis and its value is empty, its value SHALL be filled from the netlist information when that has a value for the setting. A swept line whose value is empty SHALL be highlighted as missing a setting, and saving SHALL fail with an error that names the entry and the setting and says that a swept setting needs a nominal value.
+
+Changing a swept line's entry kind, target or setting name SHALL change its sweep target to match the line again, keeping the target's `name`. Removing a swept line with its "Remove setting" button, or removing its entry, SHALL remove its target from its axis. Any other change that leaves a target matching no line (for example a copy that overwrites an entry) SHALL leave the target in the sweep, unlinked (see "Unlinked sweep targets"). Copying parameters from another study SHALL NOT change the current study's sweep.
+
+#### Scenario: Put a line on a new axis
+- **WHEN** a study with no sweep has `P vin = 1`, and the user opens the line's axis cell and chooses New axis
+- **THEN** the study's sweep is `[{"targets": [{"param": "vin"}], "values": [1]}]`, the axis cell shows `1`, the summary is `1 point`, and the config has unsaved edits
+
+#### Scenario: Fixed lines show nothing
+- **WHEN** a study has `P vin = 1` on axis 1 and `P gain = 2` on no axis
+- **THEN** `vin`'s axis cell shows `1` and `gain`'s is empty
+
+#### Scenario: Settings of one entry on different axes
+- **WHEN** a model entry for `__RV1` has lines `position` and `tol`, and the user puts `position` on a new axis and `tol` on another new axis
+- **THEN** the sweep has two axes, on `{"model": "__RV1", "param": "position"}` and `{"model": "__RV1", "param": "tol"}`
+
+#### Scenario: Nominal filled from the netlist
+- **WHEN** on a study of `attenuverters` a part entry for `Rnb1` has an empty `[value]` line and the user puts it on a new axis
+- **THEN** the line's value becomes `100k`, as in the netlist, and the axis's only value is `100k`
+
+#### Scenario: Swept line needs a nominal value
+- **WHEN** a swept `.param` line `vin` has its value cleared and the user saves
+- **THEN** the line is highlighted as missing a setting, the save fails with an error naming `vin`, and the file is unchanged
+
+#### Scenario: Back to fixed removes an emptied axis
+- **WHEN** the sweep has axes 1 (`vin`), 2 (`pos`) and 3 (`R5`), and the user sets `pos` to Fixed
+- **THEN** the sweep has two axes, `vin` then `R5`, and `R5`'s axis cell shows `2`
+
+#### Scenario: Renaming follows the line
+- **WHEN** a part entry's ref `R5` is swept by `{"ref": "R5", "field": "value", "name": "Rtop"}` and the user changes the entry's target to `R7`
+- **THEN** the sweep target becomes `{"ref": "R7", "field": "value", "name": "Rtop"}`
+
+#### Scenario: Removing the entry removes its targets
+- **WHEN** a model entry for `__RV1` has `position` on axis 1 and `tol` on axis 2 with `vin`, and the user removes the entry
+- **THEN** axis 1 is removed and the remaining axis has only `vin`
+
+### Requirement: Sweep section
+The Sweep section SHALL be shown for `op`, `tran` and `ac` studies. When the study has no sweep, it SHALL show only the hint "Choose an axis in a parameter's axis cell to sweep it." Otherwise it SHALL list the axes in order, one block per axis. An axis block's first row SHALL hold:
+- a drag handle, reordering axes with the same pointer and keyboard behaviour as parameter entries (see "Reordering parameter entries");
+- an enabled checkbox with the accessible name "Enable axis <n>";
+- the axis number;
+- for an axis with one target, the target's column name input; for an axis with several targets, their column names;
+- while the axis is folded, a one-line summary of its values (see below);
+- a fold toggle, icon only, with the accessible name "Edit axis <n>" while folded and "Fold axis <n>" while open, reporting its state through `aria-expanded`;
+- a remove button showing `delete`, with the accessible name and tooltip "Remove axis <n>", which removes the axis, leaving its lines fixed.
+
+The first row SHALL NOT show a separate point count. The column name input SHALL keep a usable width when the panel is narrow; the summary SHALL shrink first, ending in an ellipsis.
+
+**Folding.** An axis SHALL start folded when a config is loaded. An axis made with "New axis" SHALL start open. Toggling SHALL show or hide the axis's value editing, below the first row; it SHALL NOT change the study, and SHALL NOT be remembered across reloads. The summary SHALL read `<mode>: <start>..<stop> <n>pts` for `lin` and `log` (e.g. `lin: 100m..2 7pts`), `step: <start>..<stop> by <step> <n>pts` for `step`, and `list: <v1>, <v2>, <v3>[, …] <n>pts` for a one-target list, showing at most its first 3 values. An axis with several targets SHALL show `<n>pts`. One point SHALL read `1pt`, and a count that cannot be worked out `?pts`.
+
+A disabled axis SHALL be shown dimmed, keep its targets, values and position, and be saved with `"enabled": false`. Enabling it SHALL save it without `enabled` or with `"enabled": true`. Every edit in the section SHALL be an unsaved edit.
+
+**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the second row of an open axis. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, headed by the target's column name input, and one row per point, with a "+ point" row at its end. Each table row SHALL have a remove button.
+
+On an open axis's second row, the mode picker SHALL be as tall as the inputs, and the range inputs SHALL share the row's width so that the rightmost ends where a list input would. A focused input or picker in the section SHALL be marked inside its own box, as in the dense tables (see the parameter grid), with no outer focus ring.
+
+A range input SHALL be highlighted as an error once committed when it cannot be used: a `start`, `stop` or `step` that does not read as a SPICE number, or a `num` that is not a whole number of at least 2. An empty list SHALL be highlighted the same way.
+
+**Number display.** A value saved as a JSON number SHALL be shown as JSON writes it, except that a nonzero number smaller than 1e-2 in size SHALL be shown in scientific notation (e.g. `0.0001` as `1e-4`). Text values SHALL be shown as given. This applies to the range inputs, list inputs, table cells and summaries.
+
+A list item the user has not edited SHALL be saved as it was loaded; in a comma-separated list, an item whose text is unchanged counts as not edited, even when the items around it change. An edited item SHALL be saved as a JSON number when its text is a plain decimal number, and as text otherwise.
+
+**Changing mode.** Changing a range (`lin`, `log` or `step`) to `list` SHALL write out the range's values as the list. Changing between range modes SHALL keep `start` and `stop`. Changing `list` to a range mode SHALL keep the first and last values as `start` and `stop` when they read as SPICE numbers, and leave the inputs empty otherwise.
+
+**Adding a target.** When a line is put on an existing axis (see "Sweep axis assignment"), a range axis SHALL first become a list of its values. The new target's column SHALL then be filled with the line's value on every row. When an axis is left with one target, its table SHALL become that target's list.
+
+**Column names.** Each target's column name input SHALL show the generated column name (see "Sweep targets") as its placeholder while the target has no `name`. Typing a name SHALL set the target's `name`; clearing it SHALL remove `name`. A column name that equals another target's column name in any axis, `point`, `time`, `frequency`, or a probe's column SHALL be highlighted as an error, with a tooltip saying what it clashes with.
+
+**Point count.** The section summary SHALL be the point count of the enabled axes: `<n> points` for one enabled axis (e.g. `11 points`, or `1 point`), and `<n1> × <n2> × … = <N> points` for several. An axis whose count cannot be worked out from its inputs SHALL count as `?`, and the total SHALL then be `?`. With no axes the summary SHALL be `(none)`, and with every axis disabled it SHALL be `off`. When the total is more than 100, the summary SHALL be highlighted as a warning, with a tooltip saying that a sweep of more than 100 points needs `--force-sweep` to run.
+
+#### Scenario: Axis blocks in order
+- **WHEN** a study's sweep has an axis on `vin` with `"values": [-5, 0, 5]` and an axis on `__RV1.position` with `"start": 0, "stop": 1, "num": 11`
+- **THEN** the section shows axis 1 folded as `vin` `list: -5, 0, 5 3pts`, then axis 2 folded as `__RV1.position` `lin: 0..1 11pts`, and the summary is `3 × 11 = 33 points`
+
+#### Scenario: Open an axis
+- **WHEN** the user activates "Edit axis 2" on that study
+- **THEN** axis 2's summary is hidden and its second row shows the mode `lin` with start `0`, stop `1` and num `11`
+
+#### Scenario: Comma-separated list
+- **WHEN** axis 1 is a `list` and the user types `1, 2.2, 4.7k` in its values input and commits it
+- **THEN** the saved `values` are `[1, 2.2, "4.7k"]`
+
+#### Scenario: Whole number required for num
+- **WHEN** the user types `2.5` in a `lin` axis's num input and leaves it
+- **THEN** the num input is highlighted as an error
+
+#### Scenario: Small numbers in scientific notation
+- **WHEN** an axis has `lin` start `100u`, stop `300u`, num `3`, and the user changes its mode to `list`
+- **THEN** its saved `values` are `[0.0001, 0.0002, 0.0003]` and its values input shows `1e-4, 2e-4, 3e-4`
+
+#### Scenario: Disable an axis
+- **WHEN** the user unchecks "Enable axis 1" on that study and saves
+- **THEN** axis 1 is dimmed, its values and position are kept, the summary is `11 points`, and the saved axis has `"enabled": false`
+
+#### Scenario: Reorder axes
+- **WHEN** the user drags axis 2's handle above axis 1
+- **THEN** `__RV1.position` is axis 1 and `vin` is axis 2, in the section and in the parameter grid's axis cells
+
+#### Scenario: Range written out as a list
+- **WHEN** an axis has `lin` start `0`, stop `1`, num `3`, and the user changes its mode to `list`
+- **THEN** its list is `0`, `0.5`, `1`
+
+#### Scenario: Zipping turns a range into a table
+- **WHEN** axis 1 is on `R5` with `step` start `1k`, stop `3k`, step `1k`, and the user puts the line `E R6 [value] = 10k` on axis 1
+- **THEN** axis 1 shows a table with columns `R5` and `R6` and rows (`1000`, `10k`), (`2000`, `10k`), (`3000`, `10k`)
+
+#### Scenario: Unedited values keep their type
+- **WHEN** a sweep loaded with `"values": [0, "10k"]` is saved after the user edits only its column name
+- **THEN** the saved `values` are `[0, "10k"]`
+
+#### Scenario: Column name clash
+- **WHEN** a sweep has `{"model": "__RV1", "param": "position", "name": "pos"}` and the user types `pos` as the name of `{"model": "__RV2", "param": "position"}`
+- **THEN** both name inputs are highlighted as errors with a tooltip saying `pos` is used twice
+
+#### Scenario: Large sweep warned
+- **WHEN** the enabled axes have 11 and 11 points
+- **THEN** the summary is `11 × 11 = 121 points`, highlighted as a warning
+
+### Requirement: Unlinked sweep targets
+A sweep target that matches no setting line of the parameter grid SHALL be shown in the Sweep section highlighted as a warning, with the tooltip "No parameter sets <column name>; add one so its nominal value is shown." and an "Add parameter" action. That action SHALL add a setting line that matches the target, to the study's existing entry for that target when there is one and otherwise to a new entry at the end of `parameters`, with its value filled from the netlist information when that has one. Loading a config SHALL NOT add lines or change its sweep, and saving SHALL keep unlinked targets as they are.
+
+#### Scenario: Hand-written sweep shown unlinked
+- **WHEN** a config whose study has no `parameters` and a sweep axis on `{"ref": "R5", "field": "value"}` is loaded
+- **THEN** the target is highlighted as unlinked in the Sweep section, and the config has no unsaved edits
+
+#### Scenario: Add the missing parameter
+- **WHEN** the user activates "Add parameter" on that target in a study of a netlist where `R5` is `10k`
+- **THEN** the grid gains `E R5 [value] = 10k` with axis cell `1`, and the target is no longer highlighted
