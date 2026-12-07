@@ -7,7 +7,7 @@ Run one study across many parameter configurations and record its probe results 
 ## Requirements
 
 ### Requirement: Sweep study field
-A study MAY declare a `sweep`: a non-empty list of axes. The study's points SHALL be the outer product of its axes, with the first axis outermost, numbered from 0 in that order. Each axis SHALL be an object with a non-empty `targets` list and exactly one way of generating values:
+A study MAY declare a `sweep`: a non-empty list of axes. The study's points SHALL be the outer product of its enabled axes (see "Disabled sweep axes"), with the first axis outermost, numbered from 0 in that order. Each axis SHALL be an object with a non-empty `targets` list, an optional boolean `enabled` (default `true`), and exactly one way of generating values:
 - `start`, `stop` and `step`: the values start, start+step, start+2·step, … up to and including `stop` (a value within 1e-9·|step| of `stop` counts as reaching it);
 - `start`, `stop` and `num`, with an optional `scale` of `"lin"` (the default) or `"log"`: `num` values from `start` to `stop` inclusive, spaced evenly, or for `"log"` spaced evenly in logarithm;
 - `values`: a non-empty list. On an axis with one target each item SHALL be that target's value. On an axis with several targets each item SHALL be a list holding one value per target, in target order, so the targets move together.
@@ -59,11 +59,14 @@ For each point, the command SHALL apply each target's value to the study's priva
 The command SHALL validate every study's `sweep` as part of config validation, whether or not `--sweep` is given, and SHALL fail before running any study, exit with a nonzero status and write a diagnostic naming the study to standard error when:
 - `sweep` is not a non-empty list, or an axis is not an object;
 - an axis has no non-empty `targets` list, or a target is not one of the target forms;
+- an axis has an `enabled` that is not a boolean;
 - an axis has none, or more than one, of the value forms (`step`, `num`, `values`), or has `step` or `num` without both `start` and `stop`, or has `start` or `stop` with `values`;
 - an axis with more than one target uses `step` or `num`;
 - `start`, `stop` or `step` is not a number or a single SPICE number; `step` is zero or points away from `stop`; `num` is not an integer of at least 2; `scale` is neither `"lin"` nor `"log"`, or is given without `num`; or a `"log"` range has a `start` or `stop` that is zero, or the two have opposite signs;
 - a `values` item is not a number or a non-empty single-line string, or, on an axis with several targets, is not a list as long as `targets`;
 - two targets in the sweep have the same column name, or a column name is `point`, `time` or `frequency`.
+
+A disabled axis SHALL be validated in the same way as an enabled one, and its targets' column names SHALL count towards these clashes.
 
 A target that names a `ref`, `model` or `.param` that is absent from the netlist SHALL be reported as that study's error when it runs, not as a config failure.
 
@@ -82,6 +85,14 @@ A target that names a `ref`, `model` or `.param` that is absent from the netlist
 #### Scenario: Duplicate column names rejected
 - **WHEN** two targets both have the column name `vin`
 - **THEN** the command fails before running any study and the diagnostic names the study and `vin`
+
+#### Scenario: Non-boolean enabled rejected
+- **WHEN** an axis has `"enabled": "no"`
+- **THEN** the command fails before running any study and the diagnostic names the study and says `enabled` must be true or false
+
+#### Scenario: Disabled axis still validated
+- **WHEN** an axis has `"enabled": false` and `"step": 0`
+- **THEN** the command fails before running any study with a diagnostic about the step
 
 ### Requirement: Running sweeps from the command line
 `kicadspice run` SHALL accept a `--sweep` flag. With `--sweep`, each selected study that has a `sweep` SHALL run once per point. Selected studies without a `sweep` SHALL run as they do without the flag. Without `--sweep`, a study's `sweep` SHALL be ignored when it runs: the study SHALL run once with its `parameters`, and its output SHALL be exactly what it would be if the study had no `sweep`.
@@ -159,3 +170,18 @@ In the default text output, a swept study's section header SHALL be `== <name> (
 #### Scenario: JSON summary
 - **WHEN** a 3-point sweep with one failed point runs with `--sweep --json`
 - **THEN** the study's entry has `status` `ok` and a `sweep` object with `points` 3, `failed` 1, the file paths, and three `results` entries, one of them with `status` `error`
+
+### Requirement: Disabled sweep axes
+An axis with `"enabled": false` SHALL be left out of the study's points: its targets SHALL keep the values the study's `parameters` give them, it SHALL add no factor to the study's point count (including for the 100-point limit), and its targets SHALL have no columns in the Parquet table, the `op` CSV, the sidecar's columns and point values, or the summaries. The sidecar's `sweep` SHALL still record the axis as configured. When every axis of a study's sweep is disabled, the study SHALL run as if it had no `sweep`, with or without `--sweep`.
+
+#### Scenario: Disabled axis left out
+- **WHEN** a study's sweep has an enabled axis on `.param` `a` with `"values": [1, 2]` and a disabled axis on `.param` `b` with `"values": [10, 20, 30]`, the study's `parameters` set `b` to `5`, and the user runs with `--sweep`
+- **THEN** the study runs 2 points, both with `b` = 5, and the Parquet table has columns `point`, `a` and the probe columns, but no `b`
+
+#### Scenario: Disabled axis not counted for the limit
+- **WHEN** a study's sweep has an enabled axis of 11 values and a disabled axis of 11 values, and the user runs with `--sweep`
+- **THEN** the study runs its 11 points without needing `--force-sweep`
+
+#### Scenario: All axes disabled
+- **WHEN** every axis of a study's sweep is disabled and the user runs with `--sweep`
+- **THEN** the study runs once with its `parameters` and writes the same files as without a `sweep`
