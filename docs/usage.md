@@ -783,7 +783,7 @@ With `--json`, a swept study's entry has `id`, `name`, `status` and a `sweep`
 object: `points`, `failed`, `files` (`parquet`, `sidecar`, and `csv` for `op`)
 and `results`, each `{"point", "values", "status", "error"?}`.
 
-### Editing sweeps in the web UI
+### Editing and running sweeps in the web UI
 
 In the UI, every swept setting is a line of the study's **Parameters** grid, so
 its nominal value is always visible. The cell just before a line's remove button
@@ -822,8 +822,37 @@ Renaming a swept line, changing its kind or removing it in the grid updates the
 sweep to match. A target with no matching line, for example from a hand-written
 config, is highlighted in the Sweep section, with a button that adds the line.
 
-The web UI does not run sweeps yet: it runs a sweep study once with its
-`parameters` and says so with the result.
+**Running.** Running a study with an enabled axis runs its sweep on the server,
+in the background, as `kicadspice run --sweep` would. A study whose axes are all
+off runs once with its `parameters`. The run uses the saved config as it was when
+it started, so you can keep editing, saving, and running other studies while it
+runs. A sweep of more than 100 points asks for confirmation first. While it runs,
+the study's values tile shows `Point 4 of 9` with a progress bar, and its Run
+buttons become **Cancel**. Cancelling stops after the point that is running and
+keeps the finished points. **Run all** and **Run selected** run studies one at a
+time, waiting for each sweep to finish.
+
+```text
+Step . tran                                    [download]
+Point 4 of 9  [#########.........]  [Cancel]
+point | R1    | status
+    0 | 1k    | ok
+>   1 | 2k    | ok          <- plotted in the waveform tiles
+    2 | 4k    | ok
+```
+
+**Results.** The values tile lists one row per point: its swept values, its
+status (or error), and, for an `op` study, each probe's value. For a `tran` or
+`ac` study, click a row (or use the arrow keys) to plot that point in the study's
+waveform tiles; their label names it, e.g. `Step · tran · point 1: R1=2k`. The
+first point that succeeded is plotted until you pick another. If you edit the
+study after it ran, the tile says the results are from an earlier version.
+
+**Downloads.** Once the run has ended, the values tile's download menu offers
+the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
+the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
+hold the points that ran. Results stay in the server's memory until the study runs
+again or the server stops; nothing is written to the project.
 
 ## Web UI
 

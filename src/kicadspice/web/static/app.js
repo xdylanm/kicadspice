@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, useStudyEditors, useSimulatorEditor, withoutBlankParameters, sweptBlankError,
   analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry } from "./editors.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
-import { pointSummary, POINT_LIMIT } from "./sweep.js";
+import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
@@ -131,8 +131,9 @@ const App = {
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)"><Icon v-if="STATUS_ICON[statusOf(s.id)]" :name="STATUS_ICON[statusOf(s.id)]"/></span>
           <span class="label">{{ studyName(s) }}</span>
           <span class="badge">{{ s.type }}</span>
-          <button v-if="isRunnable(s)" class="run-one" :disabled="running" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
-          <button class="delete-one" :disabled="running" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
+          <button v-if="isSweeping(s.id)" class="run-one" :disabled="results[s.id].sweep.cancelling" @click.stop="cancelSweep(s.id)" :title="'Cancel ' + studyName(s)" :aria-label="'Cancel ' + studyName(s)"><Icon name="stop_circle"/></button>
+          <button v-else-if="isRunnable(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
+          <button class="delete-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
         </li>
       </ul>
       <div class="settings-foot">
@@ -336,7 +337,7 @@ const App = {
     </template>
 
     <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :selected="selectedId" :running="running"
-               @activate="selectedId = $event" @run="runStudies([$event])" />
+               @activate="selectedId = $event" @run="runStudies([$event])" @cancel="cancelSweep($event)" />
   </div>
   <div v-else class="middle"><div class="empty">Select a project to begin.</div></div>
   `,
@@ -461,7 +462,13 @@ const App = {
     // A run batch belongs to the project and config it started with: opening a project or loading a
     // config ends it, and a request still in flight is ignored when it returns.
     let runGeneration = 0;
-    const cancelRuns = () => { runGeneration += 1; running.value = false; };
+    // Sweeps this page started and is following: study id -> sweep id. Leaving the project cancels them.
+    const sweepsInFlight = new Map();
+    const cancelRuns = () => {
+      runGeneration += 1; running.value = false;
+      for (const sweepId of sweepsInFlight.values()) api("POST", `/api/sweeps/${sweepId}/cancel`).catch(() => {});
+      sweepsInFlight.clear();
+    };
     const clearRun = () => { cancelRuns(); checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
 
     async function refreshProjects() {
@@ -644,28 +651,47 @@ const App = {
 
     // Running brings the first study's tab forward as the run (or batch) starts, and never again
     // during it. Each run's tiles go to its own tab.
+    // A single study's run returns once it has started: a sweep then runs in the background. A batch
+    // (several ids) waits for each sweep to end before the next study, and skips studies already running.
     async function runStudies(ids) {
       if (running.value || !ids.length) return;
       running.value = true;
       const generation = runGeneration;
       const path = selectedPath.value;
       const live = () => generation === runGeneration;
+      const batch = ids.length > 1;
       selectedId.value = ids[0];
       try {
         if (dirty.value && !(await save())) return;
         for (const id of ids) {
           if (!live()) return;
+          if (statusOf(id) === "running") continue;
           const target = config.value.studies.find((s) => s.id === id);
+          const swept = !!target && activeAxes(target.sweep).length > 0;
+          let force = false;
+          if (swept) {
+            const { total } = pointSummary(target.sweep);
+            if (total !== null && total > POINT_LIMIT) {
+              if (!confirm(`'${studyName(target)}' sweeps ${total} points, more than ${POINT_LIMIT}. Run it anyway?`)) continue;
+              force = true;
+            }
+          }
           const tree = layout.value.trees[id];
           if (target && WAVEFORM_TYPES.includes(target.type)) {
             if (!hasWaveformTiles(tree, id)) addWaveformTiles(layout.value, id, probeItems(target));
+            if (swept && !findTile(layout.value.trees[id], id)) addTile(layout.value, id);
           } else if (!findTile(tree, id)) addTile(layout.value, id);
+          const ranWith = target ? JSON.stringify(target) : "";
           statuses[id] = "running"; delete results[id];
           try {
-            const outcome = await api("POST", "/api/projects/run", { path, study_id: id });
+            const outcome = await api("POST", "/api/projects/run", { path, study_id: id, ...(force ? { force } : {}) });
             if (!live()) return;
-            results[id] = outcome;
-            statuses[id] = outcome.status === "ok" ? "ok" : "error";
+            results[id] = { ...outcome, ranWith };
+            if (outcome.status === "running" && outcome.sweep) {
+              results[id].sweep = { ...outcome.sweep, state: "running", done: 0, failed: 0, results: [] };
+              const following = followSweep(id, outcome.sweep.sweep_id, live);
+              if (batch) await following;
+            } else statuses[id] = outcome.status === "ok" ? "ok" : "error";
           } catch (error) {
             if (!live()) return;
             results[id] = { id, status: "error", error: error.message };
@@ -674,6 +700,44 @@ const App = {
         }
       } finally { if (live()) running.value = false; }
     }
+
+    // Polls a running sweep, appending its finished points to results[id].sweep, until it ends.
+    const SWEEP_POLL_MS = 500;
+    async function followSweep(id, sweepId, live) {
+      sweepsInFlight.set(id, sweepId);
+      try {
+        while (live() && sweepsInFlight.get(id) === sweepId) {
+          const result = results[id];
+          if (!result || !result.sweep || result.sweep.sweep_id !== sweepId) return;
+          let progress;
+          try { progress = await api("GET", `/api/sweeps/${sweepId}?since=${result.sweep.results.length}`); }
+          catch (error) {
+            if (!live() || results[id] !== result) return;
+            result.status = "error"; result.error = error.message; result.sweep.state = "error"; statuses[id] = "error";
+            return;
+          }
+          if (!live() || results[id] !== result) return;
+          const { results: points, ...rest } = progress;
+          Object.assign(result.sweep, rest);
+          result.sweep.results.push(...points);
+          if (progress.state !== "running") {
+            result.status = progress.status;
+            if (progress.error) result.error = progress.error;
+            statuses[id] = progress.status === "ok" ? "ok" : "error";
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, SWEEP_POLL_MS));
+        }
+      } finally { if (sweepsInFlight.get(id) === sweepId) sweepsInFlight.delete(id); }
+    }
+    // Cancel a running sweep: it stops after its current point; polling picks up the end.
+    async function cancelSweep(id) {
+      const result = results[id];
+      if (!result || !result.sweep || result.sweep.state !== "running") return;
+      result.sweep.cancelling = true;
+      try { await api("POST", `/api/sweeps/${result.sweep.sweep_id}/cancel`); } catch (error) { fail(error); }
+    }
+    const isSweeping = (id) => statusOf(id) === "running" && !!(results[id] && results[id].sweep && results[id].sweep.state === "running");
 
     // Drag a side panel's right edge. The workspace keeps at least a third of the window.
     function startDrag(name, event) {
@@ -719,7 +783,7 @@ const App = {
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, startDrag,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf,
       ...editors, ...simulatorEditor, parameterEditors: editors,

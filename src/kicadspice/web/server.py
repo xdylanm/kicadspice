@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,8 @@ from kicadspice.web import projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
 KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
+# A sweep's data files, as `kicadspice run --sweep` writes them, and their media types.
+SWEEP_FILES = {"parquet": "application/vnd.apache.parquet", "sidecar": "application/json", "csv": "text/csv"}
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -55,6 +57,7 @@ class SaveBody(BaseModel):
 class RunBody(BaseModel):
     path: str
     study_id: str
+    force: bool = False  # run a sweep of more than the point limit
 
 
 class Gate(BaseModel):
@@ -212,7 +215,22 @@ def create_app(root: Path) -> FastAPI:
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
     def run(body: RunBody) -> dict[str, Any]:
-        return projects.run_project_study(root, body.path, body.study_id, store)
+        return projects.run_project_study(root, body.path, body.study_id, store, body.force)
+
+    @app.get("/api/sweeps/{sweep_id}")
+    def sweep_progress(sweep_id: str, since: int = Query(default=0, ge=0)) -> dict[str, Any]:
+        return store.progress(sweep_id, since)
+
+    @app.post("/api/sweeps/{sweep_id}/cancel")
+    def sweep_cancel(sweep_id: str) -> dict[str, Any]:
+        return store.cancel(sweep_id)
+
+    @app.get("/api/sweeps/{sweep_id}/files/{kind}")
+    def sweep_file(sweep_id: str, kind: str) -> FileResponse:
+        if kind not in SWEEP_FILES:
+            raise projects.BadRequest(f"Unknown sweep file {kind!r}; use 'parquet', 'sidecar' or 'csv'.")
+        path = store.sweep_file(sweep_id, kind)
+        return FileResponse(path, media_type=SWEEP_FILES[kind], filename=path.name)
 
     @app.get("/api/runs/{run_id}/waveform")
     def waveform(

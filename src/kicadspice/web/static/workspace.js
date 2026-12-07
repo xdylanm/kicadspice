@@ -40,6 +40,7 @@ import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { AngleSign, Icon } from "./icons.js";
 import { TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
+import { activeAxes } from "./sweep.js";
 
 export const LAYOUT_VERSION = 4;
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
@@ -61,7 +62,10 @@ const BAR_GRIP = 20;
 const BAR_STATUS = 20;
 const BAR_CONTROL = 24;
 // Each tile kind's side bar controls, top to bottom.
-const BAR = { waveform: ["group", "fit", "x", "y", "export", "add", "settings", "up", "down", "close"], values: ["up", "down", "close"] };
+const BAR = { waveform: ["group", "fit", "x", "y", "export", "add", "settings", "up", "down", "close"], values: ["up", "down", "close"],
+  sweepValues: ["download", "up", "down", "close"] };
+// A sweep's data files, as `kicadspice run --sweep` writes them; CSV only for an op study.
+const SWEEP_FILES = [["parquet", "Parquet"], ["sidecar", "Sidecar (.sweep.json)"], ["csv", "CSV"]];
 const FETCH_DEBOUNCE_MS = 60;
 // Dragging a tile: how far the pointer moves before a press becomes a drag, the width of the
 // workspace's edge bands, and the widest an area's side band may be (a quarter of its width otherwise).
@@ -918,7 +922,9 @@ const WaveformPlot = {
   components: { AngleSign, Icon },
   // axisWidth: { left, right }, the value-axis widths shared by the aligned tiles; the plot reports
   // its own needs through axis-width.
-  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true } },
+  // point: for a sweep study, the plotted point (e.g. "point 2: R5=3k"), shown after the study in the head label.
+  props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true },
+    point: { type: String, default: "" } },
   emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
@@ -1017,7 +1023,7 @@ const WaveformPlot = {
       };
     },
     // The study's name and type: the start of the plot label, before the chips.
-    plotId() { return this.study ? [this.study.name || "Untitled", this.study.type].join(" · ") : ""; },
+    plotId() { return this.study ? [this.study.name || "Untitled", this.study.type, ...(this.point ? [this.point] : [])].join(" · ") : ""; },
     // The pointer's position: the hover time and the selected trace's value there (where the
     // crosshair lines cross), dashes while the pointer is not over the group.
     position() {
@@ -1543,8 +1549,8 @@ export const Workspace = {
     running: { type: Boolean, default: false },
   },
   // activate: a tab was pressed, a pane was pressed or a tab was dropped (the app selects the study
-  // of the active pane's active tab); run: an empty tab's Run button.
-  emits: ["activate", "run"],
+  // of the active pane's active tab); run: an empty tab's Run button; cancel: a running sweep's Cancel.
+  emits: ["activate", "run", "cancel"],
   provide() { return { ws: this }; },
   // None of this is saved, so a reload starts each group unset with its cursors off.
   // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
@@ -1574,6 +1580,8 @@ export const Workspace = {
     return {
       resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null, tabDrag: null,
       paneEls: {}, ready: false,
+      // A sweep study's selected point, whose run its waveform tiles plot: study id -> point number.
+      points: {},
       // The tile whose settings are open, or null: { tileId, left, top, ohms (the impedance as typed), bad (it is not a positive number) }.
       settings: null,
     };
@@ -1616,6 +1624,7 @@ export const Workspace = {
     },
   },
   created() {
+    this.pointResults = new Map(); // run id -> the selected point's run result, made once so plots don't refetch
     this.plots = {};
     this.bars = {};
     this.strips = {};
@@ -1692,7 +1701,85 @@ export const Workspace = {
     // The tile's name in control labels: the probe for a waveform tile, the study's name for a values tile.
     tileName(tile) { return tile.kind === "waveform" ? tileLabel(tile) : this.tileTitle(tile); },
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
-    resultOf(tile) { return this.results[tile.study]; },
+    resultOf(tile) {
+      const result = this.results[tile.study];
+      return tile.kind === "waveform" && result && result.sweep ? this.pointResult(tile.study) : result;
+    },
+    // --- sweeps ---
+    sweepOf(id) { const result = this.results[id]; return result && result.sweep ? result.sweep : null; },
+    // The point a sweep study's waveform tiles plot: the selected one, else the first that succeeded.
+    pointOf(id) {
+      const sweep = this.sweepOf(id);
+      if (!sweep) return null;
+      const ok = sweep.results.filter((p) => p.status === "ok" && p.run_id);
+      return ok.find((p) => p.point === this.points[id]) || ok[0] || null;
+    },
+    // The selected point as an ordinary run result; while none has succeeded, the sweep's own result.
+    pointResult(id) {
+      const result = this.results[id];
+      const point = this.pointOf(id);
+      if (!point) {
+        if (result.sweep.state === "running") return result;
+        return { id: result.id, name: result.name, type: result.type, status: "error", error: result.error || "No point of the sweep succeeded." };
+      }
+      let made = this.pointResults.get(point.run_id);
+      if (!made) {
+        const { values, status, error, point: number, ...summary } = point;
+        made = { ...summary, id: result.id, name: result.name, type: result.type, status: "ok" };
+        this.pointResults.set(point.run_id, made);
+      }
+      return made;
+    },
+    pointText(point) { return `point ${point.point}: ` + Object.entries(point.values).map(([k, v]) => `${k}=${v}`).join(", "); },
+    selectPoint(id, point) { if (point.status === "ok" && point.run_id) this.points = { ...this.points, [id]: point.point }; },
+    pointKey(id, _row, event) {
+      const rows = this.sweepOf(id).results.filter((p) => p.status === "ok" && p.run_id);
+      const at = rows.indexOf(this.pointOf(id));
+      const next = event.key === "ArrowDown" ? rows[at + 1] : event.key === "ArrowUp" ? rows[at - 1] : null;
+      if (!next) return;
+      event.preventDefault();
+      this.selectPoint(id, next);
+    },
+    sweepColumns(id) { const first = this.sweepOf(id).results[0]; return first ? Object.keys(first.values) : []; },
+    // An op sweep's probe columns: [kind, name, label], from the study's probes.
+    sweepProbes(id) {
+      const study = this.studyById(id);
+      if (!study || study.type !== "op") return [];
+      return probeItems(study).map(({ probe, kind }) => [kind, probe, probeLabel(probe, kind)]);
+    },
+    probeValue(point, kind, name) {
+      const byName = (point.probes && point.probes[kind]) || {};
+      const key = Object.keys(byName).find((k) => k.toLowerCase() === name.toLowerCase());
+      return key === undefined ? "" : siFormat(byName[key], UNIT[kind], 6);
+    },
+    // The study has changed since its latest sweep ran (unsaved edits included).
+    sweepStale(id) {
+      const result = this.results[id];
+      const study = this.studyById(id);
+      return Boolean(result && result.sweep && result.ranWith && study && result.ranWith !== JSON.stringify(study));
+    },
+    sweepRunning(id) { const sweep = this.sweepOf(id); return Boolean(sweep && sweep.state === "running"); },
+    sweepFiles(tile) {
+      const study = this.studyOf(tile);
+      return SWEEP_FILES.filter(([kind]) => kind !== "csv" || (study && study.type === "op"));
+    },
+    canDownload(tile) { const sweep = this.sweepOf(tile.study); return Boolean(sweep && sweep.state !== "running" && sweep.results.length); },
+    async downloadSweep(tile, kind) {
+      const sweep = this.sweepOf(tile.study);
+      if (!kind || !sweep) return;
+      delete this.notices[tile.id];
+      try {
+        const response = await fetch(`/api/sweeps/${sweep.sweep_id}/files/${kind}`);
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || response.statusText);
+        }
+        const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "");
+        download(await response.blob(), match ? match[1] : `sweep.${kind}`);
+      } catch (error) {
+        this.notices[tile.id] = `Download failed: ${error.message}`;
+      }
+    },
     move(area, index, delta) { moveTile(area, index, delta); },
     close(tile, area, index) { this.layout.trees[tile.study] = closeTile(this.layout.trees[tile.study], area, index); },
     // A tab's tiles that are not shown: its values tile for an op study, for a tran study each probe
@@ -1701,10 +1788,11 @@ export const Workspace = {
       const study = this.studyById(id);
       if (!study) return [];
       const root = this.layout.trees[study.id];
-      if (study.type === "op") return findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
+      const values = findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
+      if (study.type === "op") return values;
       if (study.type !== "tran" && study.type !== "ac") return [];
-      return probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
-        .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) }));
+      return (activeAxes(study.sweep).length ? values : []).concat(probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
+        .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) })));
     },
     add(event, id) {
       const entry = this.addable(id).find((a) => a.key === event.target.value);
@@ -1912,7 +2000,7 @@ export const Workspace = {
       if (plot) { this.plots[id] = plot; return; }
       nextTick(() => { const kept = this.plots[id]; if (kept && kept.$.isUnmounted) delete this.plots[id]; });
     },
-    barOf(tile) { return BAR[tile.kind] || BAR.values; },
+    barOf(tile) { return tile.kind === "values" && this.sweepOf(tile.study) ? BAR.sweepValues : BAR[tile.kind] || BAR.values; },
     // How many of the side bar's controls (in order) are shown; the rest fold into the "…" menu.
     // The grip and the status always stay.
     barFits(tile) {
@@ -1935,6 +2023,7 @@ export const Workspace = {
         x: () => [["x", "X cursors", { checked: this.xShown(tile), disabled: !view || !view.x }]],
         y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
         export: () => this.exportChoices(tile).map(([kind, label], j) => [`export:${kind}`, `Export ${label}`, { disabled: !this.canExport(tile), sep: j === 0 }]),
+        download: () => this.sweepFiles(tile).map(([kind, label], j) => [`download:${kind}`, `Download ${label}`, { disabled: !this.canDownload(tile), sep: j === 0 }]),
         add: () => {
           const choices = this.addChoices(tile);
           if (!choices.length) return [["add:", "Add trace", { disabled: true, sep: true }]];
@@ -1957,6 +2046,7 @@ export const Workspace = {
       else if (action === "settings") this.openSettings(tile, null);
       else if (action === "y") this.toggleY(tile);
       else if (action === "export") this.exportTile(tile, arg);
+      else if (action === "download") this.downloadSweep(tile, arg);
       else if (action === "add") this.addTraceTo(tile, arg);
       else if (action === "up") this.move(area, i, -1);
       else if (action === "down") this.move(area, i, 1);
@@ -1968,7 +2058,7 @@ export const Workspace = {
     waveState(tile) {
       const status = this.statusOf(tile);
       const result = this.resultOf(tile);
-      if (status === "running") return "running";
+      if (status === "running" && !(this.sweepOf(tile.study) && this.pointOf(tile.study))) return "running";
       if (!result) return "idle";
       if (result.status !== "ok") return "error";
       return tile.traces.some((t) => runProbe(result, t.probe, t.kind) !== null) ? "ok" : "absent";
@@ -2423,7 +2513,9 @@ export const Workspace = {
             <div v-if="!layout.trees[id]" class="tab-empty">
               <template v-if="canRun(id)">
                 <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
-                <button class="primary" :disabled="running" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+                <button v-if="sweepRunning(id)" class="primary" :disabled="results[id].sweep.cancelling" @click="$emit('cancel', id)" :title="'Cancel ' + tabName(id)"
+                        :aria-label="'Cancel ' + tabName(id)"><Icon name="stop_circle"/>Cancel</button>
+                <button v-else class="primary" :disabled="running || statuses[id] === 'running'" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
               </template>
               <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
             </div>
@@ -2439,6 +2531,8 @@ export const Workspace = {
                           :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
                   <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
                           :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
+                  <Menu v-if="shows(tile, 'download')" icon="download" :items="sweepFiles(tile)" :disabled="!canDownload(tile)" title="Download the sweep's data files"
+                        :label="'Download ' + tileName(tile)" @select="downloadSweep(tile, $event)" />
                   <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
                   <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
                         :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
@@ -2452,8 +2546,35 @@ export const Workspace = {
                 </nav>
                 <div v-if="tile.kind === 'values'" class="tile-body">
                   <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
-                  <div v-if="resultOf(tile) && resultOf(tile).notice && statusOf(tile) !== 'running'" class="run-notice muted" role="note">{{ resultOf(tile).notice }}</div>
-                  <div v-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
+                  <template v-if="sweepOf(tile.study)">
+                    <div v-if="notices[tile.id]" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div>
+                    <div v-if="sweepRunning(tile.study)" class="sweep-progress" role="status">
+                      <span>{{ sweepOf(tile.study).cancelling ? 'Cancelling after point ' + sweepOf(tile.study).done + ' of ' + sweepOf(tile.study).total : 'Point ' + sweepOf(tile.study).done + ' of ' + sweepOf(tile.study).total }}</span>
+                      <progress :max="sweepOf(tile.study).total" :value="sweepOf(tile.study).done"></progress>
+                      <button :disabled="sweepOf(tile.study).cancelling" @click="$emit('cancel', tile.study)" :aria-label="'Cancel ' + tileTitle(tile)">Cancel</button>
+                    </div>
+                    <div v-else-if="sweepOf(tile.study).state === 'cancelled'" class="run-notice muted" role="note">Cancelled after {{ sweepOf(tile.study).done }} of {{ sweepOf(tile.study).total }} points</div>
+                    <div v-if="sweepStale(tile.study)" class="run-notice muted" role="note">These results are from an earlier version of this study.</div>
+                    <div v-if="resultOf(tile).status === 'error' && !sweepOf(tile.study).results.length" class="errtext">{{ resultOf(tile).error }}</div>
+                    <template v-else>
+                      <div v-if="resultOf(tile).status === 'error'" class="errtext">{{ resultOf(tile).error }}</div>
+                      <table class="results sweep-points" :role="studyOf(tile) && studyOf(tile).type !== 'op' ? 'grid' : null" :aria-label="'Points of ' + tileTitle(tile)">
+                        <thead><tr><th class="num">point</th><th v-for="c in sweepColumns(tile.study)" :key="c">{{ c }}</th><th>status</th>
+                          <th v-for="[kind, name, label] in sweepProbes(tile.study)" :key="kind + name" class="num">{{ label }}</th></tr></thead>
+                        <tbody>
+                          <tr v-for="p in sweepOf(tile.study).results" :key="p.point"
+                              :class="{ failed: p.status !== 'ok', pickable: !!p.run_id, picked: !!p.run_id && pointOf(tile.study) === p }"
+                              :tabindex="p.run_id ? (pointOf(tile.study) === p ? 0 : -1) : null" :aria-selected="p.run_id ? String(pointOf(tile.study) === p) : null"
+                              @click="selectPoint(tile.study, p)" @keydown.enter="selectPoint(tile.study, p)" @keydown.up.down="pointKey(tile.study, p, $event)">
+                            <td class="num">{{ p.point }}</td><td v-for="c in sweepColumns(tile.study)" :key="c">{{ p.values[c] }}</td>
+                            <td :title="p.error || ''">{{ p.status === 'ok' ? 'ok' : p.error }}</td>
+                            <td v-for="[kind, name] in sweepProbes(tile.study)" :key="kind + name" class="num">{{ p.status === 'ok' ? probeValue(p, kind, name) : '' }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </template>
+                  </template>
+                  <div v-else-if="statusOf(tile) === 'running'" class="muted">Running&hellip;</div>
                   <table v-else-if="resultOf(tile) && resultOf(tile).status === 'ok' && !resultOf(tile).run_id" class="results">
                     <tbody v-for="kind in PROBE_KINDS" :key="kind" v-show="valueRows(resultOf(tile), kind).length">
                       <tr class="subhead"><th>{{ kind === 'voltage' ? 'Voltage' : 'Current' }}</th><th class="num">{{ UNIT[kind] }}</th></tr>
@@ -2466,9 +2587,8 @@ export const Workspace = {
                   <div v-else class="muted">Not run yet.</div>
                 </div>
                 <div v-else class="tile-body wave">
-                  <div v-if="resultOf(tile) && resultOf(tile).notice && waveState(tile) !== 'running'" class="run-notice muted" role="note">{{ resultOf(tile).notice }}</div>
                   <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
-                                :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                                :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointOf(tile.study) ? pointText(pointOf(tile.study)) : ''" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
                                 @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
                                 @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
                                 @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">

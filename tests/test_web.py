@@ -1107,7 +1107,7 @@ SPEC_ICONS = [
     "expand_content", "collapse_content", "delete", "remove", "play_circle", "close", "arrow_upward",
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
     "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
-    "content_copy", "expand_circle_down", "expand_circle_up", "add_circle",
+    "content_copy", "expand_circle_down", "expand_circle_up", "add_circle", "stop_circle",
 ]
 
 
@@ -1906,25 +1906,8 @@ def test_save_rejects_invalid_sweep_and_leaves_file(root):
 
 
 @needs_ngspice
-def test_run_sweep_study_runs_nominal_with_notice(client, root):
-    _with_sweep(root)
-    response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"})
-    assert response.status_code == 200
-    result = response.json()
-    assert result["status"] == "ok"
-    assert result["probes"]["voltage"]["/Vout"] == pytest.approx(2.5)  # nominal R1, not a swept value
-    assert "does not run sweeps yet" in result["notice"] and "kicadspice run --sweep" in result["notice"]
-    assert not list(root.rglob("*.parquet"))
-
-
-@needs_ngspice
 def test_run_study_without_sweep_has_no_notice(root):
     assert "notice" not in projects.run_project_study(root, DIVIDER, "op")
-
-
-def test_values_and_wave_tiles_show_run_notice():
-    source = (Path(projects.__file__).parent / "static" / "workspace.js").read_text()
-    assert source.count("resultOf(tile).notice }}") == 2
 
 
 @needs_node

@@ -16,6 +16,7 @@ from netlistmod import Dialect, Formula, Netlist, SpiceNetlistError
 from kicadspice.cli import (
     STUDY_ERRORS,
     ConfigError,
+    has_active_sweep,
     load_config,
     normalized_probes,
     resolve_netlist,
@@ -38,7 +39,7 @@ from kicadspice.kicad import (
     resolve_sheet,
     sheet_netlist_path,
 )
-from kicadspice.web.runs import RunStore
+from kicadspice.web.runs import RunStore, StudyRunning
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
 JSON_INDENT = 4
@@ -72,6 +73,12 @@ class BadRequest(ProjectError):
 
 class Unavailable(ProjectError):
     status = 503
+
+
+class PointLimit(ProjectError):
+    """A sweep with more points than the limit, run without ``force``."""
+
+    status = 422
 
 
 def resolve_inside(root: Path, relative: str) -> Path:
@@ -381,11 +388,15 @@ def project_sheets(root: Path, relative: str) -> list[dict[str, Any]]:
 RUNNABLE_TYPES = ("op", "tran", "ac")
 
 
-def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore | None = None) -> dict[str, Any]:
+def run_project_study(
+    root: Path, relative: str, study_id: str, runs: RunStore | None = None, force: bool = False
+) -> dict[str, Any]:
     """Run one saved study as ``kicadspice run --study`` would; a ``tran`` or ``ac`` run is kept in ``runs``.
 
     An ``op`` study returns its probed values. A ``tran`` or ``ac`` study writes no CSV files: its
     working files go in the store's scratch directory (deleted once read), and it returns a run summary.
+    A study with an enabled sweep axis starts a background sweep (as ``--sweep`` would) and returns at
+    once with its ``sweep_id``; more than ``POINT_LIMIT`` points need ``force``.
     """
     schematic = _schematic(root, relative)
     config_path = _config_path(schematic)
@@ -407,24 +418,43 @@ def run_project_study(root: Path, relative: str, study_id: str, runs: RunStore |
         raise BadRequest(
             f"Study {study_id!r} has type {study['type']!r}; only 'op', 'tran' and 'ac' studies can run from the UI."
         )
+    project = schematic.relative_to(root.resolve()).as_posix()
+    key = (project, study["id"])
+    if runs is not None:
+        try:
+            runs.check_idle(key)
+        except StudyRunning as error:
+            raise Conflict(str(error)) from error
+    if has_active_sweep(study):
+        if runs is None:
+            raise BadRequest("Sweeps can only run through the server.")
+        return _start_sweep(runs, key, netlist_path, study, config.get("simulator"), force)
     if study["type"] == "op":
-        result = run_study(netlist_path, study, config_path.parent, config.get("simulator"))
-    elif runs is None:
+        if runs is not None:
+            runs.discard(key)  # a nominal run replaces the study's last sweep
+        return run_study(netlist_path, study, config_path.parent, config.get("simulator"))
+    if runs is None:
         raise BadRequest("Tran and AC studies can only run through the server.")
-    elif study["type"] == "ac":
-        result = _run_ac(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
-    else:
-        result = _run_tran(runs, schematic.relative_to(root.resolve()).as_posix(), netlist_path, study, config.get("simulator"))
-    if "sweep" in study:
-        result = {**result, "notice": SWEEP_NOTICE}
-    return result
+    if study["type"] == "ac":
+        return _run_ac(runs, project, netlist_path, study, config.get("simulator"))
+    return _run_tran(runs, project, netlist_path, study, config.get("simulator"))
 
 
-# A study with a sweep runs once at its parameters from the UI, as `kicadspice run` does without --sweep.
-SWEEP_NOTICE = (
-    "This study has a sweep, but the UI does not run sweeps yet: it ran once with the study's parameters. "
-    "Run `kicadspice run --sweep` to sweep it."
-)
+def _start_sweep(
+    runs: RunStore, key: tuple[str, str], netlist_path: Path, study: dict[str, Any],
+    simulator: dict[str, Any] | None, force: bool,
+) -> dict[str, Any]:
+    from kicadspice.sweep import POINT_LIMIT, point_count
+
+    count = point_count(study["sweep"])
+    if count > POINT_LIMIT and not force:
+        raise PointLimit(
+            f"Study {study['name']!r} sweeps {count} points, more than {POINT_LIMIT}; confirm to run it anyway."
+        )
+    try:
+        return runs.start_sweep(key, study, netlist_path, simulator).head()
+    except StudyRunning as error:
+        raise Conflict(str(error)) from error
 
 
 def _run_tran(
