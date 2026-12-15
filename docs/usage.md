@@ -854,7 +854,10 @@ study after it ran, the tile says the results are from an earlier version.
 the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
 the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
 hold the points that ran. Results stay in the server's memory until the study runs
-again or the server stops; nothing is written to the project.
+again or the server stops; nothing is written to the project. Reloading the page
+or switching to another project doesn't lose them: reopening the project shows
+them again, and a sweep that is still running keeps going on the server and is
+followed again, with its Cancel button.
 
 ## Web UI
 
@@ -1230,9 +1233,11 @@ In the UI:
    study's tiles in the arrangement they had (an x-group shared by several
    studies becomes one group per study). A
    layout from before split areas opens as a single area, and one from before
-   charts held several traces opens with each tile's probe as its only trace. Results and zoom are not kept across reloads or
-   server restarts: restored tiles say "Not run yet" until you run again, with
-   their cursors off.
+   charts held several traces opens with each tile's probe as its only trace. Results
+   come back after a reload, or when you reopen the project, for as long as the
+   server holds them (each study's latest result, until the server stops). Zoom
+   is not kept. After a server restart, restored tiles say "Not run yet" until
+   you run again, with their cursors off.
 
 Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
 other types are shown read-only

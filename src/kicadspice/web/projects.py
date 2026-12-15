@@ -4,6 +4,7 @@ A project is identified by the root-relative POSIX path of its ``.kicad_sch``; i
 sibling ``<name>.json`` and its netlist is resolved the way ``kicadspice run`` resolves it.
 """
 
+import copy
 import json
 import os
 import shutil
@@ -430,16 +431,34 @@ def run_project_study(
     if has_active_sweep(study) and not nominal:
         if runs is None:
             raise BadRequest("Sweeps can only run through the server.")
-        return _start_sweep(runs, key, netlist_path, study, config.get("simulator"), force)
-    if study["type"] == "op":
-        if runs is not None:
-            runs.discard(key)  # a nominal run replaces the study's last sweep
-        return run_study(netlist_path, study, config_path.parent, config.get("simulator"))
-    if runs is None:
+        response = _start_sweep(runs, key, netlist_path, study, config.get("simulator"), force)
+    elif study["type"] == "op":
+        response = run_study(netlist_path, study, config_path.parent, config.get("simulator"))
+    elif runs is None:
         raise BadRequest("Tran and AC studies can only run through the server.")
-    if study["type"] == "ac":
-        return _run_ac(runs, project, netlist_path, study, config.get("simulator"))
-    return _run_tran(runs, project, netlist_path, study, config.get("simulator"))
+    elif study["type"] == "ac":
+        response = _run_ac(runs, project, netlist_path, study, config.get("simulator"))
+    else:
+        response = _run_tran(runs, project, netlist_path, study, config.get("simulator"))
+    if runs is not None:
+        # Kept as the study's latest result (an op result or a failure replaces the last run), so a
+        # reloaded page can show it again; see project_results.
+        runs.record(key, response, _as_ran(study))
+    return response
+
+
+def _as_ran(study: dict[str, Any]) -> dict[str, Any]:
+    """The study as it ran, in the form the UI's config has it (``probes`` migrated as on load)."""
+    study = copy.deepcopy(study)
+    _migrate_probes({"studies": [study]})
+    return study
+
+
+def project_results(root: Path, relative: str, runs: RunStore) -> dict[str, Any]:
+    """The project's latest result per study, as kept by ``run_project_study``."""
+    schematic = _schematic(root, relative)
+    project = schematic.relative_to(root.resolve()).as_posix()
+    return {"results": runs.results(project)}
 
 
 def _start_sweep(

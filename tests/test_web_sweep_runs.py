@@ -379,11 +379,11 @@ def test_values_tile_sweep_helpers(tmp_path):
     op_point = {"point": 0, "values": {"vin": "1"}, "status": "ok", "probes": {"voltage": {"/OUT": 2.5}, "current": {"R1": 2.5e-4}}}
     script = tmp_path / "ws.mjs"
     script.write_text(f"""
-const {{ Workspace }} = await import(process.argv[2]);
+const {{ Workspace, canonical }} = await import(process.argv[2]);
 const M = Workspace.methods;
 const study = {{ id: "s", name: "Step", type: "tran", probes: {{ voltage: ["/out"] }} }};
 const op = {{ id: "o", name: "Bias", type: "op", probes: {{ voltage: ["/out"], current: ["R1"] }} }};
-const results = {{ s: {{ id: "s", name: "Step", type: "tran", status: "ok", ranWith: JSON.stringify(study), sweep: {json.dumps(progress)} }} }};
+const results = {{ s: {{ id: "s", name: "Step", type: "tran", status: "ok", ranWith: canonical(study), sweep: {json.dumps(progress)} }} }};
 const ws = {{ results, points: {{}}, pointResults: new Map(), studies: [study, op] }};
 for (const name of Object.keys(M)) ws[name] = M[name].bind(ws);
 const out = {{}};

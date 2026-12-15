@@ -330,19 +330,36 @@ class SweepJob:
                 "sweep": {"sweep_id": self.sweep_id, "total": self.total}}
 
 
+@dataclass
+class Latest:
+    """A study's latest result: its run (none for an ``op`` result or a failure), the run request's
+    response and the study as it ran. ``response`` is None until the response is recorded."""
+
+    run: "Run | AcRun | SweepJob | None"
+    response: dict[str, Any] | None = None
+    study: dict[str, Any] | None = None
+
+
+def _identity(run: "Run | AcRun | SweepJob | None") -> str | None:
+    if isinstance(run, SweepJob):
+        return run.sweep_id
+    return None if run is None else run.run_id
+
+
 class RunStore:
-    """The latest run per study, findable by run id. Safe to use from several threads."""
+    """The latest result per study, findable by run id. Safe to use from several threads."""
 
     def __init__(self, scratch: Path) -> None:
         self.scratch = scratch
         self._lock = threading.Lock()
-        self._latest: dict[tuple[str, str], Run | AcRun | SweepJob] = {}
+        self._latest: dict[tuple[str, str], Latest] = {}
         self._by_id: dict[str, Run | AcRun] = {}
         self._sweeps: dict[str, SweepJob] = {}
         self._running: dict[tuple[str, str], SweepJob] = {}
 
-    def _drop(self, old: "Run | AcRun | SweepJob | None") -> None:
-        """Forget a replaced run (caller holds the lock); a sweep's point runs and files go with it."""
+    def _drop(self, entry: Latest | None) -> None:
+        """Forget a replaced result (caller holds the lock); a sweep's point runs and files go with it."""
+        old = None if entry is None else entry.run
         if isinstance(old, SweepJob):
             self._sweeps.pop(old.sweep_id, None)
             for run_id in old.point_runs:
@@ -397,7 +414,7 @@ class RunStore:
     def _keep(self, key: tuple[str, str], run: "Run | AcRun") -> None:
         with self._lock:
             self._drop(self._latest.pop(key, None))
-            self._latest[key] = run
+            self._latest[key] = Latest(run)
             self._by_id[run.run_id] = run
 
     # --- sweeps -----------------------------------------------------------------------------------
@@ -417,7 +434,7 @@ class RunStore:
                 raise StudyRunning(f"Study {key[1]!r} is still running; cancel it or wait for it to finish.")
             self._drop(self._latest.pop(key, None))
             job.directory.mkdir(parents=True)
-            self._latest[key] = job
+            self._latest[key] = Latest(job, job.head(), job.study)
             self._sweeps[sweep_id] = job
             self._running[key] = job
         job.thread = threading.Thread(target=self._run_sweep, args=(job, netlist_path, simulator),
@@ -507,6 +524,41 @@ class RunStore:
         if path is None or not path.is_file():
             raise RunNotFound(f"Sweep {sweep_id!r} has no {kind!r} file.")
         return path
+
+    # --- latest results ----------------------------------------------------------------------------
+
+    def record(self, key: tuple[str, str], response: dict[str, Any], study: dict[str, Any]) -> bool:
+        """Keep the run request's response and the study as it ran with the study's latest result.
+
+        A response naming a run (``run_id``) or sweep (``sweep.sweep_id``) is kept only while that run
+        is still the latest, so a newer run is never overwritten. Any other response (an ``op``
+        result, a failure) replaces the study's latest result. Returns whether it was kept.
+        """
+        sweep = response.get("sweep")
+        ident = response.get("run_id") or (sweep.get("sweep_id") if isinstance(sweep, dict) else None)
+        with self._lock:
+            if ident is not None:
+                entry = self._latest.get(key)
+                if entry is None or _identity(entry.run) != ident:
+                    return False
+                entry.response, entry.study = copy.deepcopy(response), copy.deepcopy(study)
+            else:
+                self._drop(self._latest.pop(key, None))
+                self._latest[key] = Latest(None, copy.deepcopy(response), copy.deepcopy(study))
+        return True
+
+    def results(self, project: str) -> dict[str, dict[str, Any]]:
+        """The project's latest results by study id: ``{"result", "study", "state"?}`` (state for sweeps)."""
+        out: dict[str, dict[str, Any]] = {}
+        with self._lock:
+            for (owner, study_id), entry in self._latest.items():
+                if owner != project or entry.response is None:
+                    continue
+                item: dict[str, Any] = {"result": copy.deepcopy(entry.response), "study": copy.deepcopy(entry.study)}
+                if isinstance(entry.run, SweepJob):
+                    item["state"] = entry.run.state
+                out[study_id] = item
+        return out
 
     def get(self, run_id: str) -> "Run | AcRun":
         with self._lock:

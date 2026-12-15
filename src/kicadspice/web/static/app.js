@@ -6,7 +6,7 @@ import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
-import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles } from "./workspace.js";
+import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, canonical } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -466,11 +466,11 @@ const App = {
     // A run batch belongs to the project and config it started with: opening a project or loading a
     // config ends it, and a request still in flight is ignored when it returns.
     let runGeneration = 0;
-    // Sweeps this page started and is following: study id -> sweep id. Leaving the project cancels them.
+    // Sweeps this page is following: study id -> sweep id. Leaving the project stops following them
+    // but does not cancel them: they finish on the server, and reopening the project reattaches.
     const sweepsInFlight = new Map();
     const cancelRuns = () => {
       runGeneration += 1; running.value = false;
-      for (const sweepId of sweepsInFlight.values()) api("POST", `/api/sweeps/${sweepId}/cancel`).catch(() => {});
       sweepsInFlight.clear();
     };
     const clearRun = () => { cancelRuns(); checked.clear(); for (const k of Object.keys(statuses)) delete statuses[k]; for (const k of Object.keys(results)) delete results[k]; };
@@ -497,6 +497,7 @@ const App = {
       const active = activeTabOf(layout.value);
       selectedId.value = studies.some((s) => s.id === active) ? active : studies.length ? studies[0].id : null;
       if (selectedId.value) showTab(layout.value, selectedId.value);
+      restoreResults();
       await loadNetlist();
     }
 
@@ -681,12 +682,8 @@ const App = {
               force = true;
             }
           }
-          const tree = layout.value.trees[id];
-          if (target && WAVEFORM_TYPES.includes(target.type)) {
-            if (!hasWaveformTiles(tree, id)) addWaveformTiles(layout.value, id, probeItems(target));
-            if (swept && !findTile(layout.value.trees[id], id)) addTile(layout.value, id);
-          } else if (!findTile(tree, id)) addTile(layout.value, id);
-          const ranWith = target ? JSON.stringify(target) : "";
+          if (target) addResultTiles(target, swept);
+          const ranWith = target ? canonical(target) : "";
           statuses[id] = "running"; delete results[id];
           try {
             const outcome = await api("POST", "/api/projects/run", { path, study_id: id, ...(force ? { force } : {}), ...(nominal ? { nominal } : {}) });
@@ -704,6 +701,39 @@ const App = {
           }
         }
       } finally { if (live()) running.value = false; }
+    }
+
+    // The tiles a study's result goes to, added only when its tab has none: its waveform tiles (and,
+    // for a sweep, its values tile) for tran and ac, its values tile otherwise.
+    function addResultTiles(study, swept) {
+      const id = study.id;
+      if (WAVEFORM_TYPES.includes(study.type)) {
+        if (!hasWaveformTiles(layout.value.trees[id], id)) addWaveformTiles(layout.value, id, probeItems(study));
+        if (swept && !findTile(layout.value.trees[id], id)) addTile(layout.value, id);
+      } else if (!findTile(layout.value.trees[id], id)) addTile(layout.value, id);
+    }
+
+    // Show the results the server still holds for this project's studies (after a reload, or on
+    // reopening the project) as if they had just run; a sweep still running is followed again. A
+    // study that has started running meanwhile, or is no longer in the config, is left alone.
+    async function restoreResults() {
+      const generation = runGeneration;
+      const live = () => generation === runGeneration;
+      let listed;
+      try { listed = (await api("GET", "/api/projects/results" + query(selectedPath.value))).results; }
+      catch (error) { if (live()) fail(error); return; }
+      if (!live() || !config.value) return;
+      for (const [id, { result, study, state }] of Object.entries(listed || {})) {
+        if (!config.value.studies.some((s) => s.id === id) || results[id] || statusOf(id) === "running") continue;
+        const swept = !!result.sweep;
+        addResultTiles({ ...study, id }, swept);
+        results[id] = { ...result, ranWith: canonical(study) };
+        if (swept) {
+          results[id].sweep = { ...result.sweep, state: state || "running", done: 0, failed: 0, results: [] };
+          if (results[id].sweep.state === "running") statuses[id] = "running";
+          followSweep(id, result.sweep.sweep_id, live);  // one poll fills an ended sweep's points and status
+        } else statuses[id] = result.status === "ok" ? "ok" : "error";
+      }
     }
 
     // Polls a running sweep, appending its finished points to results[id].sweep, until it ends.
