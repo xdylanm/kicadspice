@@ -4,8 +4,9 @@ Served by `kicadspice serve` under `/api` (interactive docs at `/api/docs`).
 A project is identified by the root-relative POSIX path of its `.kicad_sch`
 (`path`); its config is the sibling `<name>.json`. Errors are
 `{"error": "<message>"}`: `400` for a path outside the root, a bad
-waveform/CSV window or a bad measure request, `404` for a missing schematic/config/study/run/probe, `409`
-for an existing config or a save conflict, `422` for an invalid config, an
+waveform/CSV window or a bad measure request, `404` for a missing schematic/config/study/run/sweep/probe, `409`
+for an existing config, a save conflict or a study that is still running, `422` for an invalid config, a
+sweep of more than 100 points without `force`, an
 invalid or failing stimulus preview (or a `width` out of range).
 
 | Request | Response |
@@ -18,7 +19,11 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
 | `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?}` (below) |
 | `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
-| `POST /api/projects/run` `{"path", "study_id"}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with a `sweep` runs once with its `parameters` (as `kicadspice run` without `--sweep`) and its response adds `"notice"`, saying that the UI does not run sweeps yet |
+| `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running |
+| `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "state"?}}}`: each study's latest result the server still holds (below) |
+| `GET /api/sweeps/{sweep_id}?since=` | a sweep's progress and its finished points from index `since` (default 0) (below) |
+| `POST /api/sweeps/{sweep_id}/cancel` | stops the sweep after its current point and returns its progress; nothing changes for a sweep that has ended |
+| `GET /api/sweeps/{sweep_id}/files/{kind}` | an ended sweep's data file as a download, with the CLI's file name: `parquet` (`<stem>.parquet`), `sidecar` (`<stem>.sweep.json`) or, for an `op` sweep, `csv` (`<stem>.csv`). `404` while it runs, or for `csv` on a `tran`/`ac` sweep; `400` for another `kind` |
 | `GET /api/runs/{run_id}/waveform?probe=&kind=&width=&t0=&t1=` | one probe's samples in a time window (below) |
 | `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below); for an AC run `{"traces", "f0"?, "f1"?, "scale"?, "width"}` |
 | `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below); for an AC run `{"probe", "kind"?, "frequencies", "scale"?}` |
@@ -78,7 +83,7 @@ back the one you last received. `config` returns a study's list-form `probes` as
 `{"voltage": [...], "current": []}` without changing the file. `run` executes the study as saved on disk.
 
 A `tran` run writes no CSV files. The server keeps its data in memory as the
-study's latest run (a new run of the study discards the previous one; all runs
+study's latest result (a new run of the study discards the previous one; all results
 are lost when the server stops) and returns a summary:
 
 ```json
@@ -86,6 +91,50 @@ are lost when the server stops) and returns a summary:
  "run_id": "4bc2c58d83904e208d8cd995ee0b09e0", "t0": 0, "t1": 2e-06, "points": 283,
  "probes": {"voltage": {"/Vin": {"min": 0, "max": 1}, "/Vout": {"min": 0.143, "max": 5.0}},
             "current": {"Q1:c": {"min": 5e-12, "max": 0.000486}}}}
+```
+
+**Sweeps.** Running a study with an enabled sweep axis starts a background run of
+every point, one at a time, as `kicadspice run --sweep` would. The study as saved
+when the run starts is used throughout. The response:
+
+```json
+{"id": "step", "name": "Step", "status": "running", "type": "tran",
+ "sweep": {"sweep_id": "0e6c…", "total": 4}}
+```
+
+`GET /api/sweeps/{sweep_id}` returns `{"sweep_id", "state", "status", "total",
+"done", "failed", "results", "error"?, "cancelled"?}`. `state` is `running`,
+`done`, `cancelled` or `error`; `status` is `running`, then `ok`, or `error` when
+every point failed or the sweep failed before its first point. `results` holds
+the finished points from index `since`, each `{"point", "values", "status",
+"error"?}` as in the CLI's JSON report. An `ok` point of an `op` sweep adds
+`probes` (`{"voltage", "current"}`); an `ok` point of a `tran` or `ac` sweep adds
+its own run summary, whose `run_id` works with the run endpoints like a single
+run's:
+
+```json
+{"sweep_id": "0e6c…", "state": "running", "status": "running", "total": 4, "done": 2, "failed": 0,
+ "results": [{"point": 0, "values": {"R1": "500"}, "status": "ok", "run_id": "51a2…", "t0": 0, "t1": 0.002, "points": 412,
+              "probes": {"voltage": {"/out": {"min": 0, "max": 0.98}}, "current": {}}}, …]}
+```
+
+A sweep is kept as its study's latest result, with its points' runs and its
+files; a new run of the study discards them all, and their ids become `404`.
+
+**Latest results.** `GET /api/projects/results` lists, for each of the
+project's studies that has one, the latest result the server holds, so a page
+can show results again after a reload. `result` is what the run request
+returned: the `op` values, the `tran`/`ac` summary, the error, or for a sweep the
+start response above. `study` is the study as it ran, with `probes` in the
+object form that `config` returns. A sweep's entry adds its current `state`;
+read its points with `GET /api/sweeps/{sweep_id}`. A project with no results
+gives `{"results": {}}`.
+
+```json
+{"results": {"bode": {"result": {"id": "bode", "status": "ok", "type": "ac", "run_id": "7d01…", …},
+                      "study": {"id": "bode", "name": "Bode", "type": "ac", …}},
+             "step": {"result": {"id": "step", "status": "running", "type": "tran", "sweep": {"sweep_id": "0e6c…", "total": 4}},
+                      "study": {"id": "step", …}, "state": "done"}}}
 ```
 
 `waveform`, `measure` and `csv` name a probe with `probe` and `kind`:
@@ -223,6 +272,9 @@ curl -s -X POST http://127.0.0.1:8000/api/projects/netlist/export \
 curl -s -X POST http://127.0.0.1:8000/api/projects/run \
   -H 'Content-Type: application/json' \
   -d '{"path": "basic_R_divider/basic_R_divider.kicad_sch", "study_id": "op"}'
+curl -s 'http://127.0.0.1:8000/api/projects/results?path=basic_R_divider/basic_R_divider.kicad_sch'
+curl -s 'http://127.0.0.1:8000/api/sweeps/0e6c4f7d2b5a4c4e9f1d3a8b6c2e1f00?since=0'
+curl -s -OJ 'http://127.0.0.1:8000/api/sweeps/0e6c4f7d2b5a4c4e9f1d3a8b6c2e1f00/files/parquet'   # saves step_tran.parquet
 curl -s 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveform?probe=/Vout&width=800&t0=0&t1=1e-6'
 curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveforms \
   -H 'Content-Type: application/json' \

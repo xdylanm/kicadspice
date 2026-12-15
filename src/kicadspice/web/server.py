@@ -218,6 +218,10 @@ def create_app(root: Path) -> FastAPI:
     def run(body: RunBody) -> dict[str, Any]:
         return projects.run_project_study(root, body.path, body.study_id, store, body.force, body.nominal)
 
+    @app.get("/api/projects/results")
+    def results(path: str) -> dict[str, Any]:
+        return projects.project_results(root, path, store)
+
     @app.get("/api/sweeps/{sweep_id}")
     def sweep_progress(sweep_id: str, since: int = Query(default=0, ge=0)) -> dict[str, Any]:
         return store.progress(sweep_id, since)

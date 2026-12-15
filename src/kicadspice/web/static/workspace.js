@@ -43,6 +43,16 @@ import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 import { activeAxes } from "./sweep.js";
 
 export const LAYOUT_VERSION = 4;
+// A value as JSON with every object's keys sorted, so two versions of a study compare by content:
+// the server's copy of a study and the editor's may list the same keys in another order.
+export function canonical(value) {
+  const sorted = (v) => {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v === null || typeof v !== "object") return v;
+    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]));
+  };
+  return JSON.stringify(sorted(value));
+}
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 // Study types the UI can run.
 export const RUNNABLE_TYPES = ["op", "tran", "ac"];
@@ -1757,7 +1767,7 @@ export const Workspace = {
     sweepStale(id) {
       const result = this.results[id];
       const study = this.studyById(id);
-      return Boolean(result && result.sweep && result.ranWith && study && result.ranWith !== JSON.stringify(study));
+      return Boolean(result && result.sweep && result.ranWith && study && result.ranWith !== canonical(study));
     },
     sweepRunning(id) { const sweep = this.sweepOf(id); return Boolean(sweep && sweep.state === "running"); },
     sweepFiles(tile) {
