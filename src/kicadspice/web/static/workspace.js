@@ -38,7 +38,7 @@
 // (a single column of tiles) loads as one area of version 2.
 import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { AngleSign, Icon } from "./icons.js";
-import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, pointAt, readSweepView, resolveRoles, schemeOf, setFamily, setSlice, setSliceAxis, shortValue, shownFamily, sweepAxes } from "./family.js";
+import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, otherAxes, pointAt, probeAt, readSweepView, resolveRoles, resolveScale, resolveXRoles, scaleOptions, schemeOf, setFamily, setSlice, setSliceAxis, setX as setXRole, shortValue, shownFamily, snapOrdinal, sweepAxes, valueText, xyCsv, xyCurves, xyValueAt } from "./family.js";
 import { LIGHT_TOKENS, TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 import { activeAxes } from "./sweep.js";
@@ -59,6 +59,7 @@ export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "chec
 export const RUNNABLE_TYPES = ["op", "tran", "ac"];
 // Study types whose sweeps plot as families of curves.
 const FAMILY_TYPES = ["tran", "ac"];
+const SWEPT_TYPES = ["tran", "ac", "op"]; // sweeps whose axes a tile can plot
 // The most areas a straight line across a tab may cross, across and down; and likewise the most
 // panes a line across the workspace may cross (the two are counted separately).
 export const CAP = 3;
@@ -835,6 +836,21 @@ const runProbe = (result, probe, kind) => {
 };
 // A run's x span: its times, or its frequencies for an AC run.
 const runSpan = (result) => (result.type === "ac" ? [result.f0, result.f1] : [result.t0, result.t1]);
+// An op sweep plot's x span with a little room either side, so the end markers are not on the
+// edges: by ratio on a log axis, half a step on an ordinal one; around a lone value, a span of its own.
+export function xySpan(xy) {
+  const xs = xy.x.filter(Number.isFinite);
+  if (!xs.length) return xy.scale === "log" ? [1, 10] : [0, 1];
+  const [lo, hi] = [Math.min(...xs), Math.max(...xs)];
+  if (xy.scale === "ordinal") return [lo - 0.25, hi + 0.25];
+  if (xy.scale === "log") {
+    const [a, b] = [Math.log10(lo), Math.log10(hi)];
+    const pad = b > a ? (b - a) * 0.04 : 0.5;
+    return [10 ** (a - pad), 10 ** (b + pad)];
+  }
+  const pad = hi > lo ? (hi - lo) * 0.04 : Math.abs(lo) * 0.1 || 1;
+  return [lo - pad, hi + pad];
+}
 const traceLabel = (trace) => probeLabel(trace.probe, trace.kind);
 // A waveform tile's name in labels: its traces' probes, in order.
 const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
@@ -941,14 +957,19 @@ const WaveformPlot = {
   // family: a family tile's view (see Workspace.familyOf), or null; the tile then plots one curve per
   // shown family value of its selected trace, and `result` is the selected curve's point.
   props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true },
-    point: { type: String, default: "" }, family: { type: Object, default: null }, pointTitle: { type: String, default: "" } },
+    point: { type: String, default: "" }, family: { type: Object, default: null }, pointTitle: { type: String, default: "" },
+    // xy: an op sweep plot's data (see Workspace.opView), or null; the tile then plots probe values
+    // against a swept axis from data it already has, and fetches and measures nothing.
+    xy: { type: Object, default: null } },
   emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down",
     "pick-curve"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
   computed: {
     // The latest run, when it succeeded (whether or not it recorded the tile's probes).
-    runDone() { return Boolean(this.result && this.result.status === "ok" && this.result.run_id); },
+    runDone() { return this.isOp || Boolean(this.result && this.result.status === "ok" && this.result.run_id); },
+    isOp() { return Boolean(this.xy); },
+    ordinal() { return Boolean(this.xy && this.xy.scale === "ordinal"); },
     // Each trace with what the plot and the chips need. colour: its palette index.
     // series: the trace's series index in the plot (an AC trace has its magnitude at series and
     // its phase at series + 1).
@@ -957,20 +978,21 @@ const WaveformPlot = {
       return this.tile.traces.map((trace, i) => ({
         i, key: traceKey(trace), probe: trace.probe, kind: trace.kind, label: traceLabel(trace), unit: UNIT[trace.kind] || "V",
         colour: i % TRACE_COLOURS, hidden: Boolean(trace.hidden), selected: trace === selected,
-        present: this.runDone && runProbe(this.result, trace.probe, trace.kind) !== null,
+        present: this.isOp ? Boolean(this.xy.present[traceKey(trace)]) : this.runDone && runProbe(this.result, trace.probe, trace.kind) !== null,
         showMag: trace.showMag !== false, showPhase: trace.showPhase !== false, series: this.isAc ? 2 * i : i,
       }));
     },
     // An AC tile plots magnitude and phase against frequency, in the units of its settings.
     isAc() { return isAcStudy(this.study); },
     ac() { return this.isAc ? acSettings(this.tile, this.study) : null; },
-    xLog() { return Boolean(this.ac && this.ac.xscale === "log"); },
-    xUnit() { return this.isAc ? "Hz" : "s"; },
+    xLog() { return this.isOp ? this.xy.scale === "log" : Boolean(this.ac && this.ac.xscale === "log"); },
+    xUnit() { return this.isOp ? "" : this.isAc ? "Hz" : "s"; },
     // An AC tile's traces are all of one kind, its first trace's.
     acKind() { return this.tile.traces.length ? this.tile.traces[0].kind : "voltage"; },
     // What the plot needs besides its series: the x axis, the grid, and the AC tick labels.
     plotSpec() {
       const grid = tileGrid(this.tile);
+      if (this.isOp) return { ...TIME_SPEC, grid, xLog: this.xLog, xUnit: "", xLabels: this.ordinal ? this.xy.labels : null, markers: true };
       if (!this.isAc) return { ...TIME_SPEC, grid };
       const s = this.ac;
       const mag = magUnit(this.acKind, s);
@@ -985,8 +1007,14 @@ const WaveformPlot = {
         formatKey: [s.mag, s.r, s.phase, this.acKind].join(":"),
       };
     },
-    specKey() { const s = this.plotSpec; return JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label]); },
-    runId() { return this.traceInfo.some((t) => t.present) ? this.result.run_id : null; },
+    specKey() { const s = this.plotSpec; return JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label, s.xLabels || null, Boolean(s.markers)]); },
+    // An op sweep plot has no run: its "run" is the sweep, while it has data to draw.
+    runId() {
+      if (this.isOp) return this.xy.x.length && (this.family ? this.curveList.some((c) => c.present) : this.traceInfo.some((t) => t.present)) ? `xy:${this.xy.sweepId}` : null;
+      return this.traceInfo.some((t) => t.present) ? this.result.run_id : null;
+    },
+    // Changes whenever an op sweep plot's data or series change.
+    xyKey() { return this.isOp ? JSON.stringify([this.xy.x, this.xy.curves, this.plotKey]) : null; },
     // The traces drawn, measured and exported: shown and in the latest run.
     visible() { return this.traceInfo.filter((t) => t.present && !t.hidden); },
     // The trace the readout measures: the selected one, while it is drawn.
@@ -1044,6 +1072,7 @@ const WaveformPlot = {
     // The traces fetched: every one in the run (hidden ones too, so showing one needs no fetch).
     fetchList() { return this.traceInfo.filter((t) => t.present).slice(0, MAX_FETCH_TRACES).map(({ probe, kind, key }) => ({ probe, kind, key })); },
     fetchKey() {
+      if (this.isOp) return null;
       if (this.family) {
         const s = this.selected;
         const points = this.curveList.filter((c) => c.present).map((c) => c.point.point);
@@ -1062,13 +1091,13 @@ const WaveformPlot = {
       return (v, unit) => (unit === "phase" ? formatPhase(v, this.ac) : formatMag(v, this.acKind, this.ac));
     },
     // Identifies the cursor times and traces a measurement belongs to; null while a cursor is dragged.
-    cursorKey() { return this.runId && this.xCursors ? JSON.stringify([this.runId, this.xCursors.x1, this.xCursors.x2, this.measured.map((t) => t.key)]) : null; },
+    cursorKey() { return !this.isOp && this.runId && this.xCursors ? JSON.stringify([this.runId, this.xCursors.x1, this.xCursors.x2, this.measured.map((t) => t.key)]) : null; },
     measureKey() { return this.view.dragging ? null : this.cursorKey; },
     hovering() { const t = this.view.hover; return Boolean(this.runId) && t !== null && t !== undefined; },
     overlay() {
       const s = this.selected;
       const drawn = s && s.present && !s.hidden && (!this.isAc || s.showMag || s.showPhase);
-      const line = this.hovering && drawn ? this.plotted(this.selectedSeries, this.view.hover) : null;
+      const line = this.hovering && drawn ? this.plotted(this.selectedSeries, this.hoverX) : null;
       return {
         hover: this.runId ? this.view.hover : null,
         hoverValue: line,
@@ -1078,6 +1107,10 @@ const WaveformPlot = {
         hot: this.view.hot,
       };
     },
+    // Where the crosshair's value is read: the hover x, or on an ordinal axis the nearest value.
+    hoverX() { const t = this.view.hover; return this.ordinal && t !== null && t !== undefined ? snapOrdinal(t, this.xy.x.length) : t; },
+    // An op sweep plot's x as text: a number (no unit), or on an ordinal axis the value there.
+    xText() { return (x) => (this.ordinal ? shortValue(this.xy.order[snapOrdinal(x, this.xy.x.length)]) : siFormat(x, "")); },
     // The study's name and type: the start of the plot label, before the chips.
     plotId() { return this.study ? [this.study.name || "Untitled", this.study.type, ...(this.point ? [this.point] : [])].join(" · ") : ""; },
     // The head label's tooltip: the label with full sweep values, when they were shortened.
@@ -1094,7 +1127,8 @@ const WaveformPlot = {
         return { x: siFormat(this.view.hover, "Hz"), y: formatMag(mag, this.acKind, this.ac), p: formatPhase(phase, this.ac) };
       }
       const v = this.overlay.hoverValue;
-      return { x: siFormat(this.view.hover, "s"), y: v === null || v === undefined ? "—" : siFormat(v, this.selectedUnit) };
+      const x = this.isOp ? this.xText(this.view.hover) : siFormat(this.view.hover, "s");
+      return { x, y: v === null || v === undefined ? "—" : siFormat(v, this.selectedUnit) };
     },
     // The readout, for the selected trace: { head, row, columns, error }. head holds the cursor
     // times, ΔX and 1/ΔX (while the X cursors are shown) and the Y cursors; row, while the X cursors
@@ -1102,6 +1136,7 @@ const WaveformPlot = {
     // statistics. Each item is { label, text, w, cls }; `w` picks a fixed width (t: time, v: value;
     // see .readout .f in app.css). The two lines form one grid, so labels and values line up.
     readout() {
+      if (this.isOp) return this.opReadout;
       if (this.isAc) return this.acReadout;
       const fmt = (v, unit) => (v === null || v === undefined ? "—" : siFormat(v, unit));
       const c = this.xCursors && this.runId ? this.xCursors : null;
@@ -1143,6 +1178,36 @@ const WaveformPlot = {
       } : null;
       const columns = Math.max(head.length, row ? row.items.length : 0);
       return { head, row, columns, error: c && this.measureError ? this.measureError : "" };
+    },
+    // An op sweep plot's readout: X1, X2 and ΔX (no ΔX on an ordinal axis, no 1/ΔX) and the Y
+    // cursors; then the selected trace's (or curve's) values at X1 and X2, exact at a point and
+    // interpolated (with ≈) between joined points. No gate statistics.
+    opReadout() {
+      const c = this.xCursors && this.runId ? this.xCursors : null;
+      const trace = this.measured[0] || null;
+      const fmt = (v, unit) => (v === null || v === undefined ? "—" : siFormat(v, unit));
+      const head = [];
+      if (c) {
+        head.push({ label: "X1", text: this.xText(c.x1), w: "t", cls: "xc" }, { label: "X2", text: this.xText(c.x2), w: "t", cls: "xc" });
+        if (!this.ordinal) head.push({ label: "ΔX", text: siFormat(c.x2 - c.x1, ""), w: "t" });
+      }
+      const y = this.yCursors;
+      if (y) {
+        head.push(
+          { label: "Y1", text: fmt(y.y1, this.yUnit), w: "v", cls: "yc" },
+          { label: "Y2", text: fmt(y.y2, this.yUnit), w: "v", cls: "yc" },
+          { label: "ΔY", text: fmt(y.y2 - y.y1, this.yUnit), w: "v" },
+        );
+      }
+      if (!head.length) return null;
+      const key = this.family ? (this.selectedCurve >= 0 ? this.curveList[this.selectedCurve].key : null) : trace && trace.key;
+      const values = key !== null ? this.xy.curves[key] : null;
+      const at = (x) => {
+        const got = values ? xyValueAt(x, this.xy.x, values, this.xLog) : null;
+        return got ? `${got.exact ? "" : "≈"}${siFormat(got.value, trace.unit)}` : "—";
+      };
+      const row = c && trace && values ? { trace, items: [{ label: "X1", text: at(c.x1), w: "v", cls: "xc" }, { label: "X2", text: at(c.x2), w: "v", cls: "xc" }] } : null;
+      return { head, row, columns: Math.max(head.length, row ? row.items.length : 0), error: "" };
     },
     // The readout row's name and colour: the selected trace, or for a family the selected curve.
     rowName() {
@@ -1212,6 +1277,7 @@ const WaveformPlot = {
   },
   watch: {
     runId() { this.failure = ""; this.adoptRun(); },
+    xyKey(key) { if (key) { this.applyData(); this.fitAxes(); } },
     fetchKey(key) { if (key) this.schedule(); },
     focusKey() { if (this.plot) this.plot.setFocus(this.focusSeries); },
     plotKey() {
@@ -1275,7 +1341,8 @@ const WaveformPlot = {
       onHover: (t) => this.$emit("hover", t),
       onHot: (name) => this.$emit("hot", name),
       onCursorDrag: (name, value) => {
-        if (name[0] === "x") this.$emit("x-cursor", { name, value });
+        // On an ordinal axis, X cursors sit on the values.
+        if (name[0] === "x") this.$emit("x-cursor", { name, value: this.ordinal ? snapOrdinal(value, this.xy.x.length) : value });
         else this.$emit("y-cursor", { [name]: value });
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
@@ -1303,6 +1370,7 @@ const WaveformPlot = {
     });
     this.resize.observe(this.$refs.plot);
     if (this.x) this.plot.setX(...this.x);
+    if (this.isOp) { this.applyData(); this.fitAxes(); }
     this.adoptRun();
     this.schedule();
     if (this.measureKey) this.measure();
@@ -1318,7 +1386,7 @@ const WaveformPlot = {
   methods: {
     // A group whose time range has not been set takes the full range of the first run it plots.
     adoptRun() {
-      if (this.runId && !this.view.x) this.$emit("x-range", runSpan(this.result));
+      if (this.runId && !this.view.x) this.$emit("x-range", this.isOp ? xySpan(this.xy) : runSpan(this.result));
     },
     fit() { this.y = {}; this.$emit("fit"); this.fitAxes(); this.schedule(); },
     placeY() {
@@ -1340,6 +1408,14 @@ const WaveformPlot = {
       if (!this.plot) return;
       const fetched = this.fetched || { time: [], byKey: {} };
       let series;
+      if (this.isOp) {
+        // An op sweep plot's series: each drawn curve (family) or trace, from data already here.
+        const keys = this.family ? this.curveList.map((c) => c.key) : this.traceInfo.map((t) => t.key);
+        this.fetched = { time: this.xy.x, byKey: {} };
+        this.plot.setData(this.xy.x, keys.map((k) => this.xy.curves[k] || null));
+        this.dataVersion += 1;
+        return;
+      }
       if (this.family) {
         const s = this.ac;
         const kind = this.selected ? this.selected.kind : "voltage";
@@ -1429,6 +1505,7 @@ const WaveformPlot = {
       }
     },
     async load() {
+      if (this.isOp) return;
       if (!this.shown) { this.pending.fetch = true; return; }
       if (this.family) { await this.loadFamily(); return; }
       const runId = this.runId;
@@ -1635,12 +1712,19 @@ const WaveformPlot = {
 // (key, ±1), subset, select-trace (index) and toggle-part (index, "mag" | "phase").
 const SweepRoleBar = {
   components: { AngleSign },
-  props: { axes: Array, roles: Object, family: Object, subset: Object, label: String, traces: { type: Array, default: () => [] }, isAc: Boolean },
-  emits: ["family", "slice-axis", "step", "subset", "select-trace", "toggle-part"],
+  // A sweep plot tile's bar also has xAxes (every axis; `axes` is then every axis but x), its x
+  // scale and the scales its x axis offers; it starts with the x menu and the scale menu, and emits
+  // x (key) and scale (lin, log or ordinal).
+  props: { axes: Array, roles: Object, family: Object, subset: Object, label: String, traces: { type: Array, default: () => [] }, isAc: Boolean,
+    xAxes: { type: Array, default: null }, scale: { type: String, default: "" }, scales: { type: Array, default: () => [] } },
+  emits: ["family", "slice-axis", "step", "subset", "select-trace", "toggle-part", "x", "scale"],
   computed: {
     slices() { return this.axes.filter((a) => a.key in this.roles.slices); },
     mode() { return (this.subset && this.subset.mode) || "all"; },
     subsetItems() { return [["all", "All"], ["nth", "Every nth"], ["range", "Range"], ["pick", "Pick"]]; },
+    scaleNames() { return { lin: "linear", log: "log", ordinal: "ordinal" }; },
+    // Whether the family menu is shown: always, but for a one-axis sweep plot (x is its only role).
+    hasFamily() { return !this.xAxes || this.axes.length > 0; },
     values() { return this.family ? this.family.axis.values : []; },
     nth() { return this.subset && Number.isInteger(this.subset.n) ? this.subset.n : 2; },
     from() { return this.subset && this.values.includes(this.subset.from) ? this.subset.from : this.values[0]; },
@@ -1673,6 +1757,16 @@ const SweepRoleBar = {
   },
   template: `
     <div class="role-bar" role="toolbar" :aria-label="'Sweep roles of ' + label">
+      <span v-if="xAxes" class="rb-group">
+        <span class="rb-label">x:</span>
+        <select :value="roles.x" @change="$emit('x', $event.target.value)" :aria-label="'x axis of ' + label"
+                title="x: the swept axis plotted along x; choose another axis to swap their roles">
+          <option v-for="a in xAxes" :key="a.key" :value="a.key">{{ a.name }}</option>
+        </select>
+        <select :value="scale" @change="$emit('scale', $event.target.value)" :aria-label="'x scale of ' + label" title="x scale">
+          <option v-for="s in scales" :key="s" :value="s">{{ scaleNames[s] }}</option>
+        </select>
+      </span>
       <span v-if="family && trace" class="rb-group rb-probe">
         <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="$emit('select-trace', Number($event.target.value))"
                 :aria-label="'Probe of ' + label" title="The probe whose curves are plotted">
@@ -1688,7 +1782,7 @@ const SweepRoleBar = {
             <AngleSign/></button>
         </template>
       </span>
-      <span class="rb-group">
+      <span v-if="hasFamily" class="rb-group">
         <span class="rb-label">family:</span>
         <select :value="roles.family === null ? '' : roles.family" @change="$emit('family', $event.target.value)" :aria-label="'Family of ' + label"
                 title="Family: the axis whose values become the curves, or none for one point">
@@ -1882,6 +1976,8 @@ export const Workspace = {
     // Each tab's group labels, numbered within the tab, and all of them by group id (group ids are unique).
     tabLabels() { return Object.fromEntries(Object.entries(this.layout.trees).map(([id, root]) => [id, groupLabels(root)])); },
     labels() { return Object.assign({}, ...Object.values(this.tabLabels)); },
+    // The group state keys of the sweep plot tiles (by x-group, x axis and scale).
+    opViewKeys() { return this.tiles.filter((tile) => this.isOpTile(tile)).map((tile) => this.viewKey(tile)).join("\n"); },
   },
   watch: {
     // Every group gets its view before the tiles that use it render.
@@ -1890,6 +1986,14 @@ export const Workspace = {
       handler(labels) {
         for (const group of Object.keys(labels)) {
           if (!this.views[group]) this.views[group] = { x: null, hover: null, hot: null, cursors: null, dragging: null };
+        }
+      },
+    },
+    opViewKeys: {
+      immediate: true,
+      handler(keys) {
+        for (const key of keys ? keys.split("\n") : []) {
+          if (!this.views[key]) this.views[key] = { x: null, hover: null, hot: null, cursors: null, dragging: null };
         }
       },
     },
@@ -1988,7 +2092,7 @@ export const Workspace = {
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
     resultOf(tile) {
       const result = this.results[tile.study];
-      if (tile.kind !== "waveform" || !result || !result.sweep) return result;
+      if (tile.kind !== "waveform" || !result || !result.sweep || this.isOpTile(tile)) return result;
       if (!this.sweepTile(tile)) return this.pointResult(tile.study, null);
       if (this.familyOf(tile)) return this.pointResult(tile.study, this.tilePoint(tile), "No point at these slice values has finished ok.");
       return this.pointResult(tile.study, this.tilePoint(tile), "The point at these slice values has not run.");
@@ -2012,7 +2116,7 @@ export const Workspace = {
     sweepAxesOf(id) {
       const result = this.results[id];
       const sweep = this.sweepOf(id);
-      if (!sweep || !FAMILY_TYPES.includes(result.type) || !sweep.results.length) return [];
+      if (!sweep || !SWEPT_TYPES.includes(result.type) || !sweep.results.length) return [];
       const key = `${sweep.sweep_id}|${sweep.results.length}|${result.ranWith || ""}`;
       const cache = this.axesCache || (this.axesCache = new Map());
       let axes = cache.get(key);
@@ -2023,14 +2127,96 @@ export const Workspace = {
       }
       return axes;
     },
-    // Whether a waveform tile plots a sweep, and so shows the role bar.
-    sweepTile(tile) { return tile.kind === "waveform" && this.sweepAxesOf(tile.study).length > 0; },
-    rolesOf(tile) { return resolveRoles(this.sweepAxesOf(tile.study), tile.sweep); },
+    // Whether a waveform tile of a tran or ac study plots a sweep, and so shows the role bar.
+    sweepTile(tile) {
+      const result = this.results[tile.study];
+      return tile.kind === "waveform" && Boolean(result) && FAMILY_TYPES.includes(result.type) && this.sweepAxesOf(tile.study).length > 0;
+    },
+    // A sweep plot tile: a waveform tile of an op study (see opView).
+    isOpTile(tile) { const study = this.studyOf(tile); return tile.kind === "waveform" && Boolean(study) && study.type === "op"; },
+    // A sweep plot tile whose study's latest result is a sweep with a finished point: it shows its role bar.
+    opTile(tile) { return this.isOpTile(tile) && this.sweepAxesOf(tile.study).length > 0; },
+    // A tile's roles: { family, slices }, and for a sweep plot tile its x axis too.
+    rolesOf(tile) {
+      const axes = this.sweepAxesOf(tile.study);
+      return this.isOpTile(tile) ? resolveXRoles(axes, tile.sweep) : resolveRoles(axes, tile.sweep);
+    },
+    // The axes a tile's family menu and slices work on: every axis, or for a sweep plot tile every axis but x.
+    familyAxesOf(tile) {
+      const axes = this.sweepAxesOf(tile.study);
+      return this.isOpTile(tile) ? otherAxes(axes, this.rolesOf(tile)) : axes;
+    },
+    // A sweep plot tile's x axis and its scale (see family.js).
+    xAxisOf(tile) { const key = this.rolesOf(tile).x; return this.sweepAxesOf(tile.study).find((a) => a.key === key) || null; },
+    xScaleOf(tile) { return resolveScale(this.xAxisOf(tile), tile.sweep); },
+    // The key of the group state (x range, cursors, hover) a tile shares: its x-group's; for a sweep
+    // plot tile, its x-group's for its x axis and scale, so only tiles plotting the same x share them.
+    viewKey(tile) { return this.isOpTile(tile) ? `${tile.group}|${this.rolesOf(tile).x || ""}|${this.xScaleOf(tile)}` : tile.group; },
+    // A sweep plot tile's data: { sweepId, axes, roles, xAxis, scale, scales (offered), order (the x
+    // values in plot order), labels (shortened), x (their positions), curves (series key -> one value
+    // per x, null for a gap), present (trace key -> whether any finished point has that probe),
+    // family (as familyOf, or null) }; null when the tile has no sweep to plot. Made once per state.
+    opView(tile) {
+      if (!this.opTile(tile)) return null;
+      const axes = this.sweepAxesOf(tile.study);
+      const sweep = this.sweepOf(tile.study);
+      const roles = this.rolesOf(tile);
+      const xAxis = axes.find((a) => a.key === roles.x);
+      const scale = resolveScale(xAxis, tile.sweep);
+      const trace = selectedTrace(tile);
+      const want = (this.curves || {})[tile.id];
+      const theme = this.theme || "light";
+      const key = [sweep.sweep_id, sweep.results.length, sweep.state, JSON.stringify(tile.sweep || {}), tile.traces.map(traceKey).join(","), trace ? traceKey(trace) : "", want, theme].join("|");
+      const cache = this.opCache || (this.opCache = new Map());
+      const hit = cache.get(tile.id);
+      if (hit && hit.key === key) return hit.view;
+      const axis = roles.family === null ? null : axes.find((a) => a.key === roles.family);
+      let family = null;
+      let series;
+      let made;
+      if (axis && trace) {
+        const shown = shownFamily(axis.values, tile.sweep && tile.sweep.subset);
+        const values = shown.indices.map((i) => axis.values[i]);
+        series = values.map((value, i) => ({ key: `v${i}`, probe: trace.probe, kind: trace.kind, family: value }));
+        const built = xyCurves(axes, sweep.results, roles, scale, series);
+        made = built;
+        const scheme = schemeOf(tile.sweep, axis);
+        const curves = values.map((value, rank) => {
+          const ok = built.curves[rank].values.some((v) => v !== null);
+          const points = built.points.flat().filter((p) => valueText(axis, p) === value);
+          const failed = points.find((p) => p.status !== "ok");
+          const status = ok ? "ok" : points.length ? "error" : "pending";
+          const error = status !== "error" ? "" : failed ? failed.error || "The point failed." : `${traceLabel(trace)} is not in these points.`;
+          return { value, rank, point: null, status, error, style: curveStyle(rank, values.length, scheme, theme) };
+        });
+        const okCurves = curves.filter((c) => c.status === "ok");
+        const selected = okCurves.find((c) => c.value === want) || okCurves[0] || null;
+        family = { sweepId: sweep.sweep_id, axes, roles, axis, curves, selected: selected ? selected.value : null,
+          thinned: shown.thinned, total: shown.total, scheme, running: sweep.state === "running", theme };
+      } else {
+        series = tile.traces.map((t) => ({ key: traceKey(t), probe: t.probe, kind: t.kind }));
+        made = xyCurves(axes, sweep.results, roles, scale, series);
+      }
+      const present = Object.fromEntries(tile.traces.map((t) => [traceKey(t), sweep.results.some((p) => probeAt(p, t.probe, t.kind) !== null)]));
+      const view = { sweepId: sweep.sweep_id, axes, roles, xAxis, scale, scales: scaleOptions(xAxis), order: made.order, labels: made.order.map(shortValue),
+        x: made.x, curves: Object.fromEntries(made.curves.map((c) => [c.key, c.values])), present, family, series };
+      cache.set(tile.id, { key, view });
+      return view;
+    },
+    // Whether a sweep plot tile draws anything at its slice values.
+    opDrawn(tile) {
+      const view = this.opView(tile);
+      if (!view) return false;
+      const keys = view.family ? view.family.curves.map((c, i) => (c.status === "ok" ? `v${i}` : null)).filter(Boolean)
+        : tile.traces.filter((t) => !t.hidden).map(traceKey);
+      return keys.some((k) => (view.curves[k] || []).some((v) => v !== null));
+    },
     // A family tile's view: { sweepId, axes, roles, axis (the family axis), curves, selected (the
     // selected curve's value), thinned, total, scheme, running }; null for a tile with family none or
     // not plotting a sweep. Each curve: { value, rank, point (its finished entry, or null), status
     // (ok, error or pending), error, style (see curveStyle) }.
     familyOf(tile) {
+      if (this.isOpTile(tile)) { const view = this.opView(tile); return view ? view.family : null; }
       if (!this.sweepTile(tile)) return null;
       const axes = this.sweepAxesOf(tile.study);
       const roles = resolveRoles(axes, tile.sweep);
@@ -2088,27 +2274,32 @@ export const Workspace = {
     // A sweep tile's head label: its slice values (a family), or the point it plots (family none).
     // Long values are shortened unless `full` (for tooltips and exports).
     pointLabel(tile, full = false) {
-      if (!this.sweepTile(tile)) return "";
+      const op = this.opTile(tile);
+      if (!op && !this.sweepTile(tile)) return "";
       const axes = this.sweepAxesOf(tile.study);
       const roles = this.rolesOf(tile);
       const show = full ? String : shortValue;
       const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.name}=${show(roles.slices[a.key])}`).join(", ");
-      if (roles.family !== null) return slices;
+      // A sweep plot tile names its slice values whether or not it has a family.
+      if (op || roles.family !== null) return slices;
       const point = this.tilePoint(tile);
       return point ? this.pointText(point, full) : slices;
     },
     // --- the role bar ---
     selectedValue(tile) { const family = this.familyOf(tile); return family ? family.selected : null; },
     chooseFamily(tile, key) {
-      const { stored, selected } = setFamily(tile.sweep, this.sweepAxesOf(tile.study), key === "" ? null : key, this.selectedValue(tile));
+      const { stored, selected } = setFamily(tile.sweep, this.familyAxesOf(tile), key === "" ? null : key, this.selectedValue(tile));
       tile.sweep = stored;
       if (selected !== null) this.curves[tile.id] = selected;
     },
     chooseSliceAxis(tile, sliceKey, toKey) {
-      const { stored, selected } = setSliceAxis(tile.sweep, this.sweepAxesOf(tile.study), sliceKey, toKey, this.selectedValue(tile));
+      const { stored, selected } = setSliceAxis(tile.sweep, this.familyAxesOf(tile), sliceKey, toKey, this.selectedValue(tile));
       tile.sweep = stored;
       if (selected !== null) this.curves[tile.id] = selected;
     },
+    // A sweep plot tile's x axis and scale; choosing an axis with another role swaps the two.
+    chooseX(tile, key) { tile.sweep = setXRole(tile.sweep, this.sweepAxesOf(tile.study), key); },
+    chooseScale(tile, scale) { tile.sweep = { ...(tile.sweep || {}), scale }; },
     // Move slice `key` by `delta` values (no wrapping).
     stepSlice(tile, key, delta) {
       const axis = this.sweepAxesOf(tile.study).find((a) => a.key === key);
@@ -2177,7 +2368,12 @@ export const Workspace = {
       if (!study) return [];
       const root = this.layout.trees[study.id];
       const values = findTile(root, study.id) ? [] : [{ key: "values", study: study.id, label: "Values" }];
-      if (study.type === "op") return values;
+      // An op study's probes are offered as sweep plots while it sweeps or its latest result is a sweep.
+      if (study.type === "op") {
+        if (!activeAxes(study.sweep).length && !this.sweepOf(study.id)) return values;
+        return values.concat(probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
+          .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: `${probeLabel(probe, kind)} (sweep plot)` })));
+      }
       if (study.type !== "tran" && study.type !== "ac") return [];
       return (activeAxes(study.sweep).length ? values : []).concat(probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
         .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) })));
@@ -2249,15 +2445,16 @@ export const Workspace = {
       const [kind, probe] = String(value).split(/:(.*)/s);
       if (probe !== undefined && probe !== "") addTrace(tile, probe, kind === "current" ? "current" : "voltage");
     },
-    setX(group, range) { if (this.views[group]) this.views[group].x = range; },
+    setX(key, range) { if (this.views[key]) this.views[key].x = range; },
     pressFit(tile) { this.fits[tile.id] = (this.fits[tile.id] || 0) + 1; },
     // Fit: the union of the time ranges of the runs the group's tiles plot.
-    fitGroup(group) {
+    fitGroup(key) {
       let min = Infinity;
       let max = -Infinity;
       const add = (span) => { if (span && span[1] > span[0]) { min = Math.min(min, span[0]); max = Math.max(max, span[1]); } };
       for (const tile of this.tiles) {
-        if (tile.kind !== "waveform" || tile.group !== group) continue;
+        if (tile.kind !== "waveform" || this.viewKey(tile) !== key) continue;
+        if (this.isOpTile(tile)) { const view = this.opView(tile); if (view) add(xySpan(view)); continue; }
         const family = this.familyOf(tile);
         if (family) {
           // A family fits the spans of its drawn curves' points.
@@ -2268,12 +2465,12 @@ export const Workspace = {
         const result = this.resultOf(tile);
         add(result && result.status === "ok" ? runSpan(result) : null);
       }
-      if (max > min) this.setX(group, [min, max]);
+      if (max > min) this.setX(key, [min, max]);
     },
     dismiss(tile) { delete this.notices[tile.id]; },
     setHover(group, t) { if (this.views[group]) this.views[group].hover = t; },
     setHot(group, name) { if (this.views[group]) this.views[group].hot = name; },
-    xShown(tile) { const c = this.views[tile.group] && this.views[tile.group].cursors; return Boolean(c && c.shown); },
+    xShown(tile) { const view = this.views[this.viewKey(tile)]; const c = view && view.cursors; return Boolean(c && c.shown); },
     yShown(tile) { const c = this.ycursors[tile.id]; return Boolean(c && c.shown); },
     // Show or hide a group's X cursors; the first time, place them at thirds of the visible range,
     // by ratio when `tile` (the tile asking) has a log frequency axis.
@@ -2283,11 +2480,18 @@ export const Workspace = {
       if (view.cursors) view.cursors.shown = !view.cursors.shown;
       else if (view.x) {
         const log = tile && this.logAxis(tile) && view.x[0] > 0;
-        const [x1, x2] = log ? logThirds(view.x) : thirds(view.x);
+        let [x1, x2] = log ? logThirds(view.x) : thirds(view.x);
+        // On a sweep plot's ordinal axis they sit on values.
+        const xy = tile && this.isOpTile(tile) ? this.opView(tile) : null;
+        if (xy && xy.scale === "ordinal") [x1, x2] = [snapOrdinal(x1, xy.x.length), snapOrdinal(x2, xy.x.length)];
         view.cursors = { shown: true, x1, x2 };
       }
     },
-    logAxis(tile) { const study = this.studyOf(tile); return isAcStudy(study) && acSettings(tile, study).xscale === "log"; },
+    logAxis(tile) {
+      const study = this.studyOf(tile);
+      if (this.isOpTile(tile)) return this.opTile(tile) && this.xScaleOf(tile) === "log";
+      return isAcStudy(study) && acSettings(tile, study).xscale === "log";
+    },
     // --- tile settings: the grid for every waveform tile, and an AC tile's units and frequency axis ---
     acOf(tile) { return acSettings(tile, this.studyOf(tile)); },
     isAcTile(tile) { return isAcStudy(this.studyOf(tile)); },
@@ -2345,6 +2549,11 @@ export const Workspace = {
     },
     moveY(tile, values) { const c = this.ycursors[tile.id]; if (c) Object.assign(c, values); },
     exportChoices(tile) {
+      if (this.isOpTile(tile)) {
+        const choices = [["png", "PNG"], ["csv-visible", "CSV (visible range)"], ["csv-run", "CSV (whole sweep)"]];
+        if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
+        return choices;
+      }
       const family = this.familyOf(tile);
       if (family) {
         if (!this.familyCsv(tile, family)) return [["png", "PNG"], ["parquet", "Parquet (whole sweep)", { disabled: family.running }]];
@@ -2358,6 +2567,7 @@ export const Workspace = {
     },
     // The traces an export holds: shown, and recorded by the latest run.
     exportTraces(tile) {
+      if (this.isOpTile(tile)) { const view = this.opView(tile); return view ? tile.traces.filter((t) => !t.hidden && view.present[traceKey(t)]) : []; }
       const result = this.resultOf(tile);
       return tile.traces.filter((t) => !t.hidden && runProbe(result, t.probe, t.kind) !== null);
     },
@@ -2387,7 +2597,7 @@ export const Workspace = {
         const params = new URLSearchParams({ probe: trace.probe, kind: trace.kind });
         for (const c of family.curves) if (c.status === "ok") params.append("point", String(c.point.point));
         for (const column of family.axis.columns) params.append("column", column);
-        const view = this.views[tile.group];
+        const view = this.views[this.viewKey(tile)];
         let range = null;
         if (kind === "csv-visible") range = view.x;
         if (kind === "csv-gate") { const { x1, x2 } = view.cursors; range = [Math.min(x1, x2), Math.max(x1, x2)]; }
@@ -2402,7 +2612,41 @@ export const Workspace = {
         this.notices[tile.id] = `Export failed: ${error.message}`;
       }
     },
+    // A sweep plot tile's export: the PNG as shown, or its curves as a CSV table built here.
+    async exportOp(tile, kind) {
+      const study = this.studyOf(tile);
+      const plot = this.plots[tile.id];
+      const view = this.opView(tile);
+      if (!kind || !study || !plot || !view) return;
+      delete this.notices[tile.id];
+      const family = view.family;
+      const trace = selectedTrace(tile);
+      const traces = family ? (trace ? [trace] : []) : this.exportTraces(tile);
+      if (!traces.length) return;
+      const labels = traces.map(traceLabel);
+      const parts = [...labels, "vs", view.xAxis.columns[0], ...(family ? ["by", family.axis.columns[0]] : [])];
+      try {
+        if (kind === "png") {
+          const slices = this.pointLabel(tile, true);
+          const title = `${study.name || "Untitled"} (${study.type}) — ${labels.join(", ")} vs ${view.xAxis.name}${family ? ` by ${family.axis.name}` : ""}${slices ? ` at ${slices}` : ""}`;
+          download(await plot.png(title), exportName(study, parts, "png"));
+          return;
+        }
+        const series = family
+          ? family.curves.map((c, i) => ({ key: `v${i}`, probe: trace.probe, kind: trace.kind, family: c.value, name: `${traceLabel(trace)} ${family.axis.name}=${c.value}` }))
+          : traces.map((t) => ({ key: traceKey(t), probe: t.probe, kind: t.kind, name: traceLabel(t) }));
+        const group = this.views[this.viewKey(tile)];
+        let range = null;
+        if (kind === "csv-visible") range = group.x;
+        if (kind === "csv-gate") range = [group.cursors.x1, group.cursors.x2];
+        const text = xyCsv(view.axes, this.sweepOf(tile.study).results, view.roles, view.scale, series, range);
+        download(new Blob([text], { type: "text/csv" }), exportName(study, parts, "csv"));
+      } catch (error) {
+        this.notices[tile.id] = `Export failed: ${error.message}`;
+      }
+    },
     async exportTile(tile, kind) {
+      if (this.isOpTile(tile)) { await this.exportOp(tile, kind); return; }
       const family = this.familyOf(tile);
       if (family) { if (kind) await this.exportFamily(tile, family, kind); return; }
       const result = this.resultOf(tile);
@@ -2422,7 +2666,7 @@ export const Workspace = {
         for (const t of traces) params.append("probe", t.probe);
         if (traces.some((t) => t.kind !== traces[0].kind)) for (const t of traces) params.append("kind", t.kind);
         else params.set("kind", traces[0].kind);
-        const view = this.views[tile.group];
+        const view = this.views[this.viewKey(tile)];
         let range = null;
         if (kind === "csv-visible") range = view.x;
         if (kind === "csv-gate") { const { x1, x2 } = view.cursors; range = [Math.min(x1, x2), Math.max(x1, x2)]; }
@@ -2475,7 +2719,7 @@ export const Workspace = {
     folded(tile) { return this.barFits(tile) < this.barOf(tile).length; },
     // The "…" menu: the folded controls, in the bar's order, as menu items.
     overflowItems(tile, area, i) {
-      const view = this.views[tile.group];
+      const view = this.views[this.viewKey(tile)];
       const ok = tile.kind === "waveform" && this.waveState(tile) === "ok";
       const build = {
         group: () => this.groupChoices(tile).map(([group, label], j) => [`group:${group}`, group === "new" ? "New X-group" : `X-group ${label}`, { checked: group === tile.group, sep: j === 0 }]),
@@ -2502,7 +2746,7 @@ export const Workspace = {
       const [action, arg] = value.split(/:(.*)/s);
       if (action === "group") this.regroup(tile, arg);
       else if (action === "fit") this.pressFit(tile);
-      else if (action === "x") this.toggleX(tile.group, tile);
+      else if (action === "x") this.toggleX(this.viewKey(tile), tile);
       else if (action === "settings") this.openSettings(tile, null);
       else if (action === "y") this.toggleY(tile);
       else if (action === "export") this.exportTile(tile, arg);
@@ -2515,18 +2759,34 @@ export const Workspace = {
     regroup(tile, value) {
       setTileGroup(tile, value === "new" ? null : value);
       // A tile that joins a group takes the group's slice values for the axes they share.
-      const other = this.tiles.find((t) => t !== tile && t.kind === "waveform" && t.group === tile.group && t.study === tile.study && this.sweepTile(t));
-      if (!other || !this.sweepTile(tile)) return;
+      const plots = (t) => this.sweepTile(t) || this.opTile(t);
+      const other = this.tiles.find((t) => t !== tile && t.kind === "waveform" && t.group === tile.group && t.study === tile.study && plots(t));
+      if (!other || !plots(tile)) return;
       const theirs = this.rolesOf(other).slices;
       for (const key of Object.keys(this.rolesOf(tile).slices)) if (key in theirs) tile.sweep = setSlice(tile.sweep, key, theirs[key]);
     },
     waveState(tile) {
+      if (this.isOpTile(tile)) return this.opState(tile);
       const status = this.statusOf(tile);
       const result = this.resultOf(tile);
       if (status === "running" && !(this.sweepOf(tile.study) && this.tilePoint(tile))) return "running";
       if (!result) return "idle";
       if (result.status !== "ok") return "error";
       return tile.traces.some((t) => runProbe(result, t.probe, t.kind) !== null) ? "ok" : "absent";
+    },
+    // A sweep plot tile's state: idle, running (no point finished yet), single (the latest run was
+    // not a sweep), error (it failed before any point ran), nothing (no point at the slice values
+    // finished ok), absent (no finished point has its probes) or ok.
+    opState(tile) {
+      const result = this.results[tile.study];
+      const sweep = this.sweepOf(tile.study);
+      if (this.statusOf(tile) === "running" && !(sweep && sweep.results.length)) return "running";
+      if (!result) return "idle";
+      if (!sweep) return result.status === "ok" ? "single" : "error";
+      if (!sweep.results.length) return sweep.state === "running" ? "running" : "error";
+      const view = this.opView(tile);
+      if (!view || !tile.traces.some((t) => view.present[traceKey(t)])) return "absent";
+      return this.opDrawn(tile) ? "ok" : "nothing";
     },
     canExport(tile) {
       const family = this.familyOf(tile);
@@ -2999,7 +3259,7 @@ export const Workspace = {
                   <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices(tile)" :selected="tile.group" title="X-group: tiles in a group share the time axis"
                         :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
                   <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
-                  <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[tile.group] || !views[tile.group].x" @click="toggleX(tile.group, tile)"
+                  <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[viewKey(tile)] || !views[viewKey(tile)].x" @click="toggleX(viewKey(tile), tile)"
                           :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
                   <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
                           :aria-pressed="yShown(tile)" title="Y cursors Y1 and Y2 for this tile" :aria-label="'Y cursors of ' + tileName(tile)"><Icon name="height"/></button>
@@ -3056,20 +3316,25 @@ export const Workspace = {
                   <div v-else class="muted">Not run yet.</div>
                 </div>
                 <div v-else class="tile-body wave">
-                  <SweepRoleBar v-if="sweepTile(tile)" :axes="sweepAxesOf(tile.study)" :roles="rolesOf(tile)" :family="familyOf(tile)" :subset="tile.sweep && tile.sweep.subset"
+                  <SweepRoleBar v-if="sweepTile(tile) || opTile(tile)" :axes="familyAxesOf(tile)" :roles="rolesOf(tile)" :family="familyOf(tile)" :subset="tile.sweep && tile.sweep.subset"
+                                :x-axes="opTile(tile) ? sweepAxesOf(tile.study) : null" :scale="opTile(tile) ? xScaleOf(tile) : ''" :scales="opTile(tile) ? opView(tile).scales : []"
+                                @x="chooseX(tile, $event)" @scale="chooseScale(tile, $event)"
                                 :label="tileName(tile)" :traces="roleTraces(tile)" :is-ac="isAcStudy(studyOf(tile))" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
                                 @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)"
                                 @select-trace="selectTrace(tile, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
                   <div class="wave-inner">
-                  <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
+                  <WaveformPlot v-if="views[viewKey(tile)]" :key="viewKey(tile)" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)" :xy="opView(tile)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"
-                                :family="familyOf(tile)" :point-title="pointLabel(tile, true)" @pick-curve="pickCurve(tile, $event)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                                :family="familyOf(tile)" :point-title="pointLabel(tile, true)" @pick-curve="pickCurve(tile, $event)" :view="views[viewKey(tile)]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
                                 @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
-                                @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
-                                @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
+                                @x-range="setX(viewKey(tile), $event)" @fit="fitGroup(viewKey(tile))" @hover="setHover(viewKey(tile), $event)" @hot="setHot(viewKey(tile), $event)"
+                                @x-cursor="moveX(viewKey(tile), $event)" @x-release="releaseX(viewKey(tile))" @y-cursor="moveY(tile, $event)">
                     <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
                   </WaveformPlot>
-                  <div v-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
+                  <div v-if="waveState(tile) === 'running' && isOpTile(tile) && sweepOf(tile.study)" class="state muted">Running&hellip; point {{ sweepOf(tile.study).done || 0 }} of {{ sweepOf(tile.study).total }}</div>
+                  <div v-else-if="waveState(tile) === 'running'" class="state muted">Running&hellip;</div>
+                  <div v-else-if="waveState(tile) === 'single'" class="state muted">Sweep plots need a sweep run: enable a sweep axis of {{ tileTitle(tile) }} and run it.</div>
+                  <div v-else-if="waveState(tile) === 'nothing'" class="state muted">No point at these slice values has finished ok.</div>
                   <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
                   <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
                   <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>

@@ -226,5 +226,135 @@ export function readSweepView(value) {
     out.subset = subset;
   }
   if (SCHEMES.includes(value.colours)) out.colours = value.colours;
+  if (isText(value.x)) out.x = value.x;
+  if (["lin", "log", "ordinal"].includes(value.scale)) out.scale = value.scale;
   return Object.keys(out).length ? out : null;
+}
+
+// --- op sweep plots ---
+// An op sweep plot tile adds an x role: one axis plotted along x, on a lin, log or ordinal scale.
+// The family and slices are those of resolveRoles over the other axes.
+export const SCALES = ["lin", "log", "ordinal"];
+
+// The roles of an op sweep plot tile: { x, family, slices }. x is the stored x when the sweep has
+// it, else the first axis; the family and slices resolve over the axes other than x, so the
+// default family is the second axis (none for a one-axis sweep).
+export function resolveXRoles(axes, stored) {
+  const view = stored || {};
+  const keys = axes.map((a) => a.key);
+  const x = keys.includes(view.x) ? view.x : keys.length ? keys[0] : null;
+  return { x, ...resolveRoles(axes.filter((a) => a.key !== x), view) };
+}
+
+// The axes an op tile's family menu and slices work on: every axis but x.
+export const otherAxes = (axes, roles) => axes.filter((a) => a.key !== roles.x);
+
+// Choose `key` as x. The roles swap: the old x takes the new x axis's old role (the family, or a
+// slice at its first value). The scale goes back to the new axis's default. Returns the new stored view.
+export function setX(stored, axes, key) {
+  const view = stored || {};
+  const roles = resolveXRoles(axes, view);
+  if (key === roles.x || !axes.some((a) => a.key === key)) return view;
+  const old = axes.find((a) => a.key === roles.x);
+  const slices = { ...(view.slices || {}), ...roles.slices };
+  delete slices[key];
+  let family = roles.family;
+  if (key === roles.family) family = roles.x;
+  else if (old) slices[old.key] = old.values.length ? old.values[0] : null;
+  const next = { ...view, x: key, family, slices };
+  delete next.scale;
+  return next;
+}
+
+// The scales an axis offers: lin and ordinal for a numeric axis (and log when every value is
+// positive); ordinal only for a text or zipped axis.
+export function scaleOptions(axis) {
+  if (!axis || !axis.numeric) return ["ordinal"];
+  const positive = axis.values.every((v) => spiceNumber(v) > 0);
+  return positive ? ["lin", "log", "ordinal"] : ["lin", "ordinal"];
+}
+export function resolveScale(axis, stored) {
+  const options = scaleOptions(axis);
+  return stored && options.includes(stored.scale) ? stored.scale : options[0];
+}
+
+// A probe's value at an op sweep point (probe names are case-insensitive); null when the point did
+// not finish ok or lacks the probe.
+export function probeAt(point, probe, kind) {
+  if (!point || point.status !== "ok" || !point.probes) return null;
+  const byName = point.probes[kind] || {};
+  const key = Object.keys(byName).find((k) => k.toLowerCase() === String(probe).toLowerCase());
+  return key === undefined || typeof byName[key] !== "number" ? null : byName[key];
+}
+
+// The curves of an op sweep plot. `series` lists the curves: { key, probe, kind, family } (family:
+// the family value, for a family axis). Returns:
+// - xAxis, and `order`: the x axis's values in plot order (by number for lin/log, axis order for ordinal);
+// - x: their positions (numbers, or indices 0..n-1 on an ordinal scale);
+// - points: for each x, the finished points at the slice values (any family value, any status);
+// - curves: [{ key, values }], one value per x, null where the point failed, is missing or has not finished.
+export function xyCurves(axes, points, roles, scale, series) {
+  const xAxis = axes.find((a) => a.key === roles.x);
+  if (!xAxis) return { xAxis: null, order: [], x: [], points: [], curves: series.map((s) => ({ key: s.key, values: [] })) };
+  let order = xAxis.values.slice();
+  if (scale !== "ordinal") order = order.filter((v) => spiceNumber(v) !== null).sort((a, b) => spiceNumber(a) - spiceNumber(b));
+  const x = order.map((v, i) => (scale === "ordinal" ? i : spiceNumber(v)));
+  const sliced = points.filter((p) => axes.every((a) => a.key === roles.x || a.key === roles.family || valueText(a, p) === roles.slices[a.key]));
+  const atX = order.map((v) => sliced.filter((p) => valueText(xAxis, p) === v));
+  const family = roles.family === null ? null : axes.find((a) => a.key === roles.family);
+  const curves = series.map((s) => ({
+    key: s.key,
+    values: atX.map((list) => {
+      const point = family ? list.find((p) => valueText(family, p) === s.family) : list[0];
+      return probeAt(point, s.probe, s.kind);
+    }),
+  }));
+  return { xAxis, order, x, points: atX, curves };
+}
+
+// A curve's value at x: { value, exact } at a point (exact) or between two joined points
+// (interpolated linearly, in log10 x when `log`); null outside its span or across a gap.
+export function xyValueAt(x, xs, values, log = false) {
+  if (x === null || x === undefined || !Number.isFinite(x)) return null;
+  const near = (a, b) => Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b));
+  for (let i = 0; i < xs.length; i += 1) {
+    if (near(x, xs[i])) return values[i] === null || values[i] === undefined ? null : { value: values[i], exact: true };
+  }
+  for (let i = 0; i + 1 < xs.length; i += 1) {
+    const [a, b] = [xs[i], xs[i + 1]];
+    if (!(x > Math.min(a, b) && x < Math.max(a, b))) continue;
+    const [va, vb] = [values[i], values[i + 1]];
+    if (va === null || vb === null || va === undefined || vb === undefined) return null;
+    if (log && (a <= 0 || b <= 0 || x <= 0)) return null;
+    const f = log ? (Math.log10(x) - Math.log10(a)) / (Math.log10(b) - Math.log10(a)) : (x - a) / (b - a);
+    return { value: va + f * (vb - va), exact: false };
+  }
+  return null;
+}
+
+// The index of the ordinal value nearest x, clamped to the axis.
+export const snapOrdinal = (x, count) => Math.min(Math.max(Math.round(x), 0), Math.max(count - 1, 0));
+
+function csvField(text) {
+  const s = String(text);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+// The CSV of an op sweep plot: x columns (one per target of the x axis, holding the points' value
+// texts), then one column per series, named by `series[i].name`; one row per x in `range`
+// ([lo, hi] in plot positions, inclusive; null for every x) that has a point at the slice values.
+// Cells hold the value at full precision, or are empty. Nothing is interpolated.
+export function xyCsv(axes, points, roles, scale, series, range = null) {
+  const { xAxis, x, points: atX, curves } = xyCurves(axes, points, roles, scale, series);
+  if (!xAxis) return "";
+  const lines = [[...xAxis.columns, ...series.map((s) => s.name)].map(csvField).join(",")];
+  const [lo, hi] = range ? [Math.min(...range), Math.max(...range)] : [-Infinity, Infinity];
+  x.forEach((pos, i) => {
+    if (!atX[i].length || pos < lo || pos > hi) return;
+    const sample = atX[i][0];
+    const cells = xAxis.columns.map((c) => String(sample.values[c]));
+    for (const curve of curves) cells.push(curve.values[i] === null ? "" : String(curve.values[i]));
+    lines.push(cells.map(csvField).join(","));
+  });
+  return lines.join("\n") + "\n";
 }

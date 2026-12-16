@@ -909,6 +909,36 @@ cursors.
 A tile's family, slices, subset and colours are saved with the workspace layout
 and come back when you reopen the project.
 
+**Sweep plots for `op` studies.** An `op` sweep can plot its probes against a
+swept value. While the study has an enabled sweep axis, or its latest result is a
+sweep, **+ Add tile…** lists each probe as a sweep plot, e.g. `/out (sweep plot)`.
+Running the study adds only the values tile, so add the plots you want once.
+
+```text
+x: [R1 v] [linear v]   [/out v]  family: [C1 v] [All v]   slice: [V1 v] < 5 >
+```
+
+- **x** is the swept axis along the plot's x axis. It starts as the sweep's first
+  axis, and the family as its second (or none). Choosing an axis that has another
+  role swaps the two. A one-axis sweep shows only x.
+- The scale menu next to it picks **linear**, **log** (when every value is
+  positive) or **ordinal**, which spaces the values evenly and labels each one. A
+  zipped or text axis is always ordinal.
+- **family** and **slice** work as above. With family `none`, the tile draws each
+  of its traces (add more with **Add trace**) as one curve at the slice values.
+- Points are joined by straight lines, with a marker at each. A failed point has
+  no marker and breaks the line.
+- The X and Y cursors work as on other plots. The readout shows the selected
+  curve's (or trace's) value at X1 and X2: exact at a point, and marked `≈`
+  between two points, where it is read off the line. On an ordinal axis, the X
+  cursors sit on the values and there is no ΔX.
+- Tiles in one x-group share their slices. They share zoom and X cursors only
+  with the tiles in the group that have the same x axis and scale.
+- **Export** gives the **PNG** as shown, or a **CSV** over the visible range, the
+  whole sweep or between the X cursors: the x value, then one column per curve,
+  e.g. `bias_op__out_vs_R1_by_C1.csv` with header `R1,/out C1=1n,/out C1=10n`. A
+  failed point leaves its cell empty; nothing is interpolated.
+
 **Downloads.** Once the run has ended, the values tile's download menu offers
 the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
 the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
