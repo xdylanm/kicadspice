@@ -839,16 +839,67 @@ Step . tran                                    [download]
 Point 4 of 9  [#########.........]  [Cancel]
 point | R1    | status
     0 | 1k    | ok
->   1 | 2k    | ok          <- plotted in the waveform tiles
+    1 | 2k    | ok
     2 | 4k    | ok
 ```
 
 **Results.** The values tile lists one row per point: its swept values, its
-status (or error), and, for an `op` study, each probe's value. For a `tran` or
-`ac` study, click a row (or use the arrow keys) to plot that point in the study's
-waveform tiles; their label names it, e.g. `Step · tran · point 1: R1=2k`. The
-first point that succeeded is plotted until you pick another. If you edit the
-study after it ran, the tile says the results are from an earlier version.
+status (or error), and, for an `op` study, each probe's value. The table is for
+reading only: clicking a row does nothing. What a waveform tile plots is chosen on
+the tile itself. If you edit the study after it ran, the tile says the results are
+from an earlier version.
+
+**Families of curves.** A waveform tile of a `tran` or `ac` sweep has a role bar
+above its plot:
+
+```text
+family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
+```
+
+- **family** is the axis whose values become the curves: the tile draws its
+  selected trace once per family value. It starts as the sweep's first axis.
+- **slice** holds each other axis at one value. Step it with `<` and `>`, which
+  move through the values that have finished and stop at the ends. Tiles in the
+  same x-group step their slices together.
+- Choosing a slice's axis in the family menu (or the family's axis in a slice
+  menu) swaps the two: the old family axis becomes a slice at the selected
+  curve's value. A zipped axis is one entry, named after its columns.
+- **none** in the family menu plots a single point, the one at the slice values,
+  with the tile's own traces, readout and exports, as before. The head label names
+  it, e.g. `Step · tran · point 4: R1=2k, C1=100n`.
+
+The subset menu after the family chooses which values to draw: **All**, **Every
+nth** (which always keeps the first and last value), a **Range** from one value
+to another, or a **Pick** list of checkboxes. All draws at most 20 curves: past
+that it draws every nth value and says `showing 13 of 25`. Other subsets draw up
+to 200.
+
+In family view, the tile draws only its selected trace; its other traces are kept
+and come back with family `none`, and **Add trace** is off. Curves appear as
+their points finish while the sweep runs. A point that failed draws no line, and
+its legend entry is struck through, with the error in its tooltip.
+
+**Colours and legend.** By default a numeric family is coloured by rank on a
+viridis gradient, clipped at the end that would vanish against the theme's
+background. A text family uses the 8 trace colours, then repeats them dashed, then
+dotted. Choose **Curve colours** (gradient or categorical) in the tile's settings.
+Up to 8 curves get a chip each in the legend; a gradient family with more gets a
+colour bar with its first and last value and a mark per curve.
+
+**Highlight and readout.** Hovering over a curve, a chip or a mark thickens that
+curve and fades the rest; clicking selects it. The selected curve (the first one
+that finished, until you pick another) is the one the cursors, the readout and its
+gate statistics measure, and the readout row names it, e.g. `R1=2k`.
+
+**Export.** In family view, a tile exports **PNG** (with its legend; a colour bar
+for big families) and, for a `tran` sweep, the sweep's **Parquet** table, the
+format for curves of differing lengths, once the sweep has ended. An `ac` family
+exports **CSV**: one table with a column pair (real, imaginary) per curve, e.g.
+`bode_ac__out_by_R1.csv`, over the visible range, the whole sweep or between the X
+cursors.
+
+A tile's family, slices, subset and colours are saved with the workspace layout
+and come back when you reopen the project.
 
 **Downloads.** Once the run has ended, the values tile's download menu offers
 the files `kicadspice run --sweep` writes, with the same names: the Parquet table,

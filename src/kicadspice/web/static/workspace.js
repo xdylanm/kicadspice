@@ -38,7 +38,8 @@
 // (a single column of tiles) loads as one area of version 2.
 import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { AngleSign, Icon } from "./icons.js";
-import { TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
+import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, pointAt, readSweepView, resolveRoles, schemeOf, setFamily, setSlice, setSliceAxis, shownFamily, sweepAxes } from "./family.js";
+import { LIGHT_TOKENS, TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 import { activeAxes } from "./sweep.js";
 
@@ -56,6 +57,8 @@ export function canonical(value) {
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 // Study types the UI can run.
 export const RUNNABLE_TYPES = ["op", "tran", "ac"];
+// Study types whose sweeps plot as families of curves.
+const FAMILY_TYPES = ["tran", "ac"];
 // The most areas a straight line across a tab may cross, across and down; and likewise the most
 // panes a line across the workspace may cross (the two are counted separately).
 export const CAP = 3;
@@ -345,6 +348,8 @@ function readTile(tile) {
   if (tile.grid === false) read.grid = false;
   const ac = readAc(tile.ac);
   if (ac) read.ac = ac;
+  const sweep = readSweepView(tile.sweep);
+  if (sweep) read.sweep = sweep;
   return read;
 }
 
@@ -933,9 +938,13 @@ const WaveformPlot = {
   // axisWidth: { left, right }, the value-axis widths shared by the aligned tiles; the plot reports
   // its own needs through axis-width.
   // point: for a sweep study, the plotted point (e.g. "point 2: R5=3k"), shown after the study in the head label.
+  // family: a family tile's view (see Workspace.familyOf), or null; the tile then plots one curve per
+  // shown family value of its selected trace, and `result` is the selected curve's point. hotCurve:
+  // the family value under the pointer (in this plot or on its legend), or null.
   props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true },
-    point: { type: String, default: "" } },
-  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down"],
+    point: { type: String, default: "" }, family: { type: Object, default: null }, hotCurve: { type: String, default: null } },
+  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down",
+    "pick-curve", "hot-curve"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
   computed: {
@@ -992,9 +1001,41 @@ const WaveformPlot = {
       return this.isAc ? (s.showMag ? "mag" : "phase") : s.unit;
     },
     // The selected trace's series on that scale.
-    selectedSeries() { const s = this.selected; return s ? s.series + (this.isAc && !s.showMag ? 1 : 0) : 0; },
+    selectedSeries() { const s = this.selected; return s ? this.measureSeries(s) + (this.isAc && !s.showMag ? 1 : 0) : 0; },
+    // A family's shown curves with what the plot and the legend need: key (its series data key),
+    // label (its value), present (finished ok), selected, stroke (a gradient colour) or palette, dash.
+    curveList() {
+      const f = this.family;
+      if (!f) return [];
+      return f.curves.map((c, i) => ({
+        ...c, i, key: c.point ? `p${c.point.point}` : `v${i}`, label: c.value, present: c.status === "ok", selected: c.value === f.selected,
+        stroke: c.style.colour || null, palette: c.style.palette ?? 0, dash: c.style.dash || [],
+      }));
+    },
+    selectedCurve() { return this.curveList.findIndex((c) => c.selected); },
+    // Whether the legend is a colour bar: a gradient family with more curves than chips.
+    legendBar() { return Boolean(this.family && this.family.scheme === "gradient" && this.curveList.length > LEGEND_CHIPS); },
+    barGradient() { return `linear-gradient(to right, ${gradientStops(this.family ? this.family.theme : "light").join(", ")})`; },
+    // The series a family highlights: the hovered curve's, else the selected one's (both of an AC curve's).
+    focusSeries() {
+      if (!this.family) return null;
+      const hot = this.hotCurve === null ? -1 : this.curveList.findIndex((c) => c.value === this.hotCurve);
+      const i = hot >= 0 ? hot : this.selectedCurve;
+      if (i < 0) return null;
+      return this.isAc ? [2 * i, 2 * i + 1] : [i];
+    },
+    focusKey() { return JSON.stringify(this.focusSeries); },
     // What the plot needs to lay out its series and axes; a trace not in the run is drawn as hidden.
     plotTraces() {
+      if (this.family) {
+        const s = this.selected;
+        const unit = s ? s.unit : "V";
+        if (!this.isAc) return this.curveList.map((c) => ({ unit, hidden: !c.present, colour: c.palette, stroke: c.stroke, dash: c.dash }));
+        return this.curveList.flatMap((c) => [
+          { unit: "mag", hidden: !c.present || !(s && s.showMag), colour: c.palette, stroke: c.stroke, dash: c.dash },
+          { unit: "phase", hidden: !c.present || !(s && s.showPhase), colour: c.palette, stroke: c.stroke, dash: c.dash.length ? c.dash : [6, 3] },
+        ]);
+      }
       if (!this.isAc) return this.traceInfo.map((t) => ({ unit: t.unit, hidden: t.hidden || !t.present, colour: t.colour }));
       return this.traceInfo.flatMap((t) => [
         { unit: "mag", hidden: t.hidden || !t.present || !t.showMag, colour: t.colour },
@@ -1004,7 +1045,14 @@ const WaveformPlot = {
     plotKey() { return JSON.stringify(this.plotTraces); },
     // The traces fetched: every one in the run (hidden ones too, so showing one needs no fetch).
     fetchList() { return this.traceInfo.filter((t) => t.present).slice(0, MAX_FETCH_TRACES).map(({ probe, kind, key }) => ({ probe, kind, key })); },
-    fetchKey() { return this.runId ? JSON.stringify([this.runId, this.fetchList.map((t) => t.key)]) : null; },
+    fetchKey() {
+      if (this.family) {
+        const s = this.selected;
+        const points = this.curveList.filter((c) => c.present).map((c) => c.point.point);
+        return s && points.length ? JSON.stringify(["family", this.family.sweepId, s.probe, s.kind, points]) : null;
+      }
+      return this.runId ? JSON.stringify([this.runId, this.fetchList.map((t) => t.key)]) : null;
+    },
     xCursors() { const c = this.view.cursors; return c && c.shown ? c : null; },
     yCursors() { const c = this.ycursor; return c && c.shown && c.y1 !== null ? c : null; },
     yUnit() { return this.yCursors ? this.yCursors.unit || "V" : this.selectedUnit; },
@@ -1041,8 +1089,8 @@ const WaveformPlot = {
       if (this.isAc) {
         const s = this.selected;
         const drawn = s && s.present && !s.hidden;
-        const mag = drawn && s.showMag ? this.plotted(s.series, this.view.hover) : null;
-        const phase = drawn && s.showPhase ? this.plotted(s.series + 1, this.view.hover) : null;
+        const mag = drawn && s.showMag ? this.plotted(this.measureSeries(s), this.view.hover) : null;
+        const phase = drawn && s.showPhase ? this.plotted(this.measureSeries(s) + 1, this.view.hover) : null;
         return { x: siFormat(this.view.hover, "Hz"), y: formatMag(mag, this.acKind, this.ac), p: formatPhase(phase, this.ac) };
       }
       const v = this.overlay.hoverValue;
@@ -1063,7 +1111,7 @@ const WaveformPlot = {
       // The trace's value at cursor i (time t): exact once measured, interpolated from the plot while not.
       const valueAt = (i, t) => {
         if (exact) return fmt(m ? m.values[i] : null, trace.unit);
-        const v = this.plotted(trace.i, t);
+        const v = this.plotted(this.measureSeries(trace), t);
         return v === null ? "—" : `≈${siFormat(v, trace.unit)}`;
       };
       const head = [];
@@ -1096,6 +1144,13 @@ const WaveformPlot = {
       const columns = Math.max(head.length, row ? row.items.length : 0);
       return { head, row, columns, error: c && this.measureError ? this.measureError : "" };
     },
+    // The readout row's name and colour: the selected trace, or for a family the selected curve.
+    rowName() {
+      if (this.family) return this.family.selected === null ? "" : `${this.family.axis.name}=${this.family.selected}`;
+      return this.readout && this.readout.row ? this.readout.row.trace.label : "";
+    },
+    rowClass() { return this.family ? (this.selectedCurve >= 0 && !this.curveList[this.selectedCurve].stroke ? "tc" + this.curveList[this.selectedCurve].palette : "") : (this.readout && this.readout.row ? "tc" + this.readout.row.trace.colour : ""); },
+    rowStyle() { const c = this.family && this.selectedCurve >= 0 ? this.curveList[this.selectedCurve] : null; return c && c.stroke ? { color: c.stroke } : {}; },
     // An AC tile's readout: the X cursor frequencies, their ratio and its size in decades (log axis)
     // or ΔX (linear axis); then, on the selected trace's row, its magnitude and phase at X1 and X2 and
     // the Y cursors, in the tile's units. No gate statistics.
@@ -1111,7 +1166,7 @@ const WaveformPlot = {
           const raw = entry ? entry[part] : null;
           return part === "magnitude" ? formatMag(convertMag(raw, trace.kind, s), trace.kind, s) : formatPhase(convertPhase(raw, s), s);
         }
-        const v = this.plotted(trace.series + (part === "phase" ? 1 : 0), f);
+        const v = this.plotted(this.measureSeries(trace) + (part === "phase" ? 1 : 0), f);
         const text = part === "magnitude" ? formatMag(v, trace.kind, s) : formatPhase(v, s);
         return text === "—" ? text : `≈${text}`;
       };
@@ -1158,6 +1213,7 @@ const WaveformPlot = {
   watch: {
     runId() { this.failure = ""; this.adoptRun(); },
     fetchKey(key) { if (key) this.schedule(); },
+    focusKey() { if (this.plot) this.plot.setFocus(this.focusSeries); },
     plotKey() {
       if (!this.plot) return;
       this.plot.setTraces(this.plotTraces);
@@ -1224,6 +1280,9 @@ const WaveformPlot = {
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
       onAxisWidth: (needs) => this.$emit("axis-width", needs),
+      // In a family, the curve nearest the pointer is highlighted, and a click selects it.
+      onNear: (index) => { if (this.family) this.$emit("hot-curve", this.curveAt(index)); },
+      onPick: (index) => { const value = this.family ? this.curveAt(index) : null; if (value !== null) this.$emit("pick-curve", value); },
       // The labels follow the plotting area's edges; a narrower plotting area needs fewer samples.
       onLayout: (left, width, top) => {
         this.labelLeft = left;
@@ -1234,6 +1293,7 @@ const WaveformPlot = {
     }, this.plotTraces, this.plotSpec);
     if (this.axisWidth) this.plot.setAxisMin(this.axisWidth);
     this.plot.setOverlay(this.overlay);
+    this.plot.setFocus(this.focusSeries);
     this.measureController = null;
     this.labelLeft = this.plot.plotLeft;
     this.labelTop = this.plot.plotTop;
@@ -1281,7 +1341,16 @@ const WaveformPlot = {
       if (!this.plot) return;
       const fetched = this.fetched || { time: [], byKey: {} };
       let series;
-      if (this.isAc) {
+      if (this.family) {
+        const s = this.ac;
+        const kind = this.selected ? this.selected.kind : "voltage";
+        series = this.curveList.flatMap((c) => {
+          const got = c.present ? fetched.byKey[c.key] : null;
+          if (!this.isAc) return [got || null];
+          if (!got || !got.mag) return [null, null];
+          return [got.mag.map((v) => convertMag(v, kind, s)), got.phase.map((v) => convertPhase(v, s))];
+        });
+      } else if (this.isAc) {
         const s = this.ac;
         series = this.traceInfo.flatMap((t) => {
           const got = t.present ? fetched.byKey[t.key] : null;
@@ -1316,8 +1385,53 @@ const WaveformPlot = {
         if (all.length) this.plot.setY(unit, ...fitRange(inside.length ? inside : all));
       }
     },
+    // The first series of a trace in the plot; in a family, the selected curve's.
+    measureSeries(trace) {
+      if (this.family) return Math.max(this.selectedCurve, 0) * (this.isAc ? 2 : 1);
+      return trace.series;
+    },
+    // The family value of series `index`, or null.
+    curveAt(index) {
+      if (index === null || index === undefined) return null;
+      const c = this.curveList[this.isAc ? Math.floor(index / 2) : index];
+      return c && c.present ? c.value : null;
+    },
+    // A family's curves for the selected trace, resampled by the server onto one x array.
+    async loadFamily() {
+      const s = this.selected;
+      const range = this.view.x;
+      const width = this.plot.plotWidth;
+      const curves = this.curveList.filter((c) => c.present);
+      if (!s || !range || !(width > 0) || !curves.length) return;
+      if (this.controller) this.controller.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      const body = { probe: s.probe, kind: s.kind, points: curves.map((c) => c.point.point), width,
+        ...(this.isAc ? { f0: range[0], f1: range[1], scale: this.xLog ? "log" : "lin" } : { t0: range[0], t1: range[1] }) };
+      try {
+        const response = await fetch(`/api/sweeps/${this.family.sweepId}/curves`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) { this.failure = response.status === 404 ? "gone" : (data.error || response.statusText); return; }
+        this.failure = "";
+        const byKey = {};
+        for (const got of data.curves) {
+          if (got.status) continue;
+          byKey[`p${got.point}`] = this.isAc ? { mag: got.magnitude, phase: got.phase } : got.values;
+        }
+        this.fetched = { time: data.x, byKey };
+        this.applyData();
+        this.fitAxes();
+      } catch (error) {
+        if (error.name !== "AbortError") this.failure = error.message;
+      } finally {
+        if (this.controller === controller) this.controller = null;
+      }
+    },
     async load() {
       if (!this.shown) { this.pending.fetch = true; return; }
+      if (this.family) { await this.loadFamily(); return; }
       const runId = this.runId;
       const range = this.view.x;
       const width = this.plot.plotWidth;
@@ -1397,12 +1511,45 @@ const WaveformPlot = {
     // Labels for the PNG's key, one per series (an AC trace's magnitude and phase), and the
     // cursor readout's lines as shown under the plot.
     png(title) {
+      if (this.family) return this.familyPng(title);
       const labels = this.isAc ? this.traceInfo.flatMap((t) => [`${t.label} |A|`, `${t.label} phase`]) : this.traceInfo.map((t) => t.label);
       const r = this.readout;
       const readout = [];
       if (r && r.head.length) readout.push({ name: "", items: r.head });
       if (r && r.row) readout.push({ name: r.row.trace.label, colour: r.row.trace.colour, items: r.row.items });
       return this.plot.toPng({ title, labels, readout });
+    },
+    // A family's PNG: the curves in light-theme colours, the legend (chips or colour bar) in place of
+    // the key, and the readout with the selected curve's name.
+    familyPng(title) {
+      const f = this.family;
+      const count = this.curveList.length;
+      const light = (c) => (c.stroke ? curveStyle(c.rank, count, f.scheme, "light").colour : LIGHT_TOKENS.traces[c.palette % TRACE_COLOURS]);
+      const strokes = this.curveList.flatMap((c) => {
+        const colour = c.stroke ? light(c) : null;
+        return this.isAc ? [colour, colour] : [colour];
+      });
+      const legend = this.legendBar
+        ? { bar: { stops: gradientStops("light"), name: f.axis.name, first: this.curveList[0].label, last: this.curveList[count - 1].label,
+            marks: this.curveList.filter((c) => c.status !== "pending").map((c) => (count > 1 ? c.rank / (count - 1) : 0.5)) } }
+        : { chips: this.curveList.map((c) => ({ label: c.label, colour: light(c), dash: c.dash, failed: c.status === "error" })) };
+      const r = this.readout;
+      const readout = [];
+      if (r && r.head.length) readout.push({ name: "", items: r.head });
+      if (r && r.row) readout.push({ name: this.rowName, colour: 0, items: r.row.items });
+      return this.plot.toPng({ title, labels: [], readout, strokes, legend });
+    },
+    markPos(c) { const n = this.curveList.length; return `${(n > 1 ? c.rank / (n - 1) : 0.5) * 100}%`; },
+    // A chip's line sample: its colour, and dashed or dotted like its curve.
+    swatchStyle(c) {
+      const style = !c.dash.length ? "solid" : c.dash[0] > 2 ? "dashed" : "dotted";
+      return { borderTopColor: c.stroke || `var(--plot-trace-${c.palette})`, borderTopStyle: style };
+    },
+    curveTitle(c) {
+      const name = `${this.family.axis.name}=${c.label}`;
+      if (c.status === "error") return `${name}: failed — ${c.error}`;
+      if (c.status === "pending") return `${name}: not finished yet`;
+      return `${name}: click to select`;
     },
     // Show or hide an AC trace's magnitude or phase.
     togglePart(index, part) {
@@ -1421,7 +1568,29 @@ const WaveformPlot = {
         <Icon name="trip_origin" class="ring"/><span class="f t">{{ position.x }}</span>,<span class="f v">{{ position.y }}</span><template v-if="isAc">,<span class="f v">{{ position.p }}</span></template>
       </span>
     </div>
-    <div class="plot-label chips" :style="{ right: labelRight + 'px', top: labelTop + 'px' }">
+    <div v-if="family" class="plot-label chips legend" :style="{ right: labelRight + 'px', top: labelTop + 'px' }" :aria-label="'Curves of ' + family.axis.name">
+      <div v-if="legendBar" class="legend-bar">
+        <span class="lb-name">{{ family.axis.name }}</span>
+        <span class="lb-end">{{ curveList[0].label }}</span>
+        <span class="lb-track" :style="{ background: barGradient }">
+          <button v-for="c in curveList" :key="c.key" type="button" class="lb-mark" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending', hot: c.value === hotCurve }"
+                  :style="{ left: markPos(c) }" :title="curveTitle(c)" :aria-label="'Select curve ' + family.axis.name + '=' + c.label" :aria-pressed="String(c.selected)"
+                  :disabled="!c.present" @click="$emit('pick-curve', c.value)" @pointerenter="$emit('hot-curve', c.value)" @pointerleave="$emit('hot-curve', null)"></button>
+        </span>
+        <span class="lb-end">{{ curveList[curveList.length - 1].label }}</span>
+      </div>
+      <template v-else>
+        <span v-for="c in curveList" :key="c.key" class="trace-chip curve-chip" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending', hot: c.value === hotCurve }"
+              role="button" :tabindex="c.present ? 0 : -1" :aria-pressed="String(c.selected)" :aria-label="'Select curve ' + family.axis.name + '=' + c.label" :title="curveTitle(c)"
+              @click="c.present && $emit('pick-curve', c.value)" @keydown.enter.self.prevent="c.present && $emit('pick-curve', c.value)" @keydown.space.self.prevent="c.present && $emit('pick-curve', c.value)"
+              @pointerenter="c.present && $emit('hot-curve', c.value)" @pointerleave="$emit('hot-curve', null)">
+          <span class="swatch" aria-hidden="true" :style="swatchStyle(c)"></span>
+          <span class="name">{{ c.label }}</span>
+          <span v-if="c.status === 'error'" class="note">failed</span><span v-else-if="c.status === 'pending'" class="note">pending</span>
+        </span>
+      </template>
+    </div>
+    <div v-else class="plot-label chips" :style="{ right: labelRight + 'px', top: labelTop + 'px' }">
       <span v-for="t in traceInfo" :key="t.key" class="trace-chip" :class="['tc' + t.colour, { selected: t.selected, hidden: t.hidden, absent: runDone && !t.present }]"
             role="button" tabindex="0" :aria-pressed="String(t.selected)" :aria-label="'Select trace ' + t.label" :title="chipTitle(t)"
             :data-trace="t.key" @pointerdown="$emit('chip-down', t.i, $event)" @keydown.enter.self.prevent="$emit('select-trace', t.i)" @keydown.space.self.prevent="$emit('select-trace', t.i)">
@@ -1449,7 +1618,7 @@ const WaveformPlot = {
         <template v-for="k in readout.columns - readout.head.length" :key="'hp' + k"><span></span><span></span></template>
       </template>
       <template v-if="readout.row">
-        <span class="tname" :class="'tc' + readout.row.trace.colour">{{ readout.row.trace.label }}</span>
+        <span class="tname" :class="rowClass" :style="rowStyle">{{ rowName }}</span>
         <template v-for="(item, i) in readout.row.items" :key="'r' + i"><b :class="item.cls">{{ item.label }}</b><span class="f" :class="item.w">{{ item.text }}</span></template>
         <template v-for="k in readout.columns - readout.row.items.length" :key="'rp' + k"><span></span><span></span></template>
       </template>
@@ -1457,6 +1626,83 @@ const WaveformPlot = {
     </div>
     <div v-if="failure === 'gone'" class="state muted">The run is no longer on the server; run the study again.</div>
     <div v-else-if="failure" class="state errtext">{{ failure }}</div>`,
+};
+
+// A sweep tile's role bar, above its plot: the family menu (none or an axis), the subset menu and
+// its editor while there is a family, and for every other axis a slice: its axis menu (offering the
+// family axis, to swap) and a stepper. axes, roles: see family.js; family: Workspace.familyOf, or
+// null. Emits family (key, "" for none), slice-axis (slice key, chosen key), step (key, ±1) and subset.
+const SweepRoleBar = {
+  components: { Menu },
+  props: { axes: Array, roles: Object, family: Object, subset: Object, label: String },
+  emits: ["family", "slice-axis", "step", "subset"],
+  computed: {
+    familyItems() { return [["", "none"], ...this.axes.map((a) => [a.key, a.name])]; },
+    familyName() { const a = this.axes.find((x) => x.key === this.roles.family); return a ? a.name : "none"; },
+    slices() { return this.axes.filter((a) => a.key in this.roles.slices); },
+    mode() { return (this.subset && this.subset.mode) || "all"; },
+    subsetItems() { return [["all", "All"], ["nth", "Every nth"], ["range", "Range"], ["pick", "Pick"]]; },
+    subsetName() { return Object.fromEntries(this.subsetItems)[this.mode]; },
+    values() { return this.family ? this.family.axis.values : []; },
+    nth() { return this.subset && Number.isInteger(this.subset.n) ? this.subset.n : 2; },
+    from() { return this.subset && this.values.includes(this.subset.from) ? this.subset.from : this.values[0]; },
+    to() { return this.subset && this.values.includes(this.subset.to) ? this.subset.to : this.values[this.values.length - 1]; },
+    picked() { return this.subset && Array.isArray(this.subset.pick) ? this.subset.pick : []; },
+  },
+  methods: {
+    sliceItems(axis) {
+      const items = [[axis.key, axis.name]];
+      const family = this.axes.find((a) => a.key === this.roles.family);
+      if (family) items.push([family.key, family.name]);
+      return items;
+    },
+    at(axis) { return axis.values.indexOf(this.roles.slices[axis.key]); },
+    setMode(mode) {
+      if (mode === "nth") this.$emit("subset", { mode, n: this.nth });
+      else if (mode === "range") this.$emit("subset", { mode, from: this.from, to: this.to });
+      else if (mode === "pick") this.$emit("subset", { mode, pick: this.picked.length ? this.picked : [...this.values] });
+      else this.$emit("subset", { mode: "all" });
+    },
+    setN(text) { const n = Math.floor(Number(text)); if (n >= 2) this.$emit("subset", { mode: "nth", n }); },
+    setRange(end, value) { this.$emit("subset", { mode: "range", from: this.from, to: this.to, [end]: value }); },
+    togglePick(value, on) {
+      const set = new Set(this.picked);
+      if (on) set.add(value); else set.delete(value);
+      this.$emit("subset", { mode: "pick", pick: this.values.filter((v) => set.has(v)) });
+    },
+  },
+  template: `
+    <div class="role-bar" role="toolbar" :aria-label="'Sweep roles of ' + label">
+      <span class="rb-group">
+        <span class="rb-label">family:</span>
+        <Menu :text="familyName" :items="familyItems" :selected="roles.family === null ? '' : roles.family" title="Family: the axis whose values become the curves, or none for one point"
+              :label="'Family of ' + label" @select="$emit('family', $event)" />
+      </span>
+      <span v-if="family" class="rb-group">
+        <Menu :text="subsetName" :items="subsetItems" :selected="mode" title="Which family values to show" :label="'Curves of ' + label" @select="setMode" />
+        <label v-if="mode === 'nth'" class="rb-edit">n <input type="number" min="2" step="1" :value="nth" @change="setN($event.target.value)" :aria-label="'Show every nth value, n'"></label>
+        <template v-else-if="mode === 'range'">
+          <select :value="from" @change="setRange('from', $event.target.value)" aria-label="First value"><option v-for="v in values" :key="v" :value="v">{{ v }}</option></select>
+          <span class="rb-label">to</span>
+          <select :value="to" @change="setRange('to', $event.target.value)" aria-label="Last value"><option v-for="v in values" :key="v" :value="v">{{ v }}</option></select>
+        </template>
+        <details v-else-if="mode === 'pick'" class="rb-pick">
+          <summary>{{ picked.length }} of {{ values.length }}</summary>
+          <div class="rb-pick-list">
+            <label v-for="v in values" :key="v"><input type="checkbox" :checked="picked.includes(v)" @change="togglePick(v, $event.target.checked)"> {{ v }}</label>
+          </div>
+        </details>
+        <span v-if="family.thinned" class="rb-note muted">showing {{ family.curves.length }} of {{ family.total }}</span>
+      </span>
+      <span v-for="axis in slices" :key="axis.key" class="rb-group">
+        <span class="rb-label">slice:</span>
+        <Menu :text="axis.name" :items="sliceItems(axis)" :selected="axis.key" title="Slice: the axis held at one value; choose the family axis to swap"
+              :label="'Slice axis ' + axis.name + ' of ' + label" @select="$emit('slice-axis', axis.key, $event)" />
+        <button type="button" class="rb-step" :disabled="at(axis) <= 0" @click="$emit('step', axis.key, -1)" :title="'Previous ' + axis.name + ' value'" :aria-label="'Previous ' + axis.name + ' value'">‹</button>
+        <span class="rb-value" :title="axis.name + ' = ' + roles.slices[axis.key]">{{ roles.slices[axis.key] }}</span>
+        <button type="button" class="rb-step" :disabled="at(axis) >= axis.values.length - 1" @click="$emit('step', axis.key, 1)" :title="'Next ' + axis.name + ' value'" :aria-label="'Next ' + axis.name + ' value'">›</button>
+      </span>
+    </div>`,
 };
 
 // Route a pointer's events to `el` while it is pressed (a pointer that is no longer down cannot be captured).
@@ -1548,7 +1794,7 @@ const PaneView = {
 PaneView.components.PaneView = PaneView;
 
 export const Workspace = {
-  components: { WaveformPlot, Icon, Menu, SplitView, PaneView },
+  components: { WaveformPlot, SweepRoleBar, Icon, Menu, SplitView, PaneView },
   props: {
     layout: { type: Object, required: true },
     studies: { type: Array, required: true },
@@ -1590,8 +1836,11 @@ export const Workspace = {
     return {
       resizing: "", views: {}, ycursors: {}, fits: {}, notices: {}, axisNeeds: {}, barHeights: {}, drag: null, traceDrag: null, tabDrag: null,
       paneEls: {}, ready: false,
-      // A sweep study's selected point, whose run its waveform tiles plot: study id -> point number.
-      points: {},
+      // A family tile's selected curve: tile id -> its family value (text); and the curve under the
+      // pointer (in the plot or on its legend chip): tile id -> family value, or absent.
+      curves: {}, curveHot: {},
+      // The UI's colour theme, which picks the clipped part of the family gradient.
+      theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
       // The tile whose settings are open, or null: { tileId, left, top, ohms (the impedance as typed), bad (it is not a positive number) }.
       settings: null,
     };
@@ -1634,7 +1883,10 @@ export const Workspace = {
     },
   },
   created() {
-    this.pointResults = new Map(); // run id -> the selected point's run result, made once so plots don't refetch
+    this.pointResults = new Map(); // run id -> a sweep point's run result, made once so plots don't refetch
+    this.themeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    this.onTheme = () => { this.theme = this.themeQuery.matches ? "dark" : "light"; };
+    this.themeQuery.addEventListener("change", this.onTheme);
     this.plots = {};
     this.bars = {};
     this.strips = {};
@@ -1657,7 +1909,7 @@ export const Workspace = {
   },
   // The panes' bodies are registered by now (refs are set before mounted hooks run).
   mounted() { this.ready = true; },
-  beforeUnmount() { this.barObserver.disconnect(); this.stripObserver.disconnect(); this.endDrag(); this.endTraceDrag(); this.endTabDrag(); this.closeSettings(); },
+  beforeUnmount() { this.themeQuery.removeEventListener("change", this.onTheme); this.barObserver.disconnect(); this.stripObserver.disconnect(); this.endDrag(); this.endTraceDrag(); this.endTabDrag(); this.closeSettings(); },
   methods: {
     studyById(id) { return this.studies.find((s) => s.id === id); },
     studyOf(tile) { return this.studyById(tile.study); },
@@ -1714,43 +1966,141 @@ export const Workspace = {
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
     resultOf(tile) {
       const result = this.results[tile.study];
-      return tile.kind === "waveform" && result && result.sweep ? this.pointResult(tile.study) : result;
+      if (tile.kind !== "waveform" || !result || !result.sweep) return result;
+      if (!this.sweepTile(tile)) return this.pointResult(tile.study, null);
+      if (this.familyOf(tile)) return this.pointResult(tile.study, this.tilePoint(tile), "No point at these slice values has finished ok.");
+      return this.pointResult(tile.study, this.tilePoint(tile), "The point at these slice values has not run.");
     },
     // --- sweeps ---
     sweepOf(id) { const result = this.results[id]; return result && result.sweep ? result.sweep : null; },
-    // The point a sweep study's waveform tiles plot: the selected one, else the first that succeeded.
-    pointOf(id) {
-      const sweep = this.sweepOf(id);
-      if (!sweep) return null;
-      const ok = sweep.results.filter((p) => p.status === "ok" && p.run_id);
-      return ok.find((p) => p.point === this.points[id]) || ok[0] || null;
-    },
-    // The selected point as an ordinary run result; while none has succeeded, the sweep's own result.
-    pointResult(id) {
+    // The study as its latest result ran it (parsed from ranWith, which is canonical JSON), or null.
+    ranStudyOf(id) {
       const result = this.results[id];
-      const point = this.pointOf(id);
-      if (!point) {
-        if (result.sweep.state === "running") return result;
-        return { id: result.id, name: result.name, type: result.type, status: "error", error: result.error || "No point of the sweep succeeded." };
+      if (!result || !result.ranWith) return null;
+      const cache = this.ranCache || (this.ranCache = new Map());
+      if (!cache.has(result.ranWith)) {
+        let parsed = null;
+        try { parsed = JSON.parse(result.ranWith); } catch { parsed = null; }
+        cache.set(result.ranWith, parsed);
       }
-      let made = this.pointResults.get(point.run_id);
-      if (!made) {
-        const { values, status, error, point: number, ...summary } = point;
-        made = { ...summary, id: result.id, name: result.name, type: result.type, status: "ok" };
-        this.pointResults.set(point.run_id, made);
+      return cache.get(result.ranWith);
+    },
+    // The axes of a tran or ac study's latest sweep as it ran, with the values its finished points
+    // have (see family.js); [] when it is not such a sweep or no point has finished.
+    sweepAxesOf(id) {
+      const result = this.results[id];
+      const sweep = this.sweepOf(id);
+      if (!sweep || !FAMILY_TYPES.includes(result.type) || !sweep.results.length) return [];
+      const key = `${sweep.sweep_id}|${sweep.results.length}|${result.ranWith || ""}`;
+      const cache = this.axesCache || (this.axesCache = new Map());
+      let axes = cache.get(key);
+      if (!axes) {
+        axes = sweepAxes(this.ranStudyOf(id), sweep.results);
+        cache.set(key, axes);
+        if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
-      return made;
+      return axes;
+    },
+    // Whether a waveform tile plots a sweep, and so shows the role bar.
+    sweepTile(tile) { return tile.kind === "waveform" && this.sweepAxesOf(tile.study).length > 0; },
+    rolesOf(tile) { return resolveRoles(this.sweepAxesOf(tile.study), tile.sweep); },
+    // A family tile's view: { sweepId, axes, roles, axis (the family axis), curves, selected (the
+    // selected curve's value), thinned, total, scheme, running }; null for a tile with family none or
+    // not plotting a sweep. Each curve: { value, rank, point (its finished entry, or null), status
+    // (ok, error or pending), error, style (see curveStyle) }.
+    familyOf(tile) {
+      if (!this.sweepTile(tile)) return null;
+      const axes = this.sweepAxesOf(tile.study);
+      const roles = resolveRoles(axes, tile.sweep);
+      if (roles.family === null) return null;
+      const axis = axes.find((a) => a.key === roles.family);
+      const sweep = this.sweepOf(tile.study);
+      const shown = shownFamily(axis.values, tile.sweep && tile.sweep.subset);
+      const scheme = schemeOf(tile.sweep, axis);
+      const count = shown.indices.length;
+      const curves = shown.indices.map((i, rank) => {
+        const value = axis.values[i];
+        const point = pointAt(axes, sweep.results, roles, value);
+        const status = !point ? "pending" : point.status === "ok" && point.run_id ? "ok" : "error";
+        return { value, rank, point, status, error: point && point.error ? point.error : "", style: curveStyle(rank, count, scheme, this.theme || "light") };
+      });
+      const want = (this.curves || {})[tile.id];
+      const ok = curves.filter((c) => c.status === "ok");
+      const selected = ok.find((c) => c.value === want) || ok[0] || null;
+      return { sweepId: sweep.sweep_id, axes, roles, axis, curves, selected: selected ? selected.value : null,
+        thinned: shown.thinned, total: shown.total, scheme, running: sweep.state === "running", theme: this.theme || "light" };
+    },
+    // The finished point a sweep tile plots (family none: the point at its slice values) or measures
+    // (a family: the selected curve's point); null when there is none.
+    tilePoint(tile) {
+      if (!this.sweepTile(tile)) return null;
+      const family = this.familyOf(tile);
+      if (family) {
+        const curve = family.curves.find((c) => c.value === family.selected);
+        return curve ? curve.point : null;
+      }
+      return pointAt(this.sweepAxesOf(tile.study), this.sweepOf(tile.study).results, this.rolesOf(tile), null);
+    },
+    // A finished ok point as an ordinary run result (made once per run, so plots do not refetch); a
+    // failed point as its error; while the sweep runs, the sweep's own result; else `missing` as an error.
+    pointResult(id, point, missing = "") {
+      const result = this.results[id];
+      if (point && point.status === "ok" && point.run_id) {
+        let made = this.pointResults.get(point.run_id);
+        if (!made) {
+          const { values, status, error, point: number, ...summary } = point;
+          made = { ...summary, id: result.id, name: result.name, type: result.type, status: "ok" };
+          this.pointResults.set(point.run_id, made);
+        }
+        return made;
+      }
+      if (point) return { id: result.id, name: result.name, type: result.type, status: "error", error: point.error || "The point failed." };
+      if (result.sweep.state === "running") return result;
+      return { id: result.id, name: result.name, type: result.type, status: "error", error: missing || result.error || "No point of the sweep succeeded." };
     },
     pointText(point) { return `point ${point.point}: ` + Object.entries(point.values).map(([k, v]) => `${k}=${v}`).join(", "); },
-    selectPoint(id, point) { if (point.status === "ok" && point.run_id) this.points = { ...this.points, [id]: point.point }; },
-    pointKey(id, _row, event) {
-      const rows = this.sweepOf(id).results.filter((p) => p.status === "ok" && p.run_id);
-      const at = rows.indexOf(this.pointOf(id));
-      const next = event.key === "ArrowDown" ? rows[at + 1] : event.key === "ArrowUp" ? rows[at - 1] : null;
-      if (!next) return;
-      event.preventDefault();
-      this.selectPoint(id, next);
+    // A sweep tile's head label: its slice values (a family), or the point it plots (family none).
+    pointLabel(tile) {
+      if (!this.sweepTile(tile)) return "";
+      const axes = this.sweepAxesOf(tile.study);
+      const roles = this.rolesOf(tile);
+      const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.name}=${roles.slices[a.key]}`).join(", ");
+      if (roles.family !== null) return slices;
+      const point = this.tilePoint(tile);
+      return point ? this.pointText(point) : slices;
     },
+    // --- the role bar ---
+    selectedValue(tile) { const family = this.familyOf(tile); return family ? family.selected : null; },
+    chooseFamily(tile, key) {
+      const { stored, selected } = setFamily(tile.sweep, this.sweepAxesOf(tile.study), key === "" ? null : key, this.selectedValue(tile));
+      tile.sweep = stored;
+      if (selected !== null) this.curves[tile.id] = selected;
+    },
+    chooseSliceAxis(tile, sliceKey, toKey) {
+      const { stored, selected } = setSliceAxis(tile.sweep, this.sweepAxesOf(tile.study), sliceKey, toKey, this.selectedValue(tile));
+      tile.sweep = stored;
+      if (selected !== null) this.curves[tile.id] = selected;
+    },
+    // Move slice `key` by `delta` values (no wrapping).
+    stepSlice(tile, key, delta) {
+      const axis = this.sweepAxesOf(tile.study).find((a) => a.key === key);
+      if (!axis) return;
+      const at = axis.values.indexOf(this.rolesOf(tile).slices[key]);
+      const next = axis.values[at + delta];
+      if (next !== undefined) this.setSliceValue(tile, key, next);
+    },
+    // Set slice `key` of the tile, and of every other tile of its x-group with `key` as a slice.
+    setSliceValue(tile, key, value) {
+      tile.sweep = setSlice(tile.sweep, key, value);
+      for (const other of this.tiles) {
+        if (other === tile || other.kind !== "waveform" || other.group !== tile.group || other.study !== tile.study) continue;
+        if (key in this.rolesOf(other).slices) other.sweep = setSlice(other.sweep, key, value);
+      }
+    },
+    setSubset(tile, subset) { tile.sweep = { ...(tile.sweep || {}), subset }; },
+    setScheme(tile, colours) { tile.sweep = { ...(tile.sweep || {}), colours }; },
+    pickCurve(tile, value) { if (value !== null && value !== undefined) this.curves[tile.id] = value; },
+    hoverCurve(tile, value) { if (value === null || value === undefined) delete this.curveHot[tile.id]; else this.curveHot[tile.id] = value; },
     sweepColumns(id) { const first = this.sweepOf(id).results[0]; return first ? Object.keys(first.values) : []; },
     // An op sweep's probe columns: [kind, name, label], from the study's probes.
     sweepProbes(id) {
@@ -1850,7 +2200,7 @@ export const Workspace = {
     // An AC tile offers only probes of its own kind (its magnitude axis has one unit).
     addChoices(tile) {
       const study = this.studyOf(tile);
-      if (!study) return [];
+      if (!study || this.familyOf(tile)) return [];
       const items = missingTraces(tile, probeItems(study)).filter(({ kind }) => !isAcStudy(study) || kind === tile.traces[0].kind);
       return items.map(({ probe, kind }) => [`${kind}:${probe}`, probeLabel(probe, kind)]);
     },
@@ -1864,10 +2214,18 @@ export const Workspace = {
     fitGroup(group) {
       let min = Infinity;
       let max = -Infinity;
+      const add = (span) => { if (span && span[1] > span[0]) { min = Math.min(min, span[0]); max = Math.max(max, span[1]); } };
       for (const tile of this.tiles) {
-        const result = tile.kind === "waveform" && tile.group === group ? this.resultOf(tile) : null;
-        const span = result && result.status === "ok" ? runSpan(result) : null;
-        if (span && span[1] > span[0]) { min = Math.min(min, span[0]); max = Math.max(max, span[1]); }
+        if (tile.kind !== "waveform" || tile.group !== group) continue;
+        const family = this.familyOf(tile);
+        if (family) {
+          // A family fits the spans of its drawn curves' points.
+          const type = this.results[tile.study].type;
+          for (const c of family.curves) if (c.status === "ok") add(runSpan({ ...c.point, type }));
+          continue;
+        }
+        const result = this.resultOf(tile);
+        add(result && result.status === "ok" ? runSpan(result) : null);
       }
       if (max > min) this.setX(group, [min, max]);
     },
@@ -1946,6 +2304,13 @@ export const Workspace = {
     },
     moveY(tile, values) { const c = this.ycursors[tile.id]; if (c) Object.assign(c, values); },
     exportChoices(tile) {
+      const family = this.familyOf(tile);
+      if (family) {
+        if (!this.familyCsv(tile, family)) return [["png", "PNG"], ["parquet", "Parquet (whole sweep)", { disabled: family.running }]];
+        const choices = [["png", "PNG"], ["csv-visible", "CSV (visible range)"], ["csv-run", "CSV (whole sweep)"]];
+        if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
+        return choices;
+      }
       const choices = [["png", "PNG"], ["csv-visible", "CSV (visible range)"], ["csv-run", isAcStudy(this.studyOf(tile)) ? "CSV (whole sweep)" : "CSV (whole run)"]];
       if (this.xShown(tile)) choices.push(["csv-gate", "CSV (X1–X2)"]);
       return choices;
@@ -1955,7 +2320,50 @@ export const Workspace = {
       const result = this.resultOf(tile);
       return tile.traces.filter((t) => !t.hidden && runProbe(result, t.probe, t.kind) !== null);
     },
+    // Whether a family's shown curves can be saved as one CSV table: an ac family whose finished
+    // curves have the same frequencies (the server checks the frequencies themselves).
+    familyCsv(tile, family) {
+      if (this.results[tile.study].type !== "ac") return false;
+      const ok = family.curves.filter((c) => c.status === "ok").map((c) => c.point);
+      return ok.length > 0 && ok.every((p) => p.f0 === ok[0].f0 && p.f1 === ok[0].f1 && p.points === ok[0].points);
+    },
+    async exportFamily(tile, family, kind) {
+      const study = this.studyOf(tile);
+      const plot = this.plots[tile.id];
+      const trace = selectedTrace(tile);
+      if (!study || !plot || !trace) return;
+      delete this.notices[tile.id];
+      const label = traceLabel(trace);
+      const name = (ext) => exportName(study, [label, "by", family.axis.columns[0]], ext);
+      try {
+        if (kind === "png") {
+          const slices = this.pointLabel(tile);
+          const title = `${study.name || "Untitled"} (${study.type}) — ${label} by ${family.axis.name}${slices ? ` at ${slices}` : ""}`;
+          download(await plot.png(title), name("png"));
+          return;
+        }
+        if (kind === "parquet") { await this.downloadSweep(tile, "parquet"); return; }
+        const params = new URLSearchParams({ probe: trace.probe, kind: trace.kind });
+        for (const c of family.curves) if (c.status === "ok") params.append("point", String(c.point.point));
+        for (const column of family.axis.columns) params.append("column", column);
+        const view = this.views[tile.group];
+        let range = null;
+        if (kind === "csv-visible") range = view.x;
+        if (kind === "csv-gate") { const { x1, x2 } = view.cursors; range = [Math.min(x1, x2), Math.max(x1, x2)]; }
+        if (range) { params.set("f0", String(range[0])); params.set("f1", String(range[1])); }
+        const response = await fetch(`/api/sweeps/${family.sweepId}/curves/csv?${params}`);
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || response.statusText);
+        }
+        download(await response.blob(), name("csv"));
+      } catch (error) {
+        this.notices[tile.id] = `Export failed: ${error.message}`;
+      }
+    },
     async exportTile(tile, kind) {
+      const family = this.familyOf(tile);
+      if (family) { if (kind) await this.exportFamily(tile, family, kind); return; }
       const result = this.resultOf(tile);
       const plot = this.plots[tile.id];
       const traces = this.exportTraces(tile);
@@ -2033,7 +2441,7 @@ export const Workspace = {
         fit: () => [["fit", "Fit", { sep: true }]],
         x: () => [["x", "X cursors", { checked: this.xShown(tile), disabled: !view || !view.x }]],
         y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
-        export: () => this.exportChoices(tile).map(([kind, label], j) => [`export:${kind}`, `Export ${label}`, { disabled: !this.canExport(tile), sep: j === 0 }]),
+        export: () => this.exportChoices(tile).map(([kind, label, opts], j) => [`export:${kind}`, `Export ${label}`, { disabled: !this.canExport(tile) || Boolean(opts && opts.disabled), sep: j === 0 }]),
         download: () => this.sweepFiles(tile).map(([kind, label], j) => [`download:${kind}`, `Download ${label}`, { disabled: !this.canDownload(tile), sep: j === 0 }]),
         add: () => {
           const choices = this.addChoices(tile);
@@ -2065,16 +2473,25 @@ export const Workspace = {
     },
     regroup(tile, value) {
       setTileGroup(tile, value === "new" ? null : value);
+      // A tile that joins a group takes the group's slice values for the axes they share.
+      const other = this.tiles.find((t) => t !== tile && t.kind === "waveform" && t.group === tile.group && t.study === tile.study && this.sweepTile(t));
+      if (!other || !this.sweepTile(tile)) return;
+      const theirs = this.rolesOf(other).slices;
+      for (const key of Object.keys(this.rolesOf(tile).slices)) if (key in theirs) tile.sweep = setSlice(tile.sweep, key, theirs[key]);
     },
     waveState(tile) {
       const status = this.statusOf(tile);
       const result = this.resultOf(tile);
-      if (status === "running" && !(this.sweepOf(tile.study) && this.pointOf(tile.study))) return "running";
+      if (status === "running" && !(this.sweepOf(tile.study) && this.tilePoint(tile))) return "running";
       if (!result) return "idle";
       if (result.status !== "ok") return "error";
       return tile.traces.some((t) => runProbe(result, t.probe, t.kind) !== null) ? "ok" : "absent";
     },
-    canExport(tile) { return this.waveState(tile) === "ok" && this.exportTraces(tile).length > 0; },
+    canExport(tile) {
+      const family = this.familyOf(tile);
+      if (family) return this.waveState(tile) === "ok" && family.curves.some((c) => c.status === "ok");
+      return this.waveState(tile) === "ok" && this.exportTraces(tile).length > 0;
+    },
     // Drag the divider after part `index` of a weights array (a split's children or an area's
     // tiles): pixels convert to weight using the parts' current sizes along `dir`.
     // `pane`: the divider is between panes, which keep the larger pane minimums.
@@ -2572,14 +2989,11 @@ export const Workspace = {
                     <div v-if="resultOf(tile).status === 'error' && !sweepOf(tile.study).results.length" class="errtext">{{ resultOf(tile).error }}</div>
                     <template v-else>
                       <div v-if="resultOf(tile).status === 'error'" class="errtext">{{ resultOf(tile).error }}</div>
-                      <table class="results sweep-points" :role="studyOf(tile) && studyOf(tile).type !== 'op' ? 'grid' : null" :aria-label="'Points of ' + tileTitle(tile)">
+                      <table class="results sweep-points" :aria-label="'Points of ' + tileTitle(tile)">
                         <thead><tr><th class="num">point</th><th v-for="c in sweepColumns(tile.study)" :key="c">{{ c }}</th><th>status</th>
                           <th v-for="[kind, name, label] in sweepProbes(tile.study)" :key="kind + name" class="num">{{ label }}</th></tr></thead>
                         <tbody>
-                          <tr v-for="p in sweepOf(tile.study).results" :key="p.point"
-                              :class="{ failed: p.status !== 'ok', pickable: !!p.run_id, picked: !!p.run_id && pointOf(tile.study) === p }"
-                              :tabindex="p.run_id ? (pointOf(tile.study) === p ? 0 : -1) : null" :aria-selected="p.run_id ? String(pointOf(tile.study) === p) : null"
-                              @click="selectPoint(tile.study, p)" @keydown.enter="selectPoint(tile.study, p)" @keydown.up.down="pointKey(tile.study, p, $event)">
+                          <tr v-for="p in sweepOf(tile.study).results" :key="p.point" :class="{ failed: p.status !== 'ok' }">
                             <td class="num">{{ p.point }}</td><td v-for="c in sweepColumns(tile.study)" :key="c">{{ p.values[c] }}</td>
                             <td :title="p.error || ''">{{ p.status === 'ok' ? 'ok' : p.error }}</td>
                             <td v-for="[kind, name] in sweepProbes(tile.study)" :key="kind + name" class="num">{{ p.status === 'ok' ? probeValue(p, kind, name) : '' }}</td>
@@ -2601,8 +3015,13 @@ export const Workspace = {
                   <div v-else class="muted">Not run yet.</div>
                 </div>
                 <div v-else class="tile-body wave">
+                  <SweepRoleBar v-if="sweepTile(tile)" :axes="sweepAxesOf(tile.study)" :roles="rolesOf(tile)" :family="familyOf(tile)" :subset="tile.sweep && tile.sweep.subset"
+                                :label="tileName(tile)" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
+                                @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)" />
+                  <div class="wave-inner">
                   <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
-                                :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointOf(tile.study) ? pointText(pointOf(tile.study)) : ''" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                                :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"
+                                :family="familyOf(tile)" :hot-curve="curveHot[tile.id] ?? null" @pick-curve="pickCurve(tile, $event)" @hot-curve="hoverCurve(tile, $event)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
                                 @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
                                 @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
                                 @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">
@@ -2612,6 +3031,7 @@ export const Workspace = {
                   <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
                   <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
                   <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
+                  </div>
                 </div>
               </template>
             </SplitView>
@@ -2640,6 +3060,10 @@ export const Workspace = {
               <option value="log" :disabled="logUnavailable(settingsTile())">logarithmic</option><option value="lin">linear</option>
             </select></label>
         </template>
+        <label v-if="familyOf(settingsTile())">Curve colours
+          <select :value="familyOf(settingsTile()).scheme" @change="setScheme(settingsTile(), $event.target.value)" aria-label="Curve colours">
+            <option value="gradient">gradient</option><option value="categorical">categorical</option>
+          </select></label>
         <label class="check"><input type="checkbox" :checked="tileGrid(settingsTile())" @change="setGrid(settingsTile(), $event.target.checked)"> Grid</label>
       </div>
       <div v-if="drag && drag.active" class="drag-ghost" :style="{ left: drag.x + 12 + 'px', top: drag.y + 12 + 'px' }">{{ drag.label }}</div>

@@ -105,3 +105,118 @@ def _min_max_indices(
 
 def _ordered(a: int, b: int) -> tuple[int, ...]:
     return (a,) if a == b else (min(a, b), max(a, b))
+
+
+class Resampled(NamedTuple):
+    x: list[float]
+    curves: list[list[list[float | None]]]  # per curve, one list per series, each as long as ``x``
+    decimated: bool  # whether any column held more than two samples of a curve
+
+
+def resample_curves(
+    curves: Sequence[tuple[Sequence[float], Sequence[Sequence[float]]]],
+    x0: float,
+    x1: float,
+    width: int,
+    log: bool = False,
+) -> Resampled:
+    """Several curves, each sampled at its own x values, on one shared x array for a plot ``width`` pixels wide.
+
+    ``curves`` holds ``(xs, series)`` pairs, ``xs`` non-decreasing and each series as long as ``xs``.
+    The window ``[x0, x1]`` is split into ``width`` equal columns (equal in log10 with ``log``). The
+    shared array is ``x0``, then two entries per column at a quarter and three quarters of its width,
+    then ``x1``. In a column where a curve has more than one sample, its two values are that column's
+    smallest and largest sample, the earlier one first, so peaks survive. A column with one sample keeps
+    it in the slot nearer to it and interpolates the other, so a smooth curve sampled about once per
+    column does not turn into steps. In a column with no samples, the values
+    are interpolated linearly between the neighbouring samples (in log10(x) with ``log``). Outside a
+    curve's own first and last sample its values are None.
+    """
+    if width < 1:
+        raise ValueError("width must be at least 1")
+    if not x0 < x1:
+        raise ValueError("x0 must be less than x1")
+    if log and x0 <= 0:
+        raise ValueError("a logarithmic window must start above 0")
+    fwd = math.log10 if log else float
+    back = (lambda u: 10.0**u) if log else float
+    a = fwd(x0)
+    step = (fwd(x1) - a) / width
+    shared = [float(x0)]
+    for c in range(width):
+        shared.append(back(a + (c + 0.25) * step))
+        shared.append(back(a + (c + 0.75) * step))
+    shared.append(float(x1))
+    decimated = False
+    out: list[list[list[float | None]]] = []
+    for xs, series in curves:
+        start = bisect_left(xs, x0)
+        stop = bisect_right(xs, x1)
+        columns = _columns_of(xs, start, stop, a, step, width, fwd)
+        out_series = []
+        for values in series:
+            values_out, dense = _resample_series(xs, values, start, stop, columns, shared, width, log)
+            decimated = decimated or dense
+            out_series.append(values_out)
+        out.append(out_series)
+    return Resampled(shared, out, decimated)
+
+
+def _columns_of(xs, start, stop, a, step, width, fwd) -> list[int]:
+    last = width - 1
+    return [min(max(int((fwd(xs[i]) - a) / step), 0), last) for i in range(start, stop)]
+
+
+def _resample_series(xs, values, start, stop, columns, shared, width, log) -> tuple[list[float | None], bool]:
+    lows: list[int | None] = [None] * width
+    highs: list[int | None] = [None] * width
+    counts = [0] * width
+    for offset, c in enumerate(columns):
+        i = start + offset
+        counts[c] += 1
+        low, high = lows[c], highs[c]
+        if low is None:
+            lows[c] = highs[c] = i
+            continue
+        v = values[i]
+        if v < values[low]:
+            lows[c] = i
+        elif v > values[high]:
+            highs[c] = i
+    result: list[float | None] = [_interp(xs, values, shared[0], log)]
+    for c in range(width):
+        low, high = lows[c], highs[c]
+        if low is None:
+            result.append(_interp(xs, values, shared[1 + 2 * c], log))
+            result.append(_interp(xs, values, shared[2 + 2 * c], log))
+        elif counts[c] == 1:
+            left, right = shared[1 + 2 * c], shared[2 + 2 * c]
+            here = float(values[low])
+            if abs(xs[low] - left) <= abs(xs[low] - right):
+                result.append(here)
+                result.append(_interp(xs, values, right, log))
+            else:
+                result.append(_interp(xs, values, left, log))
+                result.append(here)
+        else:
+            first, second = (low, high) if low <= high else (high, low)
+            result.append(float(values[first]))
+            result.append(float(values[second]))
+    result.append(_interp(xs, values, shared[-1], log))
+    return result, any(n > 2 for n in counts)
+
+
+def _interp(xs, values, x: float, log: bool) -> float | None:
+    """The value at ``x`` on the straight line between neighbouring samples; None outside the samples."""
+    if not len(xs) or x < xs[0] or x > xs[-1]:
+        return None
+    i = bisect_right(xs, x)
+    if i == len(xs) or xs[i - 1] == x:
+        return float(values[i - 1])
+    xa, xb = xs[i - 1], xs[i]
+    va, vb = values[i - 1], values[i]
+    if log and xa > 0:
+        t = (math.log10(x) - math.log10(xa)) / (math.log10(xb) - math.log10(xa))
+    else:
+        t = (x - xa) / (xb - xa)
+    return float(va + (vb - va) * t)

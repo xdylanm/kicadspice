@@ -24,6 +24,8 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/sweeps/{sweep_id}?since=` | a sweep's progress and its finished points from index `since` (default 0) (below) |
 | `POST /api/sweeps/{sweep_id}/cancel` | stops the sweep after its current point and returns its progress; nothing changes for a sweep that has ended |
 | `GET /api/sweeps/{sweep_id}/files/{kind}` | an ended sweep's data file as a download, with the CLI's file name: `parquet` (`<stem>.parquet`), `sidecar` (`<stem>.sweep.json`) or, for an `op` sweep, `csv` (`<stem>.csv`). `404` while it runs, or for `csv` on a `tran`/`ac` sweep; `400` for another `kind` |
+| `POST /api/sweeps/{sweep_id}/curves` | one probe's curves for up to 200 points of a `tran` or `ac` sweep, on one shared x array for a plot `width` pixels wide (below) |
+| `GET /api/sweeps/{sweep_id}/curves/csv?probe=&kind=&point=&column=&f0=&f1=` | an `ac` family's raw complex responses as one CSV table, as a download (below); `400` for a `tran` sweep |
 | `GET /api/runs/{run_id}/waveform?probe=&kind=&width=&t0=&t1=` | one probe's samples in a time window (below) |
 | `POST /api/runs/{run_id}/waveforms` `{"traces", "t0"?, "t1"?, "width"}` | several probes' samples on one time array (below); for an AC run `{"traces", "f0"?, "f1"?, "scale"?, "width"}` |
 | `POST /api/runs/{run_id}/measure` `{"probe", "kind"?, "times"?, "gate"?, "options"?}` | values at times and gate statistics (below); for an AC run `{"probe", "kind"?, "frequencies", "scale"?}` |
@@ -116,6 +118,44 @@ run's:
 {"sweep_id": "0e6c…", "state": "running", "status": "running", "total": 4, "done": 2, "failed": 0,
  "results": [{"point": 0, "values": {"R1": "500"}, "status": "ok", "run_id": "51a2…", "t0": 0, "t1": 0.002, "points": 412,
               "probes": {"voltage": {"/out": {"min": 0, "max": 0.98}}, "current": {}}}, …]}
+```
+
+**Family curves.** `POST /api/sweeps/{sweep_id}/curves` takes `{"probe", "kind"?,
+"points", "width", "t0"?, "t1"?}` for a `tran` sweep or `{…, "f0"?, "f1"?, "scale"?}`
+for an `ac` sweep. `points` holds 1 to 200 point numbers and `width` is 1 to 10000.
+A missing window end defaults to the requested points' earliest start or latest end,
+and `scale` is `log` (the default) or `lin`. The window is cut into `width` equal
+columns (equal in log10(f) on a log scale), and `x` holds the window's ends and two
+entries per column, at its quarter and three-quarter points. In each column, a
+curve keeps its smallest and largest sample, so peaks survive; a column with no
+sample is interpolated from its neighbours. A curve's values are `null` outside its
+own first and last sample. Each entry of `curves` is in request order: `values`
+for a `tran` point, `magnitude` and unwrapped `phase` in degrees for an `ac` point,
+or `status` `error` (with `error`) or `pending` and no values. A running sweep
+answers with the points that have finished. An `op` sweep, more than 200 points, an
+unknown point, an empty window or window fields of the other analysis type give
+`400`; an unknown sweep or probe gives `404`.
+
+```json
+{"sweep_id": "0e6c…", "t0": 0, "t1": 0.002, "decimated": true,
+ "x": [0, 5e-7, 1.5e-6, …, 0.002],
+ "curves": [{"point": 0, "values": [0, 0, 0, …, 0.99]},
+            {"point": 1, "status": "error", "error": "ngspice could not complete …"},
+            {"point": 2, "values": [0, 0, 0, …, 0.97]}]}
+```
+
+**Family CSV.** `GET /api/sweeps/{sweep_id}/curves/csv` returns the raw complex
+response of each requested `point` of an `ac` sweep as one table: `frequency`,
+then `<probe> <column>=<value>_re` and `_im` for each point, one row per frequency
+from `f0` to `f1` (default all). `column` (repeatable) names the target columns that
+label each curve, by default all of them. The file is named
+`<kebab-name>_ac_<probe>_by_<column>.csv`. A `tran` sweep, or points whose frequencies
+differ, give `400` with a hint to use the sweep's Parquet file; so does a point that
+failed or hasn't finished, or an unknown `column`.
+
+```csv
+frequency,/out R1=1k_re,/out R1=1k_im,/out R1=2k_re,/out R1=2k_im
+10.0,0.9999002045725757,-0.009989267655685868,0.999600937764062,-0.01997255580214265
 ```
 
 A sweep is kept as its study's latest result, with its points' runs and its
@@ -275,6 +315,10 @@ curl -s -X POST http://127.0.0.1:8000/api/projects/run \
 curl -s 'http://127.0.0.1:8000/api/projects/results?path=basic_R_divider/basic_R_divider.kicad_sch'
 curl -s 'http://127.0.0.1:8000/api/sweeps/0e6c4f7d2b5a4c4e9f1d3a8b6c2e1f00?since=0'
 curl -s -OJ 'http://127.0.0.1:8000/api/sweeps/0e6c4f7d2b5a4c4e9f1d3a8b6c2e1f00/files/parquet'   # saves step_tran.parquet
+curl -s -X POST http://127.0.0.1:8000/api/sweeps/0e6c4f7d2b5a4c4e9f1d3a8b6c2e1f00/curves \
+  -H 'Content-Type: application/json' \
+  -d '{"probe": "/out", "points": [0, 1, 2], "width": 800, "t0": 0, "t1": 2e-3}'
+curl -s -OJ 'http://127.0.0.1:8000/api/sweeps/7a1d0c2e9b8f4d6a8c3e5f1b2d4a6c80/curves/csv?probe=/out&point=0&point=1&point=2&column=R1'   # saves bode_ac__out_by_R1.csv
 curl -s 'http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveform?probe=/Vout&width=800&t0=0&t1=1e-6'
 curl -s -X POST http://127.0.0.1:8000/api/runs/4bc2c58d83904e208d8cd995ee0b09e0/waveforms \
   -H 'Content-Type: application/json' \

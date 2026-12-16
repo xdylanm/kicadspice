@@ -91,6 +91,18 @@ class WaveformsBody(BaseModel):
     width: int = Field(ge=1, le=10000)
 
 
+class CurvesBody(BaseModel):
+    probe: str
+    kind: str = "voltage"
+    points: list[int] = Field(min_length=1)
+    width: int = Field(ge=1, le=10000)
+    t0: float | None = None  # tran sweeps
+    t1: float | None = None
+    f0: float | None = None  # ac sweeps
+    f1: float | None = None
+    scale: str | None = None  # ac sweeps: "log" (default) or "lin"
+
+
 class PreviewBody(BaseModel):
     stimulus: Any
     DC: Any = None
@@ -158,6 +170,10 @@ def create_app(root: Path) -> FastAPI:
     @app.exception_handler(projects.ProjectError)
     def _project_error(_: Request, error: projects.ProjectError) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
+
+    @app.exception_handler(runs.InvalidRequest)
+    def _invalid_request(_: Request, error: runs.InvalidRequest) -> JSONResponse:
+        return JSONResponse({"error": str(error)}, status_code=400)
 
     @app.exception_handler(runs.RunNotFound)
     def _run_not_found(_: Request, error: runs.RunNotFound) -> JSONResponse:
@@ -236,6 +252,38 @@ def create_app(root: Path) -> FastAPI:
             raise projects.BadRequest(f"Unknown sweep file {kind!r}; use 'parquet', 'sidecar' or 'csv'.")
         path = store.sweep_file(sweep_id, kind)
         return FileResponse(path, media_type=SWEEP_FILES[kind], filename=path.name)
+
+    @app.post("/api/sweeps/{sweep_id}/curves")
+    def curves(sweep_id: str, body: CurvesBody) -> dict[str, Any]:
+        _kind(body.kind)
+        if len(body.points) > runs.MAX_CURVES:
+            raise projects.BadRequest(f"Name at most {runs.MAX_CURVES} points; got {len(body.points)}.")
+        study_type = store.sweep(sweep_id).study["type"]
+        if study_type == "ac":
+            for name in ("t0", "t1"):
+                if getattr(body, name) is not None:
+                    raise projects.BadRequest(f"{name!r} does not apply to an ac sweep.")
+            return store.curves(sweep_id, body.probe, body.kind, body.points, body.width, body.f0, body.f1, _log_scale(body.scale))
+        for name in ("f0", "f1", "scale"):
+            if getattr(body, name) is not None:
+                raise projects.BadRequest(f"{name!r} does not apply to a {study_type} sweep.")
+        return store.curves(sweep_id, body.probe, body.kind, body.points, body.width, body.t0, body.t1)
+
+    @app.get("/api/sweeps/{sweep_id}/curves/csv")
+    def curves_csv(
+        sweep_id: str,
+        probe: str,
+        point: list[int] = Query(),
+        kind: str = "voltage",
+        column: list[str] = Query(default=[]),
+        f0: float | None = None,
+        f1: float | None = None,
+    ) -> StreamingResponse:
+        _kind(kind)
+        if len(point) > runs.MAX_CURVES:
+            raise projects.BadRequest(f"Name at most {runs.MAX_CURVES} points; got {len(point)}.")
+        name, rows = store.curves_csv(sweep_id, probe, kind, point, column, f0, f1)
+        return StreamingResponse(rows, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/runs/{run_id}/waveform")
     def waveform(
