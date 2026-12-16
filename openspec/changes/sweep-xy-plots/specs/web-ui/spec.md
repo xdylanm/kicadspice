@@ -20,7 +20,7 @@ A sweep plot tile SHALL plot probe values of an `op` study's latest sweep agains
 - when its latest run failed before any point ran, the error;
 - when no point at the tile's slice values finished `ok`, that there is nothing to plot at those values.
 
-**Fitting.** Fit SHALL show the axis's full x span (on an ordinal scale, every value) and the value range of the drawn curves.
+**Fitting.** Fit SHALL show the axis's full x span (on an ordinal scale, every value) and the value range of the drawn curves. While the user has not zoomed or panned since the tile's x range was last fitted, the x range SHALL be fitted again whenever points finish, including those of a new run of the sweep, so it covers every finished point.
 
 #### Scenario: Add a sweep plot
 - **WHEN** a finished `op` sweep of `R1` over `1k`, `2k`, `3k` probes `/out`, and the user chooses `/out` under **+ Add tile…**
@@ -45,7 +45,7 @@ A sweep plot tile SHALL plot probe values of an `op` study's latest sweep agains
 ### Requirement: Op sweep plot roles
 A sweep plot tile whose study's latest result is a sweep with at least one finished point SHALL show a role bar above its plot. It SHALL behave as in "Sweep role bar", with these differences.
 
-**x role.** The bar SHALL begin with an `x` menu offering every axis, followed by the x scale menu (see "Op sweep plot x scale"). Exactly one axis SHALL be x.
+**x role.** The bar SHALL have an `x` menu offering every axis, followed by the x scale menu (see "Op sweep plot x scale"); they SHALL come after the probe (shown while the family is an axis) and before the `family` menu. Exactly one axis SHALL be x.
 - The `family` menu SHALL offer `none` and every axis except x. Every axis that is neither x nor the family SHALL be a slice.
 - A sweep with one enabled axis SHALL show only the `x` menu and the scale menu.
 
@@ -287,3 +287,125 @@ The UI SHALL save the workspace layout (how the workspace is split into panes an
 #### Scenario: Sweep plot tile restored
 - **WHEN** a sweep plot tile of an `op` sweep over `R1` and `C1` has x `C1` on a log scale and family `R1`, and the user reloads the page and reopens the project
 - **THEN** the tile is restored with its traces, and once the study's results are restored it shows x `C1` on a log scale and family `R1`
+
+### Requirement: Sweep role bar
+A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at least one finished point SHALL show a role bar above its plot.
+
+**Axes.** The bar SHALL offer the sweep's enabled axes as it ran.
+- Each axis SHALL be named by its target's column name. A zipped axis is one axis, named by its columns joined with `, `.
+- An axis's values SHALL be those that appear in the sweep's finished points, in point order.
+- A zipped axis's values are tuples, shown joined with `, `. Values SHALL be shown as in the points table.
+
+**Short values.** In the role bar, the head label, the legend and the readout, a value that is a plain decimal number with more than 3 decimal places SHALL be shown rounded to 3 decimal places, or to 3 significant digits when its magnitude is below 0.1 (`0.56234132519` as `0.562`, `0.000123456` as `0.000123`). Other values, such as `10`, `2k` or `1e-9`, SHALL be shown as they are. The full value SHALL be in the element's tooltip. Exports (CSV headers, the PNG, file names) SHALL use full values.
+
+**Menus.** The bar's menus (probe, family, subset and slice axis) SHALL be drop-down lists styled like the UI's other drop-down lists.
+
+**Probe.** While the family is an axis, the bar SHALL begin with the probe the family plots: the tile's selected trace, named and coloured as its chip. When the tile has more than one trace, it SHALL be a menu of the tile's traces, and choosing one SHALL make it the selected trace. The menu SHALL also list, under a `Remove` heading, an entry for each of the tile's traces; choosing one SHALL remove that trace from the tile without changing the family, and the menu SHALL keep showing the selected trace (the next trace when the selected one was removed). With one trace left, the probe SHALL be shown as its name, not a menu. In an AC tile it SHALL be followed by the trace's magnitude and phase toggles (see "AC waveform tiles").
+
+**Roles.** Every axis SHALL have one role:
+- **Family:** at most one axis. The bar's `family` menu SHALL offer `none` and each axis.
+- **Slice:** every axis that is not the family. Each slice SHALL be shown, in sweep order, as a menu naming its axis followed by a stepper: a previous button, its current value, and a next button.
+  - The steppers SHALL NOT wrap: the previous button is disabled at the first value, and the next button at the last.
+  - Their accessible names SHALL be "Previous <axis> value" and "Next <axis> value".
+  - The current value SHALL be shown in a field of fixed width, so the stepper does not move as the value changes.
+
+**Changing roles.** Choosing an axis that already has another role SHALL swap the two roles.
+- An axis that leaves the family becomes a slice at the selected curve's value (see "Family highlight and readout").
+- An axis that leaves a slice for the family makes its slice value the selected curve.
+- Choosing `none` turns the family axis into a slice in the same way.
+
+**Defaults.** Until the user changes them, a tile's family SHALL be the sweep's first enabled axis, and each slice SHALL be at its first value. These defaults also apply when the tile's saved roles name an axis the sweep does not have, or a slice value it does not have.
+
+**Family `none`.** When the family is `none`, the tile SHALL plot the single point at its slice values as a single run of the study, including its traces, readout and exports.
+- Its head label SHALL name the point, e.g. `point 4: R1=2k, C1=10n`.
+- When that point failed, the tile SHALL show the point's error. When it has not finished, the tile SHALL say so.
+
+**Head label.** With a family axis, the tile's head label SHALL name the slice values, e.g. `C1=10n`.
+
+**x-groups.** Changing a slice value SHALL set the same value on every other tile in the tile's x-group that has the same axis as a slice. A tile that joins an x-group SHALL take that group's slice values for the axes they share. Family and subset SHALL NOT be shared.
+
+**Other behaviour.**
+- Changing roles or slice values SHALL keep the tile's x range, cursors and selected trace.
+- A tile of a study whose latest result is not a sweep SHALL show no role bar.
+
+#### Scenario: Default roles
+- **WHEN** a `tran` sweep of `R1` over `1k`, `2k`, `3k` and `C1` over `1n`, `10n` has finished, and the study's tile has no saved roles
+- **THEN** the tile's bar shows `family: R1` and `slice: C1` at `1n`, and the tile plots three curves, one per `R1` value, at `C1` = `1n`
+
+#### Scenario: Step a slice
+- **WHEN** the user activates "Next C1 value" on that tile
+- **THEN** the slice shows `10n`, the curves are those of the points with `C1` = `10n`, and the next button is disabled
+
+#### Scenario: Swap family and slice
+- **WHEN** the selected curve is `R1` = `2k` and the user chooses `C1` in the family menu
+- **THEN** the family is `C1`, `R1` becomes a slice at `2k`, and the tile plots two curves, one per `C1` value, at `R1` = `2k`
+
+#### Scenario: Family none plots one point
+- **WHEN** the user chooses `none` in the family menu while the selected curve is `R1` = `3k` and `C1` is at `10n`
+- **THEN** the tile plots the single point with `R1` = `3k` and `C1` = `10n`, with its traces, and its head label names that point
+
+#### Scenario: Slices shared by the x-group
+- **WHEN** two tiles of the study, for `/in` and `/out`, are in one x-group with `C1` as a slice, and the user steps `C1` to `10n` on `/in`
+- **THEN** the `/out` tile's `C1` slice also shows `10n`
+
+#### Scenario: Zipped axis
+- **WHEN** a sweep zips `R1` and `C1` over `(1k, 1n)` and `(2k, 2n)` and also sweeps `V1`, and the tile's family is `V1`
+- **THEN** the bar has one slice named `R1, C1` whose stepper walks `1k, 1n` then `2k, 2n`
+
+#### Scenario: Remove a trace from the probe menu
+- **WHEN** a family tile has traces `/in`, `/out` and `I(R1)`, with `/out` selected, and the user chooses `I(R1)` under `Remove` in the bar's probe menu
+- **THEN** the tile's traces are `/in` and `/out`, its family is unchanged, and the menu still shows `/out`
+
+### Requirement: Family view
+While a tile's family is an axis, the tile SHALL plot one curve for each family value in its subset, at its slice values. Each curve SHALL be the tile's selected trace's probe and kind at the point whose values match. The data SHALL come from the sweep curves resource, for the tile's x range and plot width.
+
+**Traces.** The tile's other traces SHALL be kept but not drawn. Its trace chips SHALL be replaced by the family legend (see "Family colours and legend"). Choosing family `none` SHALL show the tile's traces again. Add trace SHALL stay available, offering the probes as in "Chart traces"; choosing one SHALL first set the family to `none` (as choosing `none` in the family menu does), then add the trace.
+
+**AC.** In an AC tile, each curve SHALL show magnitude and phase in the tile's units. The selected trace's magnitude and phase toggles SHALL apply to every curve.
+
+**Missing points.**
+- A family value whose point failed SHALL draw no line, and its legend entry SHALL be marked as failed, with the error in its tooltip.
+- A family value whose point has not finished SHALL draw no line until it finishes. Its legend entry SHALL be marked as pending.
+- While the sweep runs, the tile SHALL add curves as their points finish.
+- When no point at the slice values has finished `ok`, the plot SHALL say so.
+
+**Subset.** The bar SHALL offer a subset menu after the family menu, with these choices:
+- **All:** every family value.
+- **Every nth:** every nth value, for a whole number n of at least 2, always including the first and last values.
+- **Range:** the values from a chosen first value to a chosen last value.
+- **Pick:** a chosen list of values.
+
+**Thinning.**
+- When All would show more than 20 curves, the tile SHALL show every nth value instead, with the smallest n that gives at most 20 curves.
+- When any other subset would show more than 200 curves, it SHALL be thinned the same way to at most 200.
+- When thinned, the bar SHALL show "showing <n> of <N>".
+
+**Fitting.** Fitting the tile SHALL show the full x span of its drawn curves.
+
+#### Scenario: Family plotted
+- **WHEN** a finished `tran` sweep of `R1` over `1k`, `2k`, `3k` has a tile for `/out` with family `R1`
+- **THEN** the tile draws three `/out` curves, and its legend names `1k`, `2k` and `3k`
+
+#### Scenario: Other traces kept
+- **WHEN** a tile with traces `/in` and `/out`, `/out` selected, shows a family
+- **THEN** only `/out` curves are drawn
+
+#### Scenario: Add trace off
+- **WHEN** a tile with trace `/out` shows family `R1` with slice `C1=1n`, and the user adds `/in` from Add trace
+- **THEN** the family view is turned off: the tile's family is `none`, `R1` becomes a slice at the selected curve's value, and the tile draws `/out` and `/in` at that point
+
+#### Scenario: Failed point leaves a gap
+- **WHEN** the point with `R1` = `2k` failed
+- **THEN** the tile draws the `1k` and `3k` curves, and the `2k` legend entry is marked as failed
+
+#### Scenario: Curves appear while running
+- **WHEN** a sweep is running and the point for `R1` = `3k` finishes
+- **THEN** the tile adds the `3k` curve without the user doing anything
+
+#### Scenario: Large family thinned
+- **WHEN** the family axis has 101 values and the subset is All
+- **THEN** the tile draws every 6th value plus the last, 18 curves including the first and last values, and the bar shows "showing 18 of 101"
+
+#### Scenario: Every nth keeps the ends
+- **WHEN** the family axis has 10 values and the subset is every 4th
+- **THEN** the tile draws the 1st, 5th, 9th and 10th values

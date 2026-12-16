@@ -342,7 +342,7 @@ out.addTrace = ws.addChoices(a);
     assert out["notShared"] == ["1n", "C1"]
     assert out["joined"] == "1n"
     assert out["label"] == "C1=1n"
-    assert out["addTrace"] == []
+    assert out["addTrace"] == [["voltage:/out", "/out"]]  # offered in a family view too
 
 
 def test_short_values(tmp_path):
