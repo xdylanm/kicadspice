@@ -838,6 +838,8 @@ const runProbe = (result, probe, kind) => {
 const runSpan = (result) => (result.type === "ac" ? [result.f0, result.f1] : [result.t0, result.t1]);
 // An op sweep plot's x span with a little room either side, so the end markers are not on the
 // edges: by ratio on a log axis, half a step on an ordinal one; around a lone value, a span of its own.
+const sameRange = (a, b) => Boolean(a && b) && a[0] === b[0] && a[1] === b[1];
+
 export function xySpan(xy) {
   const xs = xy.x.filter(Number.isFinite);
   if (!xs.length) return xy.scale === "log" ? [1, 10] : [0, 1];
@@ -1277,7 +1279,14 @@ const WaveformPlot = {
   },
   watch: {
     runId() { this.failure = ""; this.adoptRun(); },
-    xyKey(key) { if (key) { this.applyData(); this.fitAxes(); } },
+    // New sweep plot data: drawn, and the x range follows it (refitting the group) until the user
+    // zooms or pans away from the range it last fitted.
+    xyKey(key) {
+      if (!key) return;
+      this.applyData();
+      this.fitAxes();
+      if (this.runId && this.view.x && sameRange(this.view.x, this.autoX)) { this.pendingAuto = true; this.$emit("fit"); }
+    },
     fetchKey(key) { if (key) this.schedule(); },
     focusKey() { if (this.plot) this.plot.setFocus(this.focusSeries); },
     plotKey() {
@@ -1306,7 +1315,10 @@ const WaveformPlot = {
       if (this.xLog && this.view.x && !(this.view.x[0] > 0)) this.fit();
       else if (this.view.x) this.plot.setX(...this.view.x);
     },
-    "view.x"(range) { if (range) { this.x = range; this.plot.setX(...range); this.schedule(); } },
+    "view.x"(range) {
+      if (this.pendingAuto) { this.autoX = range; this.pendingAuto = false; }
+      if (range) { this.x = range; this.plot.setX(...range); this.schedule(); }
+    },
     // Moved into a new group: it keeps showing the range it had.
     view(next) { if (!next.x) { if (this.x) this.$emit("x-range", this.x); else this.adoptRun(); } },
     fitSignal() { this.fit(); },
@@ -1386,7 +1398,9 @@ const WaveformPlot = {
   methods: {
     // A group whose time range has not been set takes the full range of the first run it plots.
     adoptRun() {
-      if (this.runId && !this.view.x) this.$emit("x-range", this.isOp ? xySpan(this.xy) : runSpan(this.result));
+      if (!this.runId || this.view.x) return;
+      if (this.isOp) this.pendingAuto = true;
+      this.$emit("x-range", this.isOp ? xySpan(this.xy) : runSpan(this.result));
     },
     fit() { this.y = {}; this.$emit("fit"); this.fitAxes(); this.schedule(); },
     placeY() {
@@ -1704,20 +1718,21 @@ const WaveformPlot = {
 };
 
 // A sweep tile's role bar, above its plot. With a family: the probe it plots (a menu of the
-// tile's traces when it has several, and on an AC tile its magnitude and phase toggles), then the
+// tile's traces when it has several, with entries to remove each, and on an AC tile its magnitude
+// and phase toggles), then a sweep plot's x and scale menus, then the
 // family menu (none or an axis), the subset menu and its editor. Then, for every other axis, a
 // slice: its axis menu (offering the family axis, to swap) and a stepper. axes, roles: see
 // family.js; family: Workspace.familyOf, or null; traces: [{ i, label, kind, colour, selected,
 // showMag, showPhase }]. Emits family (key, "" for none), slice-axis (slice key, chosen key), step
-// (key, ±1), subset, select-trace (index) and toggle-part (index, "mag" | "phase").
+// (key, ±1), subset, select-trace (index), remove-trace (index) and toggle-part (index, "mag" | "phase").
 const SweepRoleBar = {
   components: { AngleSign },
   // A sweep plot tile's bar also has xAxes (every axis; `axes` is then every axis but x), its x
-  // scale and the scales its x axis offers; it starts with the x menu and the scale menu, and emits
+  // scale and the scales its x axis offers; its x menu and scale menu follow the probe, and it emits
   // x (key) and scale (lin, log or ordinal).
   props: { axes: Array, roles: Object, family: Object, subset: Object, label: String, traces: { type: Array, default: () => [] }, isAc: Boolean,
     xAxes: { type: Array, default: null }, scale: { type: String, default: "" }, scales: { type: Array, default: () => [] } },
-  emits: ["family", "slice-axis", "step", "subset", "select-trace", "toggle-part", "x", "scale"],
+  emits: ["family", "slice-axis", "step", "subset", "select-trace", "remove-trace", "toggle-part", "x", "scale"],
   computed: {
     slices() { return this.axes.filter((a) => a.key in this.roles.slices); },
     mode() { return (this.subset && this.subset.mode) || "all"; },
@@ -1749,6 +1764,14 @@ const SweepRoleBar = {
     },
     setN(text) { const n = Math.floor(Number(text)); if (n >= 2) this.$emit("subset", { mode: "nth", n }); },
     setRange(end, value) { this.$emit("subset", { mode: "range", from: this.from, to: this.to, [end]: value }); },
+    // The probe menu: a trace selects it; a "Remove" entry removes that trace (the menu keeps showing the selected one).
+    pickProbe(event) {
+      const value = event.target.value;
+      if (value.startsWith("rm:")) {
+        event.target.value = String(this.trace.i);
+        this.$emit("remove-trace", Number(value.slice(3)));
+      } else this.$emit("select-trace", Number(value));
+    },
     togglePick(value, on) {
       const set = new Set(this.picked);
       if (on) set.add(value); else set.delete(value);
@@ -1757,20 +1780,13 @@ const SweepRoleBar = {
   },
   template: `
     <div class="role-bar" role="toolbar" :aria-label="'Sweep roles of ' + label">
-      <span v-if="xAxes" class="rb-group">
-        <span class="rb-label">x:</span>
-        <select :value="roles.x" @change="$emit('x', $event.target.value)" :aria-label="'x axis of ' + label"
-                title="x: the swept axis plotted along x; choose another axis to swap their roles">
-          <option v-for="a in xAxes" :key="a.key" :value="a.key">{{ a.name }}</option>
-        </select>
-        <select :value="scale" @change="$emit('scale', $event.target.value)" :aria-label="'x scale of ' + label" title="x scale">
-          <option v-for="s in scales" :key="s" :value="s">{{ scaleNames[s] }}</option>
-        </select>
-      </span>
       <span v-if="family && trace" class="rb-group rb-probe">
-        <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="$emit('select-trace', Number($event.target.value))"
-                :aria-label="'Probe of ' + label" title="The probe whose curves are plotted">
+        <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="pickProbe($event)"
+                :aria-label="'Probe of ' + label" title="The probe whose curves are plotted; or remove a trace from the tile">
           <option v-for="t in traces" :key="t.i" :value="t.i">{{ t.label }}</option>
+          <optgroup label="Remove">
+            <option v-for="t in traces" :key="'rm' + t.i" :value="'rm:' + t.i">&#x2715; {{ t.label }}</option>
+          </optgroup>
         </select>
         <span v-else class="rb-trace" :class="'tc' + trace.colour">{{ trace.label }}</span>
         <template v-if="isAc">
@@ -1781,6 +1797,16 @@ const SweepRoleBar = {
                   :title="(trace.showPhase ? 'Hide' : 'Show') + ' the phase curves (dashed)'" :aria-label="(trace.showPhase ? 'Hide' : 'Show') + ' phase of ' + trace.label">
             <AngleSign/></button>
         </template>
+      </span>
+      <span v-if="xAxes" class="rb-group">
+        <span class="rb-label">x:</span>
+        <select :value="roles.x" @change="$emit('x', $event.target.value)" :aria-label="'x axis of ' + label"
+                title="x: the swept axis plotted along x; choose another axis to swap their roles">
+          <option v-for="a in xAxes" :key="a.key" :value="a.key">{{ a.name }}</option>
+        </select>
+        <select :value="scale" @change="$emit('scale', $event.target.value)" :aria-label="'x scale of ' + label" title="x scale">
+          <option v-for="s in scales" :key="s" :value="s">{{ scaleNames[s] }}</option>
+        </select>
       </span>
       <span v-if="hasFamily" class="rb-group">
         <span class="rb-label">family:</span>
@@ -2435,15 +2461,18 @@ export const Workspace = {
     removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(tile, area, areaIndex); },
     // The study's probes the tile does not show yet, as menu items: [["<kind>:<probe>", label], ...].
     // An AC tile offers only probes of its own kind (its magnitude axis has one unit).
+    // Offered in a family view too: adding a trace there switches the family to none.
     addChoices(tile) {
       const study = this.studyOf(tile);
-      if (!study || this.familyOf(tile)) return [];
+      if (!study) return [];
       const items = missingTraces(tile, probeItems(study)).filter(({ kind }) => !isAcStudy(study) || kind === tile.traces[0].kind);
       return items.map(({ probe, kind }) => [`${kind}:${probe}`, probeLabel(probe, kind)]);
     },
     addTraceTo(tile, value) {
       const [kind, probe] = String(value).split(/:(.*)/s);
-      if (probe !== undefined && probe !== "") addTrace(tile, probe, kind === "current" ? "current" : "voltage");
+      if (probe === undefined || probe === "") return;
+      if (this.familyOf(tile)) this.chooseFamily(tile, "");
+      addTrace(tile, probe, kind === "current" ? "current" : "voltage");
     },
     setX(key, range) { if (this.views[key]) this.views[key].x = range; },
     pressFit(tile) { this.fits[tile.id] = (this.fits[tile.id] || 0) + 1; },
@@ -3321,7 +3350,7 @@ export const Workspace = {
                                 @x="chooseX(tile, $event)" @scale="chooseScale(tile, $event)"
                                 :label="tileName(tile)" :traces="roleTraces(tile)" :is-ac="isAcStudy(studyOf(tile))" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
                                 @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)"
-                                @select-trace="selectTrace(tile, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
+                                @select-trace="selectTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
                   <div class="wave-inner">
                   <WaveformPlot v-if="views[viewKey(tile)]" :key="viewKey(tile)" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)" :xy="opView(tile)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"

@@ -858,7 +858,8 @@ above its plot:
 
 - The bar starts with the probe whose curves are drawn: the tile's selected
   trace. When the tile has several traces, it is a list: choose another to plot
-  its family. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
+  its family, or choose one under **Remove** to take it off the tile without
+  leaving family view. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
   curves, e.g. to see just the magnitudes.
 
 - **family** is the axis whose values become the curves: the tile draws its
@@ -882,7 +883,8 @@ that it draws every nth value and says `showing 13 of 25`. Other subsets draw up
 to 200.
 
 In family view, the tile draws only its selected trace; its other traces are kept
-and come back with family `none`, and **Add trace** is off. Curves appear as
+and come back with family `none`. **Add trace** switches the family to `none`
+first, then adds the trace, so you see all the traces at the slice values. Curves appear as
 their points finish while the sweep runs. A point that failed draws no line, and
 its legend entry is struck through, with the error in its tooltip.
 
@@ -915,7 +917,7 @@ sweep, **+ Add tile…** lists each probe as a sweep plot, e.g. `/out (sweep plo
 Running the study adds only the values tile, so add the plots you want once.
 
 ```text
-x: [R1 v] [linear v]   [/out v]  family: [C1 v] [All v]   slice: [V1 v] < 5 >
+[/out v]   x: [R1 v] [linear v]   family: [C1 v] [All v]   slice: [V1 v] < 5 >
 ```
 
 - **x** is the swept axis along the plot's x axis. It starts as the sweep's first
