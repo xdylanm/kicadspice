@@ -98,11 +98,18 @@ A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at
 - An axis's values SHALL be those that appear in the sweep's finished points, in point order.
 - A zipped axis's values are tuples, shown joined with `, `. Values SHALL be shown as in the points table.
 
+**Short values.** In the role bar, the head label, the legend and the readout, a value that is a plain decimal number with more than 3 decimal places SHALL be shown rounded to 3 decimal places, or to 3 significant digits when its magnitude is below 0.1 (`0.56234132519` as `0.562`, `0.000123456` as `0.000123`). Other values, such as `10`, `2k` or `1e-9`, SHALL be shown as they are. The full value SHALL be in the element's tooltip. Exports (CSV headers, the PNG, file names) SHALL use full values.
+
+**Menus.** The bar's menus (probe, family, subset and slice axis) SHALL be drop-down lists styled like the UI's other drop-down lists.
+
+**Probe.** While the family is an axis, the bar SHALL begin with the probe the family plots: the tile's selected trace, named and coloured as its chip. When the tile has more than one trace, it SHALL be a menu of the tile's traces, and choosing one SHALL make it the selected trace. In an AC tile it SHALL be followed by the trace's magnitude and phase toggles (see "AC waveform tiles").
+
 **Roles.** Every axis SHALL have one role:
 - **Family:** at most one axis. The bar's `family` menu SHALL offer `none` and each axis.
 - **Slice:** every axis that is not the family. Each slice SHALL be shown, in sweep order, as a menu naming its axis followed by a stepper: a previous button, its current value, and a next button.
   - The steppers SHALL NOT wrap: the previous button is disabled at the first value, and the next button at the last.
   - Their accessible names SHALL be "Previous <axis> value" and "Next <axis> value".
+  - The current value SHALL be shown in a field of fixed width, so the stepper does not move as the value changes.
 
 **Changing roles.** Choosing an axis that already has another role SHALL swap the two roles.
 - An axis that leaves the family becomes a slice at the selected curve's value (see "Family highlight and readout").
@@ -228,8 +235,7 @@ Each curve of a family SHALL be drawn in a colour chosen by its rank among the t
 ### Requirement: Family highlight and readout
 A family tile SHALL have exactly one **selected curve**: the first shown curve whose point finished `ok`, until the user selects another.
 - **Selecting:** clicking a legend chip, or clicking a curve on the plot without dragging, SHALL select it. While the legend is a colour bar, clicking a mark selects its curve.
-- **Hover:** while the pointer is over the plot, the curve nearest the pointer at its x SHALL be highlighted. A hovered chip highlights its curve the same way.
-- **Highlight:** the highlighted curve SHALL be drawn thicker and the others dimmed. When no curve is hovered, the selected curve SHALL be highlighted.
+- **Highlight:** the selected curve, and only it, SHALL be highlighted: drawn thicker, with the other curves slightly dimmed. Moving the pointer over a curve, a chip or a mark SHALL NOT highlight it, nor SHALL dragging a cursor.
 
 **Readout.** It SHALL show the selected curve only, named by its family value:
 - the hover crosshair's value;
@@ -246,9 +252,21 @@ The X1/X2 values and gate statistics SHALL be measured exactly on the selected c
 - **WHEN** a family of `R1` over `1k`, `2k`, `3k` shows X1 and X2 and the user clicks the `2k` chip
 - **THEN** the readout names `R1=2k` and shows that point's exact values at X1 and X2 and its gate statistics
 
-#### Scenario: Hover highlights
-- **WHEN** the pointer moves over the plot next to the `3k` curve
-- **THEN** the `3k` curve is drawn thicker and the other curves dimmed, and the selection stays `2k`
+#### Scenario: Hover does not highlight
+- **WHEN** `2k` is selected and the pointer moves over the plot next to the `3k` curve, or drags an X cursor across it
+- **THEN** the `2k` curve stays the one drawn thicker, and the `3k` curve is drawn like the other unselected curves
+
+#### Scenario: Probe menu
+- **WHEN** a family tile has traces `/in` and `/out`, with `/out` selected, and the user chooses `/in` in the bar's probe menu
+- **THEN** the tile plots the family of `/in` curves, and `/in` is the tile's selected trace
+
+#### Scenario: Magnitude only
+- **WHEN** the user turns off the phase toggle next to the probe in an AC family tile's bar
+- **THEN** every curve's phase line is hidden and every magnitude line is still drawn
+
+#### Scenario: Long slice value
+- **WHEN** a slice is at `0.56234132519`
+- **THEN** its stepper shows `0.562`, its tooltip shows `0.56234132519`, and the head label names `n=0.562`
 
 ### Requirement: Family export
 A tile showing a family SHALL offer the export menu of "Waveform export".
@@ -271,6 +289,60 @@ A tile showing a family SHALL offer the export menu of "Waveform export".
 - **THEN** it offers PNG and Parquet (whole sweep) and no CSV choice
 
 ## MODIFIED Requirements
+
+### Requirement: AC waveform tiles
+An AC tile (a waveform tile of an `ac` study) SHALL behave as described in "Waveform tile", "Chart traces", "Dragging a trace", "X-groups", "Plot navigation", "Hover crosshair", "X cursors", "Y cursors", "Cursor lines", "Tile side bar and layout" and "Waveform export", with frequency in hertz in place of time, except as stated here. Where this requirement and one of those differ, this requirement governs AC tiles.
+
+**Axes.** The tile SHALL plot each visible trace's magnitude against a value axis on the left and its phase against a value axis on the right, in the units chosen in "AC tile settings", over a frequency axis that is logarithmic or linear. A logarithmic frequency axis SHALL place its ticks and grid lines at round values, whatever range it shows: at each decade and at 2 to 9 times it, or, when that gives fewer than 4 within the range, at a finer step of the same kind (for example every 0.5, 0.2 or 0.1 times the decade). Tick labels SHALL be at decades (for example `10Hz`, `100Hz`, `1kHz`) while the range spans more than about a decade, at 1, 2 and 5 times the decade while it spans less, and at every tick (every other one past 6) at a finer step, so that a zoomed axis always shows labels. A magnitude of zero SHALL draw a gap in dB and dBm.
+
+**Traces.** All traces of an AC tile SHALL be of one kind, voltage or current: the kind of its first trace. Each trace SHALL draw its magnitude as a solid line and its phase as a dashed line, both in the trace's colour. Besides its show/hide toggle, each chip SHALL have a magnitude toggle, labelled `|V|` for a voltage or `|I|` for a current, and a phase toggle, labelled `∠`, that show or hide that part of the trace. A toggle whose part is hidden SHALL be dimmed and SHALL NOT be struck through, since a struck-through chip name means the probe is not in the latest run. These two toggles are labelled controls, not icons, so "Material Symbols icons for icon-only controls" does not apply to them; the `∠` SHALL be drawn to the height of the chip's `close` icon. A part that is hidden SHALL be left out of fitting and of the readout. While every visible trace hides its magnitude, the magnitude axis SHALL be hidden, and likewise for phase. Running an `ac` study SHALL add tiles as for a `tran` study, each starting with its magnitude and its phase shown.
+
+**Navigation.** On a logarithmic axis, wheel zoom SHALL keep the frequency under the pointer at the same position and change the shown frequency ratio. Dragging SHALL pan by a constant frequency ratio. Box zoom and fit SHALL work as for time. Fit SHALL show the run's whole sweep.
+
+**Crosshair.** The position field SHALL show the frequency under the pointer and the selected trace's magnitude and phase there (for example `1kHz, -3.01dBV, -45°`). The horizontal line SHALL follow the selected trace's magnitude, or its phase while its magnitude is hidden.
+
+**Y cursors.** Y1 and Y2 SHALL be measured on the magnitude axis while the selected trace shows its magnitude, and on the phase axis otherwise. They SHALL move to the other axis when that changes, as they do when the selected trace changes unit.
+
+**X cursors and readout.** When first shown, X1 and X2 SHALL be placed at one third and two thirds of the visible frequency range as the axis draws it (on a logarithmic axis, by ratio). While X1 and X2 are shown, the readout's first line SHALL show X1 and X2, the ratio X2/X1, and on a logarithmic axis its size in decades or on a linear axis ΔX. Its second line, labelled with the selected trace, SHALL show that trace's magnitude and phase at X1 and at X2, in the tile's units, refined on release from the server (see "AC cursor values"), followed by Y1, Y2 and ΔY while the Y cursors are shown. While only the Y cursors are shown, the readout SHALL be that trace's line with Y1, Y2 and ΔY alone. An AC tile SHALL NOT show gate measurements.
+
+**Units.** Values SHALL be written by the rule of "Unit display": frequencies with SI prefixes and `Hz`, magnitudes as `V`/`A` with SI prefixes in |A|, and as `dBV`, `dBA` or `dBm` without an SI prefix, and phase as `°` or `rad`.
+
+#### Scenario: Bode plot of a low-pass
+- **WHEN** the `rc_lowpass` `ac` study runs and its tab had no tile
+- **THEN** a tile for `/out` plots its magnitude against a dBV axis on the left and its phase against a degree axis on the right, over a logarithmic frequency axis from 10 Hz to 1 MHz with decade ticks
+
+#### Scenario: Crosshair at the corner
+- **WHEN** the pointer rests at 1 kHz on that tile
+- **THEN** the position field shows `1kHz`, a magnitude of about `-3.01dBV` and a phase of about `-45°`
+
+#### Scenario: Hide the phase of a trace
+- **WHEN** the user turns off the phase toggle on the `/out` chip of a tile whose only trace is `/out`
+- **THEN** `/out`'s phase line and the phase axis are hidden, and its magnitude is still drawn
+
+#### Scenario: One kind per AC tile
+- **WHEN** an AC tile has voltage trace `/out` and its study also probes current `R1`
+- **THEN** the tile's Add trace menu does not list `I(R1)`
+
+#### Scenario: Zoom around a frequency
+- **WHEN** the pointer is at 1 kHz on a logarithmic axis showing 10 Hz to 1 MHz and the user turns the wheel to zoom in
+- **THEN** the axis shows a smaller frequency ratio with 1 kHz at the same horizontal position
+
+#### Scenario: Cursor readout
+- **WHEN** X1 is released at 100 Hz and X2 at 10 kHz on the low-pass tile with magnitude in dB
+- **THEN** the readout's first line shows `100Hz`, `10kHz`, a ratio of 100 and 2 decades, and the second line shows `/out`'s magnitude and phase at each, near `0dBV` and `-6°` at X1 and `-20dBV` and `-84°` at X2
+
+#### Scenario: Y cursors on the trace's line
+- **WHEN** X and Y cursors are both shown on the low-pass tile with `/out` selected
+- **THEN** the first line shows only X1, X2, X2/X1 and the decades, and `/out`'s line shows its values at X1 and X2 followed by Y1, Y2 and ΔY
+
+#### Scenario: No gate measurements
+- **WHEN** X1 and X2 are shown on an AC tile
+- **THEN** the readout shows no min, max, peak-to-peak, mean or RMS
+
+#### Scenario: Zoomed frequency axis keeps its labels
+- **WHEN** the user zooms a logarithmic frequency axis to show 37.2 Hz to 4.1 kHz, and then 120 Hz to 140 Hz
+- **THEN** the first shows grid lines at 40 Hz, 50 Hz, ... 4 kHz with labels `100Hz` and `1kHz`, and the second shows labelled ticks at `120Hz`, `125Hz`, `130Hz`, `135Hz` and `140Hz`
+
 
 ### Requirement: Sweep points table
 A swept study's values tile SHALL show a points table with one row per finished point, in point order:

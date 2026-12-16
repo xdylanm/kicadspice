@@ -38,7 +38,7 @@
 // (a single column of tiles) loads as one area of version 2.
 import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { AngleSign, Icon } from "./icons.js";
-import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, pointAt, readSweepView, resolveRoles, schemeOf, setFamily, setSlice, setSliceAxis, shownFamily, sweepAxes } from "./family.js";
+import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, pointAt, readSweepView, resolveRoles, schemeOf, setFamily, setSlice, setSliceAxis, shortValue, shownFamily, sweepAxes } from "./family.js";
 import { LIGHT_TOKENS, TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 import { activeAxes } from "./sweep.js";
@@ -939,12 +939,11 @@ const WaveformPlot = {
   // its own needs through axis-width.
   // point: for a sweep study, the plotted point (e.g. "point 2: R5=3k"), shown after the study in the head label.
   // family: a family tile's view (see Workspace.familyOf), or null; the tile then plots one curve per
-  // shown family value of its selected trace, and `result` is the selected curve's point. hotCurve:
-  // the family value under the pointer (in this plot or on its legend), or null.
+  // shown family value of its selected trace, and `result` is the selected curve's point.
   props: { tile: Object, study: Object, result: Object, view: Object, fitSignal: Number, ycursor: Object, axisWidth: Object, shown: { type: Boolean, default: true },
-    point: { type: String, default: "" }, family: { type: Object, default: null }, hotCurve: { type: String, default: null } },
+    point: { type: String, default: "" }, family: { type: Object, default: null }, pointTitle: { type: String, default: "" } },
   emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down",
-    "pick-curve", "hot-curve"],
+    "pick-curve"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
   computed: {
@@ -1008,7 +1007,7 @@ const WaveformPlot = {
       const f = this.family;
       if (!f) return [];
       return f.curves.map((c, i) => ({
-        ...c, i, key: c.point ? `p${c.point.point}` : `v${i}`, label: c.value, present: c.status === "ok", selected: c.value === f.selected,
+        ...c, i, key: c.point ? `p${c.point.point}` : `v${i}`, label: shortValue(c.value), present: c.status === "ok", selected: c.value === f.selected,
         stroke: c.style.colour || null, palette: c.style.palette ?? 0, dash: c.style.dash || [],
       }));
     },
@@ -1016,11 +1015,10 @@ const WaveformPlot = {
     // Whether the legend is a colour bar: a gradient family with more curves than chips.
     legendBar() { return Boolean(this.family && this.family.scheme === "gradient" && this.curveList.length > LEGEND_CHIPS); },
     barGradient() { return `linear-gradient(to right, ${gradientStops(this.family ? this.family.theme : "light").join(", ")})`; },
-    // The series a family highlights: the hovered curve's, else the selected one's (both of an AC curve's).
+    // The series a family highlights: the selected curve's (both of an AC curve's).
     focusSeries() {
       if (!this.family) return null;
-      const hot = this.hotCurve === null ? -1 : this.curveList.findIndex((c) => c.value === this.hotCurve);
-      const i = hot >= 0 ? hot : this.selectedCurve;
+      const i = this.selectedCurve;
       if (i < 0) return null;
       return this.isAc ? [2 * i, 2 * i + 1] : [i];
     },
@@ -1082,6 +1080,8 @@ const WaveformPlot = {
     },
     // The study's name and type: the start of the plot label, before the chips.
     plotId() { return this.study ? [this.study.name || "Untitled", this.study.type, ...(this.point ? [this.point] : [])].join(" · ") : ""; },
+    // The head label's tooltip: the label with full sweep values, when they were shortened.
+    plotIdTitle() { return this.pointTitle && this.pointTitle !== this.point ? this.plotId.replace(this.point, this.pointTitle) : null; },
     // The pointer's position: the hover time and the selected trace's value there (where the
     // crosshair lines cross), dashes while the pointer is not over the group.
     position() {
@@ -1146,7 +1146,7 @@ const WaveformPlot = {
     },
     // The readout row's name and colour: the selected trace, or for a family the selected curve.
     rowName() {
-      if (this.family) return this.family.selected === null ? "" : `${this.family.axis.name}=${this.family.selected}`;
+      if (this.family) return this.family.selected === null ? "" : `${this.family.axis.name}=${shortValue(this.family.selected)}`;
       return this.readout && this.readout.row ? this.readout.row.trace.label : "";
     },
     rowClass() { return this.family ? (this.selectedCurve >= 0 && !this.curveList[this.selectedCurve].stroke ? "tc" + this.curveList[this.selectedCurve].palette : "") : (this.readout && this.readout.row ? "tc" + this.readout.row.trace.colour : ""); },
@@ -1281,7 +1281,6 @@ const WaveformPlot = {
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
       onAxisWidth: (needs) => this.$emit("axis-width", needs),
       // In a family, the curve nearest the pointer is highlighted, and a click selects it.
-      onNear: (index) => { if (this.family) this.$emit("hot-curve", this.curveAt(index)); },
       onPick: (index) => { const value = this.family ? this.curveAt(index) : null; if (value !== null) this.$emit("pick-curve", value); },
       // The labels follow the plotting area's edges; a narrower plotting area needs fewer samples.
       onLayout: (left, width, top) => {
@@ -1530,13 +1529,13 @@ const WaveformPlot = {
         return this.isAc ? [colour, colour] : [colour];
       });
       const legend = this.legendBar
-        ? { bar: { stops: gradientStops("light"), name: f.axis.name, first: this.curveList[0].label, last: this.curveList[count - 1].label,
+        ? { bar: { stops: gradientStops("light"), name: f.axis.name, first: this.curveList[0].value, last: this.curveList[count - 1].value,
             marks: this.curveList.filter((c) => c.status !== "pending").map((c) => (count > 1 ? c.rank / (count - 1) : 0.5)) } }
-        : { chips: this.curveList.map((c) => ({ label: c.label, colour: light(c), dash: c.dash, failed: c.status === "error" })) };
+        : { chips: this.curveList.map((c) => ({ label: c.value, colour: light(c), dash: c.dash, failed: c.status === "error" })) };
       const r = this.readout;
       const readout = [];
       if (r && r.head.length) readout.push({ name: "", items: r.head });
-      if (r && r.row) readout.push({ name: this.rowName, colour: 0, items: r.row.items });
+      if (r && r.row) readout.push({ name: f.selected === null ? "" : `${f.axis.name}=${f.selected}`, colour: 0, items: r.row.items });
       return this.plot.toPng({ title, labels: [], readout, strokes, legend });
     },
     markPos(c) { const n = this.curveList.length; return `${(n > 1 ? c.rank / (n - 1) : 0.5) * 100}%`; },
@@ -1546,7 +1545,7 @@ const WaveformPlot = {
       return { borderTopColor: c.stroke || `var(--plot-trace-${c.palette})`, borderTopStyle: style };
     },
     curveTitle(c) {
-      const name = `${this.family.axis.name}=${c.label}`;
+      const name = `${this.family.axis.name}=${c.value}`;
       if (c.status === "error") return `${name}: failed — ${c.error}`;
       if (c.status === "pending") return `${name}: not finished yet`;
       return `${name}: click to select`;
@@ -1563,7 +1562,7 @@ const WaveformPlot = {
   template: `
     <div class="plot" ref="plot"></div>
     <div class="plot-label head" :style="{ left: labelLeft + 'px', maxWidth: 'calc(100% - ' + (labelLeft + 8) + 'px)' }">
-      <span class="id">{{ plotId }}</span>
+      <span class="id" :title="plotIdTitle">{{ plotId }}</span>
       <span v-if="selected" class="pos" :class="['tc' + selected.colour, { blank: !hovering }]" :title="'Pointer position on ' + selected.label">
         <Icon name="trip_origin" class="ring"/><span class="f t">{{ position.x }}</span>,<span class="f v">{{ position.y }}</span><template v-if="isAc">,<span class="f v">{{ position.p }}</span></template>
       </span>
@@ -1571,19 +1570,18 @@ const WaveformPlot = {
     <div v-if="family" class="plot-label chips legend" :style="{ right: labelRight + 'px', top: labelTop + 'px' }" :aria-label="'Curves of ' + family.axis.name">
       <div v-if="legendBar" class="legend-bar">
         <span class="lb-name">{{ family.axis.name }}</span>
-        <span class="lb-end">{{ curveList[0].label }}</span>
+        <span class="lb-end" :title="family.axis.name + ' = ' + curveList[0].value">{{ curveList[0].label }}</span>
         <span class="lb-track" :style="{ background: barGradient }">
-          <button v-for="c in curveList" :key="c.key" type="button" class="lb-mark" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending', hot: c.value === hotCurve }"
-                  :style="{ left: markPos(c) }" :title="curveTitle(c)" :aria-label="'Select curve ' + family.axis.name + '=' + c.label" :aria-pressed="String(c.selected)"
-                  :disabled="!c.present" @click="$emit('pick-curve', c.value)" @pointerenter="$emit('hot-curve', c.value)" @pointerleave="$emit('hot-curve', null)"></button>
+          <button v-for="c in curveList" :key="c.key" type="button" class="lb-mark" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending'}"
+                  :style="{ left: markPos(c) }" :title="curveTitle(c)" :aria-label="'Select curve ' + family.axis.name + '=' + c.value" :aria-pressed="String(c.selected)"
+                  :disabled="!c.present" @click="$emit('pick-curve', c.value)"></button>
         </span>
-        <span class="lb-end">{{ curveList[curveList.length - 1].label }}</span>
+        <span class="lb-end" :title="family.axis.name + ' = ' + curveList[curveList.length - 1].value">{{ curveList[curveList.length - 1].label }}</span>
       </div>
       <template v-else>
-        <span v-for="c in curveList" :key="c.key" class="trace-chip curve-chip" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending', hot: c.value === hotCurve }"
-              role="button" :tabindex="c.present ? 0 : -1" :aria-pressed="String(c.selected)" :aria-label="'Select curve ' + family.axis.name + '=' + c.label" :title="curveTitle(c)"
-              @click="c.present && $emit('pick-curve', c.value)" @keydown.enter.self.prevent="c.present && $emit('pick-curve', c.value)" @keydown.space.self.prevent="c.present && $emit('pick-curve', c.value)"
-              @pointerenter="c.present && $emit('hot-curve', c.value)" @pointerleave="$emit('hot-curve', null)">
+        <span v-for="c in curveList" :key="c.key" class="trace-chip curve-chip" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending' }"
+              role="button" :tabindex="c.present ? 0 : -1" :aria-pressed="String(c.selected)" :aria-label="'Select curve ' + family.axis.name + '=' + c.value" :title="curveTitle(c)"
+              @click="c.present && $emit('pick-curve', c.value)" @keydown.enter.self.prevent="c.present && $emit('pick-curve', c.value)" @keydown.space.self.prevent="c.present && $emit('pick-curve', c.value)">
           <span class="swatch" aria-hidden="true" :style="swatchStyle(c)"></span>
           <span class="name">{{ c.label }}</span>
           <span v-if="c.status === 'error'" class="note">failed</span><span v-else-if="c.status === 'pending'" class="note">pending</span>
@@ -1618,7 +1616,7 @@ const WaveformPlot = {
         <template v-for="k in readout.columns - readout.head.length" :key="'hp' + k"><span></span><span></span></template>
       </template>
       <template v-if="readout.row">
-        <span class="tname" :class="rowClass" :style="rowStyle">{{ rowName }}</span>
+        <span class="tname" :class="rowClass" :style="rowStyle" :title="family && family.selected !== null ? family.axis.name + ' = ' + family.selected : null">{{ rowName }}</span>
         <template v-for="(item, i) in readout.row.items" :key="'r' + i"><b :class="item.cls">{{ item.label }}</b><span class="f" :class="item.w">{{ item.text }}</span></template>
         <template v-for="k in readout.columns - readout.row.items.length" :key="'rp' + k"><span></span><span></span></template>
       </template>
@@ -1628,28 +1626,30 @@ const WaveformPlot = {
     <div v-else-if="failure" class="state errtext">{{ failure }}</div>`,
 };
 
-// A sweep tile's role bar, above its plot: the family menu (none or an axis), the subset menu and
-// its editor while there is a family, and for every other axis a slice: its axis menu (offering the
-// family axis, to swap) and a stepper. axes, roles: see family.js; family: Workspace.familyOf, or
-// null. Emits family (key, "" for none), slice-axis (slice key, chosen key), step (key, ±1) and subset.
+// A sweep tile's role bar, above its plot. With a family: the probe it plots (a menu of the
+// tile's traces when it has several, and on an AC tile its magnitude and phase toggles), then the
+// family menu (none or an axis), the subset menu and its editor. Then, for every other axis, a
+// slice: its axis menu (offering the family axis, to swap) and a stepper. axes, roles: see
+// family.js; family: Workspace.familyOf, or null; traces: [{ i, label, kind, colour, selected,
+// showMag, showPhase }]. Emits family (key, "" for none), slice-axis (slice key, chosen key), step
+// (key, ±1), subset, select-trace (index) and toggle-part (index, "mag" | "phase").
 const SweepRoleBar = {
-  components: { Menu },
-  props: { axes: Array, roles: Object, family: Object, subset: Object, label: String },
-  emits: ["family", "slice-axis", "step", "subset"],
+  components: { AngleSign },
+  props: { axes: Array, roles: Object, family: Object, subset: Object, label: String, traces: { type: Array, default: () => [] }, isAc: Boolean },
+  emits: ["family", "slice-axis", "step", "subset", "select-trace", "toggle-part"],
   computed: {
-    familyItems() { return [["", "none"], ...this.axes.map((a) => [a.key, a.name])]; },
-    familyName() { const a = this.axes.find((x) => x.key === this.roles.family); return a ? a.name : "none"; },
     slices() { return this.axes.filter((a) => a.key in this.roles.slices); },
     mode() { return (this.subset && this.subset.mode) || "all"; },
     subsetItems() { return [["all", "All"], ["nth", "Every nth"], ["range", "Range"], ["pick", "Pick"]]; },
-    subsetName() { return Object.fromEntries(this.subsetItems)[this.mode]; },
     values() { return this.family ? this.family.axis.values : []; },
     nth() { return this.subset && Number.isInteger(this.subset.n) ? this.subset.n : 2; },
     from() { return this.subset && this.values.includes(this.subset.from) ? this.subset.from : this.values[0]; },
     to() { return this.subset && this.values.includes(this.subset.to) ? this.subset.to : this.values[this.values.length - 1]; },
     picked() { return this.subset && Array.isArray(this.subset.pick) ? this.subset.pick : []; },
+    trace() { return this.traces.find((t) => t.selected) || this.traces[0] || null; },
   },
   methods: {
+    short: shortValue,
     sliceItems(axis) {
       const items = [[axis.key, axis.name]];
       const family = this.axes.find((a) => a.key === this.roles.family);
@@ -1673,33 +1673,55 @@ const SweepRoleBar = {
   },
   template: `
     <div class="role-bar" role="toolbar" :aria-label="'Sweep roles of ' + label">
+      <span v-if="family && trace" class="rb-group rb-probe">
+        <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="$emit('select-trace', Number($event.target.value))"
+                :aria-label="'Probe of ' + label" title="The probe whose curves are plotted">
+          <option v-for="t in traces" :key="t.i" :value="t.i">{{ t.label }}</option>
+        </select>
+        <span v-else class="rb-trace" :class="'tc' + trace.colour">{{ trace.label }}</span>
+        <template v-if="isAc">
+          <button type="button" class="chip-btn part" :class="['tc' + trace.colour, { off: !trace.showMag }]" @click="$emit('toggle-part', trace.i, 'mag')" :aria-pressed="String(trace.showMag)"
+                  :title="(trace.showMag ? 'Hide' : 'Show') + ' the magnitude curves'" :aria-label="(trace.showMag ? 'Hide' : 'Show') + ' magnitude of ' + trace.label">
+            <span class="glyph"><span class="bars">{{ trace.kind === 'current' ? 'I' : 'V' }}</span></span></button>
+          <button type="button" class="chip-btn part" :class="['tc' + trace.colour, { off: !trace.showPhase }]" @click="$emit('toggle-part', trace.i, 'phase')" :aria-pressed="String(trace.showPhase)"
+                  :title="(trace.showPhase ? 'Hide' : 'Show') + ' the phase curves (dashed)'" :aria-label="(trace.showPhase ? 'Hide' : 'Show') + ' phase of ' + trace.label">
+            <AngleSign/></button>
+        </template>
+      </span>
       <span class="rb-group">
         <span class="rb-label">family:</span>
-        <Menu :text="familyName" :items="familyItems" :selected="roles.family === null ? '' : roles.family" title="Family: the axis whose values become the curves, or none for one point"
-              :label="'Family of ' + label" @select="$emit('family', $event)" />
+        <select :value="roles.family === null ? '' : roles.family" @change="$emit('family', $event.target.value)" :aria-label="'Family of ' + label"
+                title="Family: the axis whose values become the curves, or none for one point">
+          <option value="">none</option>
+          <option v-for="a in axes" :key="a.key" :value="a.key">{{ a.name }}</option>
+        </select>
       </span>
       <span v-if="family" class="rb-group">
-        <Menu :text="subsetName" :items="subsetItems" :selected="mode" title="Which family values to show" :label="'Curves of ' + label" @select="setMode" />
-        <label v-if="mode === 'nth'" class="rb-edit">n <input type="number" min="2" step="1" :value="nth" @change="setN($event.target.value)" :aria-label="'Show every nth value, n'"></label>
+        <select :value="mode" @change="setMode($event.target.value)" :aria-label="'Curves of ' + label" title="Which family values to show">
+          <option v-for="[value, text] in subsetItems" :key="value" :value="value">{{ text }}</option>
+        </select>
+        <label v-if="mode === 'nth'" class="rb-edit">n <input type="number" min="2" step="1" :value="nth" @change="setN($event.target.value)" aria-label="Show every nth value, n"></label>
         <template v-else-if="mode === 'range'">
-          <select :value="from" @change="setRange('from', $event.target.value)" aria-label="First value"><option v-for="v in values" :key="v" :value="v">{{ v }}</option></select>
+          <select :value="from" @change="setRange('from', $event.target.value)" aria-label="First value"><option v-for="v in values" :key="v" :value="v" :title="v">{{ short(v) }}</option></select>
           <span class="rb-label">to</span>
-          <select :value="to" @change="setRange('to', $event.target.value)" aria-label="Last value"><option v-for="v in values" :key="v" :value="v">{{ v }}</option></select>
+          <select :value="to" @change="setRange('to', $event.target.value)" aria-label="Last value"><option v-for="v in values" :key="v" :value="v" :title="v">{{ short(v) }}</option></select>
         </template>
         <details v-else-if="mode === 'pick'" class="rb-pick">
           <summary>{{ picked.length }} of {{ values.length }}</summary>
           <div class="rb-pick-list">
-            <label v-for="v in values" :key="v"><input type="checkbox" :checked="picked.includes(v)" @change="togglePick(v, $event.target.checked)"> {{ v }}</label>
+            <label v-for="v in values" :key="v" :title="v"><input type="checkbox" :checked="picked.includes(v)" @change="togglePick(v, $event.target.checked)"> {{ short(v) }}</label>
           </div>
         </details>
         <span v-if="family.thinned" class="rb-note muted">showing {{ family.curves.length }} of {{ family.total }}</span>
       </span>
       <span v-for="axis in slices" :key="axis.key" class="rb-group">
         <span class="rb-label">slice:</span>
-        <Menu :text="axis.name" :items="sliceItems(axis)" :selected="axis.key" title="Slice: the axis held at one value; choose the family axis to swap"
-              :label="'Slice axis ' + axis.name + ' of ' + label" @select="$emit('slice-axis', axis.key, $event)" />
+        <select :value="axis.key" @change="$emit('slice-axis', axis.key, $event.target.value)" :aria-label="'Slice axis ' + axis.name + ' of ' + label"
+                title="Slice: the axis held at one value; choose the family axis to swap">
+          <option v-for="[key, name] in sliceItems(axis)" :key="key" :value="key">{{ name }}</option>
+        </select>
         <button type="button" class="rb-step" :disabled="at(axis) <= 0" @click="$emit('step', axis.key, -1)" :title="'Previous ' + axis.name + ' value'" :aria-label="'Previous ' + axis.name + ' value'">‹</button>
-        <span class="rb-value" :title="axis.name + ' = ' + roles.slices[axis.key]">{{ roles.slices[axis.key] }}</span>
+        <span class="rb-value" :title="axis.name + ' = ' + roles.slices[axis.key]">{{ short(roles.slices[axis.key]) }}</span>
         <button type="button" class="rb-step" :disabled="at(axis) >= axis.values.length - 1" @click="$emit('step', axis.key, 1)" :title="'Next ' + axis.name + ' value'" :aria-label="'Next ' + axis.name + ' value'">›</button>
       </span>
     </div>`,
@@ -1838,7 +1860,7 @@ export const Workspace = {
       paneEls: {}, ready: false,
       // A family tile's selected curve: tile id -> its family value (text); and the curve under the
       // pointer (in the plot or on its legend chip): tile id -> family value, or absent.
-      curves: {}, curveHot: {},
+      curves: {},
       // The UI's colour theme, which picks the clipped part of the family gradient.
       theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
       // The tile whose settings are open, or null: { tileId, left, top, ohms (the impedance as typed), bad (it is not a positive number) }.
@@ -2058,16 +2080,22 @@ export const Workspace = {
       if (result.sweep.state === "running") return result;
       return { id: result.id, name: result.name, type: result.type, status: "error", error: missing || result.error || "No point of the sweep succeeded." };
     },
-    pointText(point) { return `point ${point.point}: ` + Object.entries(point.values).map(([k, v]) => `${k}=${v}`).join(", "); },
+    // A point's label, e.g. "point 4: R1=2k, C1=0.562"; long values are shortened unless `full`.
+    pointText(point, full = false) {
+      const show = full ? String : shortValue;
+      return `point ${point.point}: ` + Object.entries(point.values).map(([k, v]) => `${k}=${show(v)}`).join(", ");
+    },
     // A sweep tile's head label: its slice values (a family), or the point it plots (family none).
-    pointLabel(tile) {
+    // Long values are shortened unless `full` (for tooltips and exports).
+    pointLabel(tile, full = false) {
       if (!this.sweepTile(tile)) return "";
       const axes = this.sweepAxesOf(tile.study);
       const roles = this.rolesOf(tile);
-      const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.name}=${roles.slices[a.key]}`).join(", ");
+      const show = full ? String : shortValue;
+      const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.name}=${show(roles.slices[a.key])}`).join(", ");
       if (roles.family !== null) return slices;
       const point = this.tilePoint(tile);
-      return point ? this.pointText(point) : slices;
+      return point ? this.pointText(point, full) : slices;
     },
     // --- the role bar ---
     selectedValue(tile) { const family = this.familyOf(tile); return family ? family.selected : null; },
@@ -2100,7 +2128,6 @@ export const Workspace = {
     setSubset(tile, subset) { tile.sweep = { ...(tile.sweep || {}), subset }; },
     setScheme(tile, colours) { tile.sweep = { ...(tile.sweep || {}), colours }; },
     pickCurve(tile, value) { if (value !== null && value !== undefined) this.curves[tile.id] = value; },
-    hoverCurve(tile, value) { if (value === null || value === undefined) delete this.curveHot[tile.id]; else this.curveHot[tile.id] = value; },
     sweepColumns(id) { const first = this.sweepOf(id).results[0]; return first ? Object.keys(first.values) : []; },
     // An op sweep's probe columns: [kind, name, label], from the study's probes.
     sweepProbes(id) {
@@ -2195,6 +2222,20 @@ export const Workspace = {
     // Chart traces: select, show or hide, remove (closing the tile with its last trace) and add.
     selectTrace(tile, index) { const trace = tile.traces[index]; if (trace) tile.selected = traceKey(trace); },
     toggleTrace(tile, index) { const trace = tile.traces[index]; if (trace) trace.hidden = !trace.hidden; },
+    // Show or hide an AC trace's magnitude or phase.
+    togglePart(tile, index, part) {
+      const trace = tile.traces[index];
+      if (!trace) return;
+      const key = part === "mag" ? "showMag" : "showPhase";
+      if (trace[key] === false) delete trace[key]; else trace[key] = false;
+    },
+    // A sweep tile's traces for its role bar's probe menu.
+    roleTraces(tile) {
+      const selected = selectedTrace(tile);
+      return tile.traces.map((trace, i) => ({ i, label: traceLabel(trace), kind: trace.kind, colour: i % TRACE_COLOURS, selected: trace === selected,
+        showMag: trace.showMag !== false, showPhase: trace.showPhase !== false }));
+    },
+    isAcStudy(study) { return isAcStudy(study); },
     removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(tile, area, areaIndex); },
     // The study's probes the tile does not show yet, as menu items: [["<kind>:<probe>", label], ...].
     // An AC tile offers only probes of its own kind (its magnitude axis has one unit).
@@ -2337,7 +2378,7 @@ export const Workspace = {
       const name = (ext) => exportName(study, [label, "by", family.axis.columns[0]], ext);
       try {
         if (kind === "png") {
-          const slices = this.pointLabel(tile);
+          const slices = this.pointLabel(tile, true);
           const title = `${study.name || "Untitled"} (${study.type}) — ${label} by ${family.axis.name}${slices ? ` at ${slices}` : ""}`;
           download(await plot.png(title), name("png"));
           return;
@@ -3016,12 +3057,13 @@ export const Workspace = {
                 </div>
                 <div v-else class="tile-body wave">
                   <SweepRoleBar v-if="sweepTile(tile)" :axes="sweepAxesOf(tile.study)" :roles="rolesOf(tile)" :family="familyOf(tile)" :subset="tile.sweep && tile.sweep.subset"
-                                :label="tileName(tile)" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
-                                @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)" />
+                                :label="tileName(tile)" :traces="roleTraces(tile)" :is-ac="isAcStudy(studyOf(tile))" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
+                                @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)"
+                                @select-trace="selectTrace(tile, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
                   <div class="wave-inner">
                   <WaveformPlot v-if="views[tile.group]" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"
-                                :family="familyOf(tile)" :hot-curve="curveHot[tile.id] ?? null" @pick-curve="pickCurve(tile, $event)" @hot-curve="hoverCurve(tile, $event)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
+                                :family="familyOf(tile)" :point-title="pointLabel(tile, true)" @pick-curve="pickCurve(tile, $event)" :view="views[tile.group]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
                                 @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
                                 @x-range="setX(tile.group, $event)" @fit="fitGroup(tile.group)" @hover="setHover(tile.group, $event)" @hot="setHot(tile.group, $event)"
                                 @x-cursor="moveX(tile.group, $event)" @x-release="releaseX(tile.group)" @y-cursor="moveY(tile, $event)">

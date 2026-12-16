@@ -385,7 +385,7 @@ const study = {{ id: "s", name: "Step", type: "tran", probes: {{ voltage: ["/out
   sweep: [{{ targets: [{{ ref: "R5", field: "value" }}], values: ["1k", "2k", "3k"] }}] }};
 const op = {{ id: "o", name: "Bias", type: "op", probes: {{ voltage: ["/out"], current: ["R1"] }} }};
 const results = {{ s: {{ id: "s", name: "Step", type: "tran", status: "ok", ranWith: canonical(study), sweep: {json.dumps(progress)} }} }};
-const ws = {{ results, curves: {{}}, curveHot: {{}}, tiles: [], pointResults: new Map(), studies: [study, op] }};
+const ws = {{ results, curves: {{}}, tiles: [], pointResults: new Map(), studies: [study, op] }};
 for (const name of Object.keys(M)) ws[name] = M[name].bind(ws);
 const tile = {{ id: "t", kind: "waveform", study: "s", group: "g", traces: [{{ probe: "/out", kind: "voltage" }}], selected: "voltage:/out" }};
 const out = {{}};

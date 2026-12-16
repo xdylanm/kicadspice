@@ -287,10 +287,14 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
   font: 11px ui-monospace, monospace; }
 .role-bar .rb-group { display: inline-flex; align-items: center; gap: 4px; }
 .role-bar .rb-label { color: var(--muted); }
-.role-bar .rb-value { min-width: 4ch; text-align: center; font-weight: 600; }
+/* A fixed width, so the stepper does not move as its value changes (long values are shortened). */
+.role-bar .rb-value { width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-weight: 600; }
 .role-bar .rb-step { padding: 0 6px; line-height: 1.4; }
-.role-bar .rb-edit input { width: 5ch; }
-.role-bar select, .role-bar input { font: inherit; }
+.role-bar .rb-edit input { width: 8ch; text-align: right; }
+.role-bar select, .role-bar input { font: inherit; padding: 1px 4px; }
+/* The plotted probe, in its trace colour. */
+.role-bar .rb-probe .rb-trace, .role-bar .rb-probe select { color: var(--trace); font-weight: 600; }
+.role-bar .rb-probe select option { color: var(--text); font-weight: normal; }
 .role-bar .rb-pick { position: relative; }
 .role-bar .rb-pick summary { cursor: pointer; }
 .role-bar .rb-pick-list { position: absolute; z-index: 5; left: 0; top: 100%; max-height: 14em; overflow: auto; display: flex; flex-direction: column;
@@ -300,7 +304,6 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .curve-chip .swatch { flex: none; width: 16px; height: 0; margin-right: 3px; border-top: 2px solid; }
 .curve-chip .name { color: var(--text); }
 .curve-chip.selected { border-color: var(--text); }
-.curve-chip.hot .name { text-decoration: underline; }
 .curve-chip.failed .name { text-decoration: line-through; color: var(--muted); }
 .curve-chip.pending { opacity: .5; cursor: default; }
 .legend-bar { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -309,7 +312,6 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .legend-bar .lb-mark { position: absolute; top: 9px; width: 7px; height: 7px; margin-left: -3.5px; padding: 0; border: 0; border-radius: 50%;
   background: var(--muted); cursor: pointer; }
 .legend-bar .lb-mark.selected { background: var(--text); outline: 1px solid var(--text); outline-offset: 1px; }
-.legend-bar .lb-mark.hot { background: var(--accent); }
 .legend-bar .lb-mark.failed { background: transparent; border: 1px solid var(--muted); }
 .legend-bar .lb-mark.pending { opacity: .3; cursor: default; }
 .wave .plot .u-over { cursor: grab; touch-action: none; }
@@ -374,17 +376,17 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .trace-chip.hidden { opacity: .5; }
 .trace-chip.absent .name { text-decoration: line-through; }
 .trace-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.trace-chip .chip-btn { display: inline-flex; align-items: center; padding: 0 1px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
-.trace-chip .chip-btn:hover:not(:disabled) { background: transparent; color: var(--text); }
+.trace-chip .chip-btn, .role-bar .chip-btn { display: inline-flex; align-items: center; padding: 0 1px; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; }
+.trace-chip .chip-btn:hover:not(:disabled), .role-bar .chip-btn:hover:not(:disabled) { background: transparent; color: var(--text); }
 /* An AC chip's magnitude and phase toggles: V/I and ∠ buttons, dimmed while that part is hidden. */
-.trace-chip .chip-btn.part { color: var(--trace); }
+.trace-chip .chip-btn.part, .role-bar .chip-btn.part { color: var(--trace); }
 /* Each toggle fills the same 1lh box as the eye and close icons, so all sit on one line at one width. */
-.trace-chip .chip-btn.part .glyph { display: inline-flex; align-items: center; height: 1lh; font-weight: 700; }
+.trace-chip .chip-btn.part .glyph, .role-bar .chip-btn.part .glyph { display: inline-flex; align-items: center; height: 1lh; font-weight: 700; }
 /* |V| or |I|: the bars are borders, so they hug the letter and end flush with the button's edge. */
-.trace-chip .chip-btn.part .bars { display: block; line-height: 9px; padding: 0 1.5px; border-inline: 1.5px solid currentColor; }
+.trace-chip .chip-btn.part .bars, .role-bar .chip-btn.part .bars { display: block; line-height: 9px; padding: 0 1.5px; border-inline: 1.5px solid currentColor; }
 /* A thin, dim rule between the trace's name and its controls. */
 .trace-chip .sep { flex: none; width: 1px; height: 1lh; margin: 0 4px 0 3px; background: var(--muted); opacity: .3; }
-.trace-chip .chip-btn.part.off { color: var(--muted); opacity: .45; }
+.trace-chip .chip-btn.part.off, .role-bar .chip-btn.part.off { color: var(--muted); opacity: .45; }
 /* Dragging a trace: tiles that accept it are outlined, the one under the pointer more strongly. */
 .tile.trace-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .tile.trace-target.trace-over { outline-style: solid; background: color-mix(in srgb, var(--accent) 10%, transparent); }

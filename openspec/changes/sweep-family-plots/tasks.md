@@ -70,3 +70,12 @@
   - **Persistence:** reload keeps the roles.
 - [x] 7.2 Update `docs/api.md`, adding both sweep curve requests with JSON and curl examples, and `docs/usage.md`, covering the role bar, subsets, colours, legend, export, and the points table no longer choosing a point. Verify by reading the rendered docs against the spec.
 - [x] 7.3 Run the full test suite with ngspice 47 and `openspec validate sweep-family-plots --strict`. Verify both pass.
+
+## 8. Fixes from manual testing
+
+- [x] 8.1 Role bar: native drop-downs for probe, family, subset and slice axis; the plotted probe first (a menu when the tile has several traces) with an AC tile's magnitude and phase toggles; a wider n box; fixed-width slice values. Verify in the browser.
+- [x] 8.2 Highlight only the selected curve (no hover highlight in the plot or legend, including while dragging a cursor); draw unselected curves at 80% opacity. Verify in the browser.
+- [x] 8.3 Log frequency axis: ticks at round values and labels kept at any zoom. Verify with a Node test of zoomed ranges and in the browser.
+- [x] 8.4 Shorten long swept values (3 decimals, full value in tooltips; exports keep full values) in the role bar, head label, legend and readout. Verify with a Node test and in the browser.
+- [x] 8.5 Update the spec, docs and tests, and run the full suite and `openspec validate --strict`.
+

@@ -24,7 +24,7 @@ const LABEL_GAP = 4;
 const DIM_ALPHA = 0.55;
 const LINE_WIDTH = 1.25;
 const FOCUS_WIDTH = 2.5; // the highlighted series of a family
-const UNFOCUSED_ALPHA = 0.35; // the other series while one is highlighted
+const UNFOCUSED_ALPHA = 0.8; // the other series while one is highlighted: a little dimmer (the highlight is also thicker)
 const CLICK_PX = 4; // a press that moves less than this is a click, not a pan
 
 // The light theme's plot colours, for PNG export whatever theme is active. Keep in sync with the
@@ -77,12 +77,50 @@ export function plainFormat(value, unit = "", digits = 3) {
   return `${Number(value.toFixed(Math.max(0, decimals)))}${unit}`;
 }
 
-// A log axis's labels: one per decade (10Hz, 100Hz, 1kHz, ...), blank at the minor 2..9 splits.
-export function decadeTicks(splits, unit) {
+// A log axis's ticks. uPlot's own start at the left edge of the view, so a zoomed axis (from
+// 37.2Hz, say) gets ticks at 37.2, 47.2, ... and never reaches a decade. These sit at round values
+// instead: m x 10^k for m = 1, 2, ... 9 within the view, or at a finer mantissa step (0.5, 0.2,
+// 0.1, ...) when that gives fewer than 4 ticks.
+const LOG_STEPS = [1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001];
+const MIN_LOG_TICKS = 4;
+
+function logTicksAt(min, max, step) {
+  const out = [];
+  if (!(min > 0 && max > min)) return out;
+  const per = Math.round(1 / step);
+  for (let k = Math.floor(Math.log10(min)); k <= Math.floor(Math.log10(max)); k++) {
+    const p = 10 ** k;
+    for (let j = per; j < 10 * per; j++) {
+      const v = Number(((j / per) * p).toPrecision(12));
+      if (v >= min * (1 - 1e-9) && v <= max * (1 + 1e-9)) out.push(v);
+    }
+  }
+  return out;
+}
+
+// The mantissa step of a log axis over [min, max]: the coarsest that gives enough ticks.
+export function logStep(min, max) {
+  for (const step of LOG_STEPS) if (logTicksAt(min, max, step).length >= MIN_LOG_TICKS) return step;
+  return LOG_STEPS[LOG_STEPS.length - 1];
+}
+
+export function logSplits(min, max) { return logTicksAt(min, max, logStep(min, max)); }
+
+// A log axis's labels: one per decade (10Hz, 100Hz, 1kHz, ...) when the view spans more than about
+// a decade, at 1, 2 and 5 x 10^k when it spans less, and when zoomed in further (a finer step),
+// at every tick, or every other one past 6; blank elsewhere.
+export function logTicks(splits, unit, min, max) {
+  if (!(min > 0 && max > min)) return splits.map(() => "");
+  const span = Math.log10(max / min);
+  const step = logStep(min, max);
+  const every = splits.length <= 6 ? 1 : 2;
   return splits.map((v) => {
     if (!(v > 0)) return "";
-    const exponent = Math.log10(v);
-    return Math.abs(exponent - Math.round(exponent)) < 1e-6 ? siFormat(10 ** Math.round(exponent), unit) : "";
+    const m = Number((v / 10 ** Math.floor(Math.log10(v) + 1e-9)).toPrecision(9));
+    let shown;
+    if (step === 1) shown = span > 1.2 ? m === 1 : m === 1 || m === 2 || m === 5;
+    else shown = Math.round(m / step) % every === 0;
+    return shown ? siFormat(v, unit) : "";
   });
 }
 
@@ -307,7 +345,9 @@ function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = 
       ...(t.dash ? { dash: t.dash } : {}),
     }))],
     axes: [
-      axis(spec.xUnit, { size: 36, values: (_, splits) => (spec.xLog ? decadeTicks(splits, spec.xUnit) : siTicks(splits, spec.xUnit)) }),
+      axis(spec.xUnit, { size: 36,
+        ...(spec.xLog ? { splits: (_, __, min, max) => logSplits(min, max) } : {}),
+        values: (u, splits) => (spec.xLog ? logTicks(splits, spec.xUnit, u.scales.x.min, u.scales.x.max) : siTicks(splits, spec.xUnit)) }),
       ...units.map((unit, i) => valueAxis(unit, i ? "right" : "left")),
     ],
     hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme, rects)] },
@@ -484,13 +524,12 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     on(over, "pointermove", (event) => {
       const p = at(event);
       handlers.onHover(p.t);
-      if (handlers.onNear && !event.buttons) handlers.onNear(nearest(p));
       if (event.buttons) return;
       const name = cursorAt(p);
       setHot(name);
       over.style.cursor = name ? (name[0] === "x" ? "ew-resize" : "ns-resize") : "";
     });
-    on(over, "pointerleave", () => { handlers.onHover(null); if (handlers.onNear) handlers.onNear(null); if (!dragging) setHot(null); over.style.cursor = ""; });
+    on(over, "pointerleave", () => { handlers.onHover(null); if (!dragging) setHot(null); over.style.cursor = ""; });
 
     on(over, "pointerdown", (event) => {
       if (event.button !== 0) return;

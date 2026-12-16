@@ -12,6 +12,19 @@ const SCHEMES = ["gradient", "categorical"];
 // --- axes ---
 // The value of an axis at a point, as text: its columns' values joined with ", " (null when the
 // point lacks one of them).
+// A swept value for display: a plain decimal with more than 3 decimal places is rounded to 3
+// (to 3 significant digits below 0.1, so small values keep their digits); anything else, such as
+// `10`, `2k` or `1e-9`, is unchanged. A zipped value ("1k, 1n") is shortened part by part.
+const PLAIN = /^[-+]?(\d+\.\d*|\.\d+)$/;
+export function shortValue(text) {
+  if (text === null || text === undefined) return text;
+  return String(text).split(", ").map((part) => {
+    if (!PLAIN.test(part) || part.split(".")[1].length <= 3) return part;
+    const v = Number(part);
+    return String(Number(Math.abs(v) < 0.1 ? v.toPrecision(3) : v.toFixed(3)));
+  }).join(", ");
+}
+
 export function valueText(axis, point) {
   const values = point && point.values;
   if (!values || axis.columns.some((c) => !(c in values))) return null;

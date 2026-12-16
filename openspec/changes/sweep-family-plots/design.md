@@ -105,6 +105,13 @@ Exports, all pure and tested under Node:
 - **Old layouts:** they have no `tile.sweep`, so their tiles open with the default roles. With these defaults, a 1-axis sweep opens as a family instead of the first point. That is intended, and noted in `docs/usage.md`.
 - **Rollback:** reverting the change drops `tile.sweep` on the next save, because `readTile` ignores unknown fields.
 
+## Revisions after manual testing
+
+- **Highlight:** only the selected curve is highlighted. Hover highlighting (plot, chips, marks) was dropped: it made dragging a cursor highlight whichever curve the pointer last passed. Unselected curves are drawn at 80% opacity rather than 35%, since the thicker line already marks the selection.
+- **Role bar:** native `<select>`s instead of the pill `Menu`, to match the UI's other drop-downs. The bar starts with the plotted probe (a menu of the tile's traces when there are several), and on an AC tile its magnitude and phase toggles, since the family legend replaced the trace chips that carried them.
+- **Short values:** `shortValue` in `family.js` rounds long plain decimals for display (3 decimal places, or 3 significant digits below 0.1); tooltips and exports keep the full text. The slice value field has a fixed width.
+- **Log frequency ticks:** uPlot's log splits start at the view's left edge, so a zoomed axis had no ticks on decades and lost every label (this also affected single runs). `plot.js` now supplies its own splits at m x 10^k (finer mantissa steps when zoomed far in) and labels decades, 1/2/5, or every tick depending on the span.
+
 ## Open Questions
 
 - The exact viridis clip ends for each theme. They are tuned during the browser check without affecting the specs.
