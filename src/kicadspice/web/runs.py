@@ -23,7 +23,7 @@ from typing import Any
 from kicadspice.cli import PROBE_KINDS, sanitize_probe_name, study_file_stem
 from kicadspice.currents import label
 from kicadspice.measure import gate_stats, value_at
-from kicadspice.waveform import Window, window, window_many
+from kicadspice.waveform import Window, resample_curves, window, window_many
 
 
 class RunNotFound(LookupError):
@@ -32,6 +32,13 @@ class RunNotFound(LookupError):
 
 class StudyRunning(RuntimeError):
     """The study already has a run in progress."""
+
+
+class InvalidRequest(ValueError):
+    """A request about a sweep's curves that cannot be answered as given (a bad request)."""
+
+
+MAX_CURVES = 200  # points one curves request may name
 
 
 class InvalidKind(ValueError):
@@ -524,6 +531,143 @@ class RunStore:
         if path is None or not path.is_file():
             raise RunNotFound(f"Sweep {sweep_id!r} has no {kind!r} file.")
         return path
+
+    # --- family curves -----------------------------------------------------------------------------
+
+    def _family_points(self, job: SweepJob, points: list[int]) -> list[tuple[int, dict[str, Any] | None, "Run | AcRun | None"]]:
+        """Each requested point with its finished entry (None while pending) and, when ok, its run."""
+        if not points or len(points) > MAX_CURVES:
+            raise InvalidRequest(f"Name from 1 to {MAX_CURVES} points; got {len(points)}.")
+        with self._lock:
+            finished = {entry["point"]: copy.deepcopy(entry) for entry in job.results}
+            found = []
+            for point in points:
+                if not 0 <= point < job.total:
+                    raise InvalidRequest(f"Sweep {job.sweep_id!r} has no point {point}; its points are 0 to {job.total - 1}.")
+                entry = finished.get(point)
+                run = self._by_id.get(entry["run_id"]) if entry and entry["status"] == "ok" and "run_id" in entry else None
+                found.append((point, entry, run))
+        return found
+
+    def curves(
+        self,
+        sweep_id: str,
+        probe: str,
+        kind: str,
+        points: list[int],
+        width: int,
+        x0: float | None = None,
+        x1: float | None = None,
+        log: bool = True,
+    ) -> dict[str, Any]:
+        """One probe's curves at several points of a tran or ac sweep, resampled onto one shared x array."""
+        job = self.sweep(sweep_id)
+        study_type = job.study["type"]
+        if study_type not in ("tran", "ac"):
+            raise InvalidRequest(f"Sweep {sweep_id!r} is an {study_type} sweep; curves are for tran and ac sweeps.")
+        check_kind(kind)
+        found = self._family_points(job, points)
+        ac = study_type == "ac"
+        data: list[tuple[int, Any]] = []
+        for point, _, run in found:
+            if run is None:
+                continue
+            if ac:
+                got = run.probe(probe, kind)
+                data.append((point, (run.frequency, [got.magnitude, got.phase])))
+            else:
+                _, values = run.probe(probe, kind)
+                data.append((point, (run.times, [values])))
+        start = min((xs[0] for _, (xs, _) in data), default=None) if x0 is None else x0
+        stop = max((xs[-1] for _, (xs, _) in data), default=None) if x1 is None else x1
+        if start is not None and stop is not None:
+            if not start < stop:
+                low, high = ("f0", "f1") if ac else ("t0", "t1")
+                raise InvalidRequest(f"The window start {low} must be less than its end {high}.")
+            if ac and log and start <= 0:
+                raise InvalidRequest("A logarithmic window must start above 0 Hz; use scale 'lin'.")
+        use_log = ac and log
+        if data and start is not None and stop is not None:
+            result = resample_curves([curve for _, curve in data], start, stop, width, use_log)
+            x, resampled, decimated = result.x, dict(zip((p for p, _ in data), result.curves)), result.decimated
+        else:
+            x, resampled, decimated = [], {}, False
+        curves = []
+        for point, entry, run in found:
+            if run is not None:
+                series = resampled[point]
+                curves.append({"point": point, "magnitude": series[0], "phase": series[1]} if ac
+                              else {"point": point, "values": series[0]})
+            elif entry is None:
+                curves.append({"point": point, "status": "pending"})
+            else:
+                curves.append({"point": point, "status": "error", "error": entry.get("error") or "The point failed."})
+        window_fields = ({"f0": start, "f1": stop, "scale": "log" if log else "lin"} if ac else {"t0": start, "t1": stop})
+        return {"sweep_id": sweep_id, **window_fields, "decimated": decimated, "x": x, "curves": curves}
+
+    def curves_csv(
+        self,
+        sweep_id: str,
+        probe: str,
+        kind: str,
+        points: list[int],
+        columns: list[str],
+        f0: float | None = None,
+        f1: float | None = None,
+    ) -> tuple[str, Iterator[str]]:
+        """The file name and CSV text of an ac family: frequency, then re and im of each point's probe."""
+        job = self.sweep(sweep_id)
+        if job.study["type"] != "ac":
+            raise InvalidRequest(
+                f"Sweep {sweep_id!r} is a {job.study['type']} sweep, whose points have their own samples; "
+                "take the family from the sweep's Parquet file."
+            )
+        check_kind(kind)
+        names = columns or list(job.columns)
+        for column in names:
+            if column not in job.columns:
+                raise InvalidRequest(f"Sweep {sweep_id!r} has no column {column!r}; its columns are {', '.join(job.columns)}.")
+        found = self._family_points(job, points)
+        picked = []
+        for point, entry, run in found:
+            if run is None:
+                state = "has not finished" if entry is None else "failed"
+                raise InvalidRequest(f"Point {point} of sweep {sweep_id!r} {state}; export only finished ok points.")
+            picked.append((entry, run, run.probe(probe, kind)))
+        frequency = picked[0][1].frequency
+        if any(list(run.frequency) != list(frequency) for _, run, _ in picked[1:]):
+            raise InvalidRequest("The points' frequencies differ; take the family from the sweep's Parquet file.")
+        if f0 is not None and f1 is not None and not f0 < f1:
+            raise InvalidRequest("The window start f0 must be less than its end f1.")
+        name_of = probe_label(picked[0][2].name, kind)
+
+        def curve_name(entry: dict[str, Any]) -> str:
+            return name_of + " " + " ".join(f"{c}={entry['values'].get(c, '')}" for c in names)
+
+        header = ",".join(
+            f"{_csv_field(curve_name(entry) + '_re')},{_csv_field(curve_name(entry) + '_im')}" for entry, _, _ in picked
+        )
+        start = 0 if f0 is None else bisect_left(frequency, f0)
+        stop = len(frequency) if f1 is None else bisect_right(frequency, f1)
+        series = [got for _, _, got in picked]
+
+        def rows() -> Iterator[str]:
+            yield f"frequency,{header}\r\n"
+            chunk: list[str] = []
+            for i in range(start, stop):
+                fields = [repr(frequency[i])]
+                for got in series:
+                    fields += [repr(got.re[i]), repr(got.im[i])]
+                chunk.append(",".join(fields) + "\r\n")
+                if len(chunk) == 4096:
+                    yield "".join(chunk)
+                    chunk.clear()
+            if chunk:
+                yield "".join(chunk)
+
+        stem = study_file_stem(job.study)
+        name = f"{stem}_{sanitize_probe_name(name_of)}_by_{sanitize_probe_name(names[0])}.csv"
+        return name, rows()
 
     # --- latest results ----------------------------------------------------------------------------
 

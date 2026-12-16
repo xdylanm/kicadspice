@@ -22,6 +22,10 @@ const LABEL_H = 14;
 const LABEL_PAD = 4;
 const LABEL_GAP = 4;
 const DIM_ALPHA = 0.55;
+const LINE_WIDTH = 1.25;
+const FOCUS_WIDTH = 2.5; // the highlighted series of a family
+const UNFOCUSED_ALPHA = 0.35; // the other series while one is highlighted
+const CLICK_PX = 4; // a press that moves less than this is a click, not a pan
 
 // The light theme's plot colours, for PNG export whatever theme is active. Keep in sync with the
 // --plot-* tokens in app.css (custom properties of an inactive theme cannot be read).
@@ -257,8 +261,8 @@ export const TIME_SPEC = { xLog: false, xUnit: "s", grid: true, format: {}, labe
 const specOf = (spec) => ({ ...TIME_SPEC, ...(spec || {}) });
 const specKey = (s) => JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label]);
 
-// traces: [{ unit, hidden, colour?, dash? }], one series each (colour: a palette index, the series'
-// position by default; dash: drawn dashed). axes: { min(side) -> px, report(side, px) } for each
+// traces: [{ unit, hidden, colour?, stroke?, dash? }], one series each (colour: a palette index, the
+// series' position by default; stroke: a CSS colour in place of the palette; dash: a dash pattern). axes: { min(side) -> px, report(side, px) } for each
 // value axis side ("left" / "right"): each axis is as wide as its labels need (reported through
 // `report`), but at least `min(side)`, so tiles can share the widest axes and their plots line up. A
 // side without a shown axis is padded to `min(side)` instead. A value scale whose traces are all
@@ -299,8 +303,8 @@ function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = 
     padding: [LABEL_BAND, pad("right"), null, pad("left")],
     scales,
     series: [{}, ...traces.map((t, i) => ({
-      scale: t.unit, show: !t.hidden, stroke: theme.traces[(t.colour ?? i) % TRACE_COLOURS] || theme.trace, width: 1.25, points: { show: false },
-      ...(t.dash ? { dash: [6, 3] } : {}),
+      scale: t.unit, show: !t.hidden, stroke: t.stroke || theme.traces[(t.colour ?? i) % TRACE_COLOURS] || theme.trace, width: LINE_WIDTH, points: { show: false },
+      ...(t.dash ? { dash: t.dash } : {}),
     }))],
     axes: [
       axis(spec.xUnit, { size: 36, values: (_, splits) => (spec.xLog ? decadeTicks(splits, spec.xUnit) : siTicks(splits, spec.xUnit)) }),
@@ -324,7 +328,10 @@ function aligned(data, count) {
 // labels need (0 for a side with no shown axis); setAxisMin sets the widths they are drawn at no less
 // than. onLayout reports the plotting area's left edge, width and top edge (CSS px) when they change.
 // traces: [{ unit, hidden, colour?, dash? }], one per series in order (see setTraces). spec: see TIME_SPEC.
-const seriesSpec = (t) => ({ unit: t.unit, hidden: Boolean(t.hidden), colour: t.colour, dash: Boolean(t.dash) });
+// dash: true for the plain dashed pattern, or a pattern ([] or absent for solid).
+const dashOf = (dash) => (Array.isArray(dash) ? (dash.length ? dash : null) : dash ? [6, 3] : null);
+const seriesSpec = (t) => ({ unit: t.unit, hidden: Boolean(t.hidden), colour: t.colour, stroke: t.stroke || null, dash: dashOf(t.dash) });
+const sameStyle = (a, b) => a.unit === b.unit && a.colour === b.colour && a.stroke === b.stroke && JSON.stringify(a.dash) === JSON.stringify(b.dash);
 export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", hidden: false }], initialSpec = TIME_SPEC) {
   let traces = initialTraces.map(seriesSpec);
   let spec = specOf(initialSpec);
@@ -345,6 +352,7 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
   const yAxis = { min: (side) => axisMin[side], report: (side, px) => { labelNeed[side] = px; } };
   let u = null;
   let box = null;
+  let focused = null; // the highlighted series (indices into traces), or null
   const listeners = [];
 
   const units = () => { const { left, right } = axisUnits(traces); return right ? [left, right] : [left]; };
@@ -374,6 +382,34 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     data = aligned(data, traces.length);
     u = new uPlot(opts, data, el);
     bind(u.over);
+    applyFocus();
+  }
+
+  // Draw the focused series thicker and the others faded; with none focused, every series as usual.
+  function applyFocus() {
+    if (!u) return;
+    u.series.forEach((series, i) => {
+      if (i === 0) return;
+      const on = focused !== null && focused.includes(i - 1);
+      series.width = focused === null ? LINE_WIDTH : on ? FOCUS_WIDTH : LINE_WIDTH;
+      series.alpha = focused === null || on ? 1 : UNFOCUSED_ALPHA;
+    });
+    u.redraw(true, false);
+  }
+
+  // The shown series whose drawn value at the pointer's x is nearest the pointer, or null.
+  function nearest(p) {
+    if (!u || !data[0] || !data[0].length) return null;
+    const idx = u.posToIdx(p.px);
+    let best = null;
+    traces.forEach((t, i) => {
+      if (t.hidden || !hasScale(t.unit)) return;
+      const v = data[i + 1] && data[i + 1][idx];
+      if (v === null || v === undefined || !Number.isFinite(v)) return;
+      const distance = Math.abs(u.valToPos(v, t.unit) - p.py);
+      if (!best || distance < best.distance) best = { index: i, distance };
+    });
+    return best ? best.index : null;
   }
   function rebuild() { unbindAll(); if (u) u.destroy(); build(); }
 
@@ -448,12 +484,13 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     on(over, "pointermove", (event) => {
       const p = at(event);
       handlers.onHover(p.t);
+      if (handlers.onNear && !event.buttons) handlers.onNear(nearest(p));
       if (event.buttons) return;
       const name = cursorAt(p);
       setHot(name);
       over.style.cursor = name ? (name[0] === "x" ? "ew-resize" : "ns-resize") : "";
     });
-    on(over, "pointerleave", () => { handlers.onHover(null); if (!dragging) setHot(null); over.style.cursor = ""; });
+    on(over, "pointerleave", () => { handlers.onHover(null); if (handlers.onNear) handlers.onNear(null); if (!dragging) setHot(null); over.style.cursor = ""; });
 
     on(over, "pointerdown", (event) => {
       if (event.button !== 0) return;
@@ -493,6 +530,10 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
         over.removeEventListener("pointermove", move);
         over.removeEventListener("pointerup", up);
         over.removeEventListener("pointercancel", up);
+        if (!cursor && !boxing && handlers.onPick) {
+          const p = at(e);
+          if (Math.abs(p.px - start.px) < CLICK_PX && Math.abs(p.py - start.py) < CLICK_PX) handlers.onPick(nearest(p));
+        }
         if (cursor) {
           dragging = false;
           handlers.onCursorRelease(cursor);
@@ -542,7 +583,7 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     setTraces(next) {
       const wanted = next.map(seriesSpec);
       const same = wanted.length === traces.length
-        && wanted.every((t, i) => t.unit === traces[i].unit && t.colour === traces[i].colour && t.dash === traces[i].dash);
+        && wanted.every((t, i) => sameStyle(t, traces[i]));
       const changed = wanted.map((t, i) => same && t.hidden !== traces[i].hidden);
       const old = traces;
       traces = wanted;
@@ -563,6 +604,14 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     },
     setX(min, max) { ranges.x = [min, max]; rescale("x"); },
     setY(unit, min, max) { ranges[unit] = [min, max]; rescale(unit); },
+    // Highlight some series (indices into the traces) or none (null or empty).
+    setFocus(indices) {
+      const list = Array.isArray(indices) ? indices.filter((i) => Number.isInteger(i) && i >= 0 && i < traces.length) : [];
+      const next = list.length ? list : null;
+      if (JSON.stringify(next) === JSON.stringify(focused)) return;
+      focused = next;
+      applyFocus();
+    },
     // Redraw the crosshair and cursors only; the trace paths are kept.
     setOverlay(next) { overlay = { ...NO_OVERLAY, ...next }; if (u) u.redraw(false, false); },
     get data() { return data; },
@@ -583,9 +632,13 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     get plotWidth() { return Math.round(u ? u.bbox.width / (window.devicePixelRatio || 1) : el.clientWidth); },
     // A PNG of the plot as shown, in the light theme, with the cursors but no crosshair, under a title
     // and, with several visible traces, a key. labels: each trace's name, in order.
-    toPng({ title, labels = [], readout = [] }) {
+    // strokes: light-theme colours to draw the series in, in place of their own (a family's gradient);
+    // legend: a family's legend ({ chips: [{ label, colour, dash, failed }] } or { bar: { stops, name,
+    // first, last, marks } }), drawn in place of the key.
+    toPng({ title, labels = [], readout = [], strokes = null, legend = null }) {
       const size = { width: el.clientWidth, height: el.clientHeight };
-      return renderPng(size, data, ranges, { ...overlay, hover: null, hot: null }, title, traces, labels, { ...axisMin }, spec, readout);
+      const drawn = strokes ? traces.map((t, i) => (strokes[i] ? { ...t, stroke: strokes[i] } : t)) : traces;
+      return renderPng(size, data, ranges, { ...overlay, hover: null, hot: null }, title, drawn, labels, { ...axisMin }, spec, readout, legend);
     },
     destroy() {
       scheme.removeEventListener("change", onScheme);
@@ -639,7 +692,7 @@ function drawReadout(ctx, readout, top, dpr) {
 
 // Redraw the plot offscreen in LIGHT_TOKENS and compose it under a title (and a key of the visible
 // traces when there are several), with the cursor readout below it when there is one; resolves to a PNG Blob.
-async function renderPng(size, data, ranges, overlay, title, traces, labels, axisMin, spec = TIME_SPEC, readout = []) {
+async function renderPng(size, data, ranges, overlay, title, traces, labels, axisMin, spec = TIME_SPEC, readout = [], legend = null) {
   const holder = document.createElement("div");
   Object.assign(holder.style, { position: "fixed", left: "-10000px", top: "0", width: `${size.width}px`, height: `${size.height}px` });
   document.body.appendChild(holder);
@@ -656,7 +709,7 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
     const source = u.ctx.canvas;
     const dpr = window.devicePixelRatio || 1;
     const visible = traces.map((t, i) => ({ ...t, i: t.colour ?? i, label: labels[i] || "" })).filter((t) => !t.hidden);
-    const rows = visible.length > 1 ? 2 : 1;
+    const rows = legend || visible.length > 1 ? 2 : 1;
     const head = Math.round(TITLE_PX * dpr) * rows;
     const foot = readout.length ? Math.round(READOUT_PX * dpr) * readout.length + Math.round(4 * dpr) : 0;
     const canvas = document.createElement("canvas");
@@ -669,7 +722,9 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
     ctx.font = `${12 * dpr}px system-ui, sans-serif`;
     ctx.textBaseline = "middle";
     ctx.fillText(title, 8 * dpr, (TITLE_PX * dpr) / 2);
-    if (rows > 1) {
+    if (legend) {
+      drawLegend(ctx, legend, TITLE_PX * dpr * 1.5, dpr, canvas.width);
+    } else if (rows > 1) {
       // The key: a short line in each visible trace's colour, then its name.
       let x = 8 * dpr;
       const y = TITLE_PX * dpr * 1.5;
@@ -698,6 +753,43 @@ async function renderPng(size, data, ranges, overlay, title, traces, labels, axi
     return await new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG encoding failed"))), "image/png"));
   } finally {
     holder.remove();
+  }
+}
+
+// A family's legend on one row at height y: chips (a line in each curve's colour and dash, then its
+// value; a failed curve's value struck through), or a colour bar labelled with the axis name and the
+// first and last values, with a tick per shown curve.
+function drawLegend(ctx, legend, y, dpr, width) {
+  ctx.font = `${11 * dpr}px ui-monospace, monospace`;
+  ctx.textBaseline = "middle";
+  let x = 8 * dpr;
+  if (legend.bar) {
+    const { stops, name, first, last, marks = [] } = legend.bar;
+    ctx.fillStyle = LIGHT_TOKENS.text;
+    ctx.fillText(`${name}: ${first}`, x, y);
+    x += ctx.measureText(`${name}: ${first}`).width + 6 * dpr;
+    const barW = Math.min(160 * dpr, Math.max(60 * dpr, width / 4));
+    const gradient = ctx.createLinearGradient(x, 0, x + barW, 0);
+    stops.forEach((colour, i) => gradient.addColorStop(stops.length > 1 ? i / (stops.length - 1) : 0, colour));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x, y - 4 * dpr, barW, 8 * dpr);
+    ctx.fillStyle = LIGHT_TOKENS.text;
+    for (const m of marks) ctx.fillRect(x + m * barW - 0.5 * dpr, y + 4 * dpr, Math.max(1, dpr), 3 * dpr);
+    ctx.fillText(String(last), x + barW + 6 * dpr, y);
+    return;
+  }
+  ctx.lineWidth = 2 * dpr;
+  for (const chip of legend.chips || []) {
+    ctx.strokeStyle = chip.colour;
+    ctx.setLineDash((chip.dash || []).map((d) => d * dpr));
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + KEY_SWATCH_PX * dpr, y); ctx.stroke();
+    ctx.setLineDash([]);
+    x += (KEY_SWATCH_PX + 4) * dpr;
+    ctx.fillStyle = chip.failed ? LIGHT_TOKENS.axis : chip.colour;
+    ctx.fillText(chip.label, x, y);
+    const w = ctx.measureText(chip.label).width;
+    if (chip.failed) ctx.fillRect(x, y, w, Math.max(1, dpr));
+    x += w + KEY_GAP_PX * dpr;
   }
 }
 

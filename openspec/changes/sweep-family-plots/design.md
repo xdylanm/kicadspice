@@ -25,7 +25,7 @@ Relevant pieces already in place:
 
 `waveform.resample_curves(curves, x0, x1, width, log)` takes curves that each have their own `(xs, ys...)`. It returns one `x` array and the values of each curve's series on it.
 - **Columns:** the window is split into `width` columns (equal in log10 for a log scale). Each column contributes two `x` entries, at ¼ and ¾ of its width.
-- **Columns with samples:** a curve's two values are its in-column minimum and maximum, in the order they occur. The ¼ entry gets the earlier one and the ¾ entry the later one, so the line still shows a rise or a fall.
+- **Columns with samples:** a curve's two values are its in-column minimum and maximum, in the order they occur. The ¼ entry gets the earlier one and the ¾ entry the later one, so the line still shows a rise or a fall. A column with only one sample keeps it in the entry nearer to it and interpolates the other entry; repeating it in both made a staircase when a curve had about one sample per column (found in the browser check).
 - **Columns without samples:** both values are interpolated at those x positions, in log10(f) for a log axis.
 - **Ends:** the window's ends `x0` and `x1` are added, interpolated. Values outside a curve's own span are `None`.
 - **Cost:** each curve is walked once over its in-window samples, using `bisect` for the column edges. That is O(samples + width) per curve.

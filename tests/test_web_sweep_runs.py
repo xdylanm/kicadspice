@@ -381,21 +381,24 @@ def test_values_tile_sweep_helpers(tmp_path):
     script.write_text(f"""
 const {{ Workspace, canonical }} = await import(process.argv[2]);
 const M = Workspace.methods;
-const study = {{ id: "s", name: "Step", type: "tran", probes: {{ voltage: ["/out"] }} }};
+const study = {{ id: "s", name: "Step", type: "tran", probes: {{ voltage: ["/out"] }},
+  sweep: [{{ targets: [{{ ref: "R5", field: "value" }}], values: ["1k", "2k", "3k"] }}] }};
 const op = {{ id: "o", name: "Bias", type: "op", probes: {{ voltage: ["/out"], current: ["R1"] }} }};
 const results = {{ s: {{ id: "s", name: "Step", type: "tran", status: "ok", ranWith: canonical(study), sweep: {json.dumps(progress)} }} }};
-const ws = {{ results, points: {{}}, pointResults: new Map(), studies: [study, op] }};
+const ws = {{ results, curves: {{}}, curveHot: {{}}, tiles: [], pointResults: new Map(), studies: [study, op] }};
 for (const name of Object.keys(M)) ws[name] = M[name].bind(ws);
+const tile = {{ id: "t", kind: "waveform", study: "s", group: "g", traces: [{{ probe: "/out", kind: "voltage" }}], selected: "voltage:/out" }};
 const out = {{}};
 out.columns = ws.sweepColumns("s");
-out.first = ws.pointOf("s").point;                       // the first ok point by default
-ws.selectPoint("s", results.s.sweep.results[0]);         // a failed point can't be selected
-out.afterFailed = ws.pointOf("s").point;
-ws.selectPoint("s", results.s.sweep.results[2]);
-const r = ws.pointResult("s");
+out.family = ws.familyOf(tile).curves.map((c) => [c.value, c.status]);
+out.measured = ws.tilePoint(tile).point;                  // the selected curve: the first ok one
+tile.sweep = {{ family: null, slices: {{ R5: "3k" }} }};
+const r = ws.resultOf(tile);
 out.result = {{ run_id: r.run_id, status: r.status, type: r.type, hasValues: "values" in r }};
-out.same = ws.pointResult("s") === r;                    // made once, so the plot does not refetch
-out.text = ws.pointText(ws.pointOf("s"));
+out.same = ws.resultOf(tile) === r;                       // made once, so the plot does not refetch
+out.text = ws.pointLabel(tile);
+tile.sweep = {{ family: null, slices: {{ R5: "1k" }} }};
+out.failed = [ws.resultOf(tile).status, ws.resultOf(tile).error];
 out.stale = ws.sweepStale("s");
 study.name = "Step 2";
 out.staleAfterEdit = ws.sweepStale("s");
@@ -406,9 +409,11 @@ console.log(JSON.stringify(out));
     result = subprocess.run(["node", str(script), (STATIC / "workspace.js").as_uri()], capture_output=True, text=True, check=True)
     out = json.loads(result.stdout)
     assert out["columns"] == ["R5"]
-    assert (out["first"], out["afterFailed"]) == (1, 1)
+    assert out["family"] == [["1k", "error"], ["2k", "ok"], ["3k", "ok"]]
+    assert out["measured"] == 1
     assert out["result"] == {"run_id": "r2", "status": "ok", "type": "tran", "hasValues": False}
     assert out["same"] is True and out["text"] == "point 2: R5=3k"
+    assert out["failed"] == ["error", "boom"]
     assert (out["stale"], out["staleAfterEdit"]) == (False, True)
     assert out["opProbes"] == [["voltage", "/out", "/out"], ["current", "R1", "I(R1)"]]
     assert out["opValues"][0].startswith("2.5") and out["opValues"][0].endswith("V") and out["opValues"][1].endswith("A")
