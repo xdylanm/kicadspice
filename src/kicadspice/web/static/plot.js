@@ -24,6 +24,8 @@ const LABEL_GAP = 4;
 const DIM_ALPHA = 0.55;
 const LINE_WIDTH = 1.25;
 const FOCUS_WIDTH = 2.5; // the highlighted series of a family
+const MARKER_SIZE = 5; // point markers of an op sweep plot, CSS px
+const FOCUS_MARKER_SIZE = 7;
 const UNFOCUSED_ALPHA = 0.8; // the other series while one is highlighted: a little dimmer (the highlight is also thicker)
 const CLICK_PX = 4; // a press that moves less than this is a click, not a pan
 
@@ -122,6 +124,19 @@ export function logTicks(splits, unit, min, max) {
     else shown = Math.round(m / step) % every === 0;
     return shown ? siFormat(v, unit) : "";
   });
+}
+
+// An ordinal axis's ticks: one at each whole index in [min, max], labelled with `labels[i]` at every
+// nth tick, with the smallest n whose labels fit `width` CSS px (measure(text) gives a label's width).
+// Returns { splits, labels }, the labels blank between the labelled ticks.
+export function ordinalTicks(min, max, labels, width, measure) {
+  const splits = [];
+  for (let i = Math.max(0, Math.ceil(min - 1e-9)); i <= Math.min(labels.length - 1, Math.floor(max + 1e-9)); i++) splits.push(i);
+  if (!splits.length) return { splits, labels: [] };
+  const widest = Math.max(1, ...splits.map((i) => measure(String(labels[i])))) + 8;
+  const fits = Math.max(1, Math.floor(width / widest));
+  const every = Math.max(1, Math.ceil(splits.length / fits));
+  return { splits, labels: splits.map((i, k) => (k % every === 0 ? String(labels[i]) : "")) };
 }
 
 // The value of the line through (time, values) at t, or null outside it. With `log`, the line is
@@ -295,9 +310,16 @@ const AUTO_PAD = 25;
 // The default spec: a linear time axis in seconds with a grid, SI tick labels on every value scale.
 // spec = { xLog, xUnit, grid, format: { [unit]: (splits) => labels }, label: { [unit]: axis title },
 //          formatKey: a string that changes whenever `format` does (formats are compared by it) }
-export const TIME_SPEC = { xLog: false, xUnit: "s", grid: true, format: {}, label: {}, formatKey: "" };
+// xLabels: an ordinal x axis's value labels (x is then the index into them), or null; markers: draw
+// a marker at each data point (an op sweep plot).
+export const TIME_SPEC = { xLog: false, xUnit: "s", grid: true, format: {}, label: {}, formatKey: "", xLabels: null, markers: false };
 const specOf = (spec) => ({ ...TIME_SPEC, ...(spec || {}) });
-const specKey = (s) => JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label]);
+const specKey = (s) => JSON.stringify([s.xLog, s.xUnit, s.grid, s.formatKey, s.label, s.xLabels, s.markers]);
+const measureAxis = (text) => {
+  if (!measurer) measurer = document.createElement("canvas").getContext("2d");
+  measurer.font = AXIS_FONT;
+  return measurer.measureText(text).width;
+};
 
 // traces: [{ unit, hidden, colour?, stroke?, dash? }], one series each (colour: a palette index, the
 // series' position by default; stroke: a CSS colour in place of the palette; dash: a dash pattern). axes: { min(side) -> px, report(side, px) } for each
@@ -332,6 +354,13 @@ function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = 
   const units = right ? [left, right] : [left];
   // A scale with no range yet (an AC tile's mag and phase before their first fit) shows [0, 1].
   for (const unit of units) scales[unit] = { auto: false, range: () => (shown(unit) ? ranges[unit] || (ranges[unit] = [0, 1]) : [null, null]) };
+  const strokeOf = (t, i) => t.stroke || theme.traces[(t.colour ?? i) % TRACE_COLOURS] || theme.trace;
+  // An ordinal x axis: ticks at the whole indices, labelled with the values that fit.
+  let ordinal = { splits: [], labels: [] };
+  const xTicks = spec.xLabels
+    ? { splits: (u, __, min, max) => { ordinal = ordinalTicks(min, max, spec.xLabels, u.bbox.width / (window.devicePixelRatio || 1), measureAxis); return ordinal.splits; },
+        values: (_, splits) => splits.map((v) => ordinal.labels[ordinal.splits.indexOf(v)] ?? "") }
+    : null;
   const pad = (side) => (_, __, sides) => (sides[SIDES[side]] ? 0 : Math.max(AUTO_PAD, axes ? axes.min(side) : 0));
   return {
     width: size.width, height: size.height,
@@ -341,13 +370,15 @@ function plotOptions(theme, size, ranges, overlayOf, traces, rects = {}, axes = 
     padding: [LABEL_BAND, pad("right"), null, pad("left")],
     scales,
     series: [{}, ...traces.map((t, i) => ({
-      scale: t.unit, show: !t.hidden, stroke: t.stroke || theme.traces[(t.colour ?? i) % TRACE_COLOURS] || theme.trace, width: LINE_WIDTH, points: { show: false },
+      scale: t.unit, show: !t.hidden, stroke: strokeOf(t, i), width: LINE_WIDTH,
+      points: spec.markers ? { show: true, size: MARKER_SIZE, width: 1, stroke: strokeOf(t, i), fill: strokeOf(t, i) } : { show: false },
       ...(t.dash ? { dash: t.dash } : {}),
     }))],
     axes: [
       axis(spec.xUnit, { size: 36,
         ...(spec.xLog ? { splits: (_, __, min, max) => logSplits(min, max) } : {}),
-        values: (u, splits) => (spec.xLog ? logTicks(splits, spec.xUnit, u.scales.x.min, u.scales.x.max) : siTicks(splits, spec.xUnit)) }),
+        values: (u, splits) => (spec.xLog ? logTicks(splits, spec.xUnit, u.scales.x.min, u.scales.x.max) : siTicks(splits, spec.xUnit)),
+        ...(xTicks || {}) }),
       ...units.map((unit, i) => valueAxis(unit, i ? "right" : "left")),
     ],
     hooks: { draw: [(u) => drawOverlay(u, overlayOf(), theme, rects)] },
@@ -433,6 +464,7 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
       const on = focused !== null && focused.includes(i - 1);
       series.width = focused === null ? LINE_WIDTH : on ? FOCUS_WIDTH : LINE_WIDTH;
       series.alpha = focused === null || on ? 1 : UNFOCUSED_ALPHA;
+      if (spec.markers && series.points) series.points.size = focused !== null && on ? FOCUS_MARKER_SIZE : MARKER_SIZE;
     });
     u.redraw(true, false);
   }
