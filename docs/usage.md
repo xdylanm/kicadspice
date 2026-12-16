@@ -853,8 +853,13 @@ from an earlier version.
 above its plot:
 
 ```text
-family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
+[/out v] |V| ∠   family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
 ```
+
+- The bar starts with the probe whose curves are drawn: the tile's selected
+  trace. When the tile has several traces, it is a list: choose another to plot
+  its family. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
+  curves, e.g. to see just the magnitudes.
 
 - **family** is the axis whose values become the curves: the tile draws its
   selected trace once per family value. It starts as the sweep's first axis.
@@ -864,6 +869,8 @@ family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
 - Choosing a slice's axis in the family menu (or the family's axis in a slice
   menu) swaps the two: the old family axis becomes a slice at the selected
   curve's value. A zipped axis is one entry, named after its columns.
+- Long values are shortened to 3 decimal places (`0.56234132519` shows as
+  `0.562`); hover for the full value. Exports keep full values.
 - **none** in the family menu plots a single point, the one at the slice values,
   with the tile's own traces, readout and exports, as before. The head label names
   it, e.g. `Step · tran · point 4: R1=2k, C1=100n`.
@@ -886,10 +893,11 @@ dotted. Choose **Curve colours** (gradient or categorical) in the tile's setting
 Up to 8 curves get a chip each in the legend; a gradient family with more gets a
 colour bar with its first and last value and a mark per curve.
 
-**Highlight and readout.** Hovering over a curve, a chip or a mark thickens that
-curve and fades the rest; clicking selects it. The selected curve (the first one
-that finished, until you pick another) is the one the cursors, the readout and its
-gate statistics measure, and the readout row names it, e.g. `R1=2k`.
+**Highlight and readout.** The selected curve is drawn thicker than the rest; it is
+the first one that finished, until you click another curve, chip or mark. Moving the
+pointer over curves doesn't change it. The selected curve is the one the cursors,
+the readout and its gate statistics measure, and the readout row names it, e.g.
+`R1=2k`.
 
 **Export.** In family view, a tile exports **PNG** (with its legend; a colour bar
 for big families) and, for a `tran` sweep, the sweep's **Parquet** table, the
@@ -1255,7 +1263,9 @@ In the UI:
      about 13dBm.
    * On a log axis, the wheel zooms around the pointer's frequency and dragging
      pans by a constant ratio. The X cursors start at a third and two thirds of
-     the decades shown.
+     the decades shown. Grid lines stay on round frequencies as you zoom: labels
+     at each decade, then at 1, 2 and 5 times it below about a decade, and on
+     every line when zoomed in further.
    * Each chip has **|V|** (or **|I|** for a current) and **∠** buttons that hide
      or show the magnitude or the phase of the trace; a hidden part's button is
      dimmed.

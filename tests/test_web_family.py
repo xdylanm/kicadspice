@@ -322,7 +322,7 @@ const study = {{ id: "s", name: "Step", type: "tran", probes: {{ voltage: ["/in"
 const results = {{ s: {{ id: "s", name: "Step", type: "tran", status: "ok", ranWith: M.canonical(study), sweep: {json.dumps(progress)} }} }};
 const tile = (id, group, probe) => ({{ id, kind: "waveform", study: "s", group, traces: [{{ probe, kind: "voltage" }}], selected: "voltage:" + probe }});
 const a = tile("a", "g1", "/in"), b = tile("b", "g1", "/out"), c = tile("c", "g2", "/out");
-const ws = {{ results, curves: {{}}, curveHot: {{}}, tiles: [a, b, c], pointResults: new Map(), studies: [study] }};
+const ws = {{ results, curves: {{}}, tiles: [a, b, c], pointResults: new Map(), studies: [study] }};
 for (const name of Object.keys(M.Workspace.methods)) ws[name] = M.Workspace.methods[name].bind(ws);
 ws.stepSlice(a, "C1", 1);
 out.afterStep = [a, b, c].map((t) => ws.rolesOf(t).slices.C1);
@@ -343,3 +343,46 @@ out.addTrace = ws.addChoices(a);
     assert out["joined"] == "1n"
     assert out["label"] == "C1=1n"
     assert out["addTrace"] == []
+
+
+def test_short_values(tmp_path):
+    out = _node(tmp_path, """
+out.values = ["0.56234132519", "10", "2k", "0.05", "1e-9", "0.000123456", "-1.23456", "12.5000", "1k, 0.56234", "0.125"].map(M.shortValue);
+""")
+    assert out["values"] == ["0.562", "10", "2k", "0.05", "1e-9", "0.000123", "-1.235", "12.5", "1k, 0.562", "0.125"]
+
+
+def test_point_labels_shorten_long_values(tmp_path):
+    ran = {"id": "s", "type": "ac", "sweep": [{"targets": [{"param": "n"}], "values": ["0.56234132519", "1"]}]}
+    points = [{"point": 0, "values": {"n": "0.56234132519"}, "status": "ok", "run_id": "r0", "f0": 1, "f1": 10, "points": 5},
+              {"point": 1, "values": {"n": "1"}, "status": "ok", "run_id": "r1", "f0": 1, "f1": 10, "points": 5}]
+    progress = {"sweep_id": "x", "state": "done", "total": 2, "done": 2, "failed": 0, "results": points}
+    out = _node(tmp_path, f"""
+const study = {{ id: "s", name: "Bode", type: "ac", probes: {{ voltage: ["/out"] }}, sweep: {json.dumps(ran["sweep"])} }};
+const results = {{ s: {{ id: "s", name: "Bode", type: "ac", status: "ok", ranWith: M.canonical(study), sweep: {json.dumps(progress)} }} }};
+const tile = {{ id: "t", kind: "waveform", study: "s", group: "g", traces: [{{ probe: "/out", kind: "voltage" }}], selected: "voltage:/out", sweep: {{ family: null, slices: {{}} }} }};
+const ws = {{ results, curves: {{}}, tiles: [tile], pointResults: new Map(), studies: [study] }};
+for (const name of Object.keys(M.Workspace.methods)) ws[name] = M.Workspace.methods[name].bind(ws);
+out.short = ws.pointLabel(tile);
+out.full = ws.pointLabel(tile, true);
+""", module="workspace.js")
+    assert out["short"] == "point 0: n=0.562"
+    assert out["full"] == "point 0: n=0.56234132519"
+
+
+def test_log_axis_ticks_when_zoomed(tmp_path):
+    out = _node(tmp_path, """
+const at = (a, b) => { const s = M.logSplits(a, b); return [s, M.logTicks(s, "Hz", a, b).filter(Boolean)]; };
+out.wide = at(10, 1e6);
+out.offset = at(37.2, 4100);
+out.under = at(120, 340);
+out.narrow = at(120, 140);
+""", module="plot.js")
+    wide_splits, wide_labels = out["wide"]
+    assert wide_splits[:3] == [10, 20, 30] and wide_labels == ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz", "1MHz"]
+    offset_splits, offset_labels = out["offset"]
+    # a view starting off a decade still has its ticks on round values, and its decades labelled
+    assert offset_splits[:3] == [40, 50, 60] and offset_splits[-1] == 4000
+    assert offset_labels == ["100Hz", "1kHz"]
+    assert out["under"] == [[150, 200, 250, 300], ["150Hz", "200Hz", "250Hz", "300Hz"]]
+    assert out["narrow"][1] == ["120Hz", "125Hz", "130Hz", "135Hz", "140Hz"]
