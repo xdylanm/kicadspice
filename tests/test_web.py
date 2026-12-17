@@ -247,6 +247,19 @@ def test_netlist_info_component_values_for_divider(root):
     assert projects.netlist_info(root, DIVIDER)["values"] == {"R1": "10k", "R2": "10k"}
 
 
+def test_netlist_info_branch_currents(root):
+    assert projects.netlist_info(root, DIVIDER)["branch_currents"] == ["V1"]
+    info = projects.netlist_info(root, INVERTER)
+    assert {"Q1:c", "R1"} <= set(info["currents"])
+    assert not {"Q1:c", "R1"} & set(info["branch_currents"])
+    assert set(info["branch_currents"]) <= set(info["currents"])
+
+
+def test_netlist_info_unavailable_has_no_branch_currents(root):
+    (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").unlink()
+    assert "branch_currents" not in projects.netlist_info(root, DIVIDER)
+
+
 def test_netlist_info_without_models(root):
     assert projects.netlist_info(root, DIVIDER)["models"] == {}
 

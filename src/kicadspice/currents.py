@@ -162,3 +162,12 @@ def probe_entries(netlist: Netlist) -> list[str]:
                 entries.extend(_terminal_entries(element.designator, terminals))
                 break
     return entries
+
+
+def branch_entries(netlist: Netlist) -> list[str]:
+    """The probe entries whose current is a branch current (voltage sources, inductors, E and H sources).
+
+    A subset of :func:`probe_entries`, in the same order. These are the only currents an AC study can probe.
+    """
+    branch = tuple(kind for kind, pattern in _TWO_TERMINAL if pattern == _BRANCH)
+    return [element.designator for element in netlist.elements() if isinstance(element, branch)]

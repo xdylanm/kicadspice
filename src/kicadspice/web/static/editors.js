@@ -617,11 +617,62 @@ const shown = (value) => (value === undefined || value === null || value === "" 
 // The analysis line as the run writes it (see tran_directive / the .ac line in cli.py).
 export function analysisSummary(study) {
   const a = (study && study.analysis) || {};
+  if (study.type === "op") return ".op";
   if (study.type === "ac") return `.ac ${shown(a.variation)} ${shown(a.points)} ${shown(a.fstart)} ${shown(a.fstop)}`;
   let text = `.tran ${shown(a.tstep)} ${shown(a.tstop)}`;
   if (a.tstart !== undefined && a.tstart !== null && a.tstart !== "") text += ` ${a.tstart}`;
   if (a.uic === true) text += " uic";
   return text;
+}
+
+// --- copying a study and changing its type ---
+export const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
+export const NEW_AC_ANALYSIS = { variation: "dec", points: 20, fstart: "10", fstop: "1Meg" };
+
+// The name of a copy: `<base> (copy)`, or `<base> (copy N)` with the lowest free N >= 2. The base is the
+// name without a trailing " (copy)" / " (copy N)"; a blank name is "Untitled" (what the list shows).
+export function copyName(name, takenNames) {
+  const base = String(name ?? "").replace(/ \(copy(?: \d+)?\)$/, "") || "Untitled";
+  const taken = new Set(takenNames);
+  let candidate = `${base} (copy)`;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${base} (copy ${n})`;
+  return candidate;
+}
+
+const blankText = (value) => value === undefined || value === null || String(value).trim() === "";
+const acMagnitude = (value) => (value !== null && typeof value === "object" ? value.mag : value);
+// Whether a source of the study has an AC magnitude: a harness source's AC, or the ac setting of a V or I part entry.
+export function hasAcSource(study) {
+  const keyed = (obj) => Object.keys(obj).filter((k) => k.toLowerCase() === "ac").map((k) => obj[k]);
+  const has = (obj) => keyed(obj).some((v) => !blankText(acMagnitude(v)));
+  const sources = Array.isArray(study.sources) ? study.sources : [];
+  if (sources.some((s) => s && typeof s === "object" && has(s))) return true;
+  const parts = Array.isArray(study.parameters) ? study.parameters : [];
+  return parts.some((p) => p && typeof p === "object" && typeof p.ref === "string" && /^[vi]/i.test(p.ref.trim()) && has(p));
+}
+
+// The study's current probes that an AC study cannot take: device currents (listed by the netlist but
+// not as branch currents). A harness source's V<name> is a branch. Unknown entries and an unavailable
+// netlist are not reported (the run refuses them).
+export function invalidAcCurrents(study, netlist) {
+  if (!netlist || !netlist.available) return [];
+  const branch = new Set((netlist.branch_currents || []).map(lowered));
+  const device = new Set((netlist.currents || []).map(lowered).filter((e) => !branch.has(e)));
+  const harness = new Set((Array.isArray(study.sources) ? study.sources : []).map((s) => lowered(`V${s && s.name}`)));
+  return probesOf(study, "current").filter((p) => device.has(lowered(p)) && !harness.has(lowered(p)));
+}
+
+// Changes `study`'s type in place, keeping each type's analysis in `memory` (study id -> type -> analysis)
+// so choosing a type again brings back what it last had. op has no analysis.
+export function withAnalysisForType(study, type, memory) {
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const kept = memory[study.id] || (memory[study.id] = {});
+  if (study.analysis !== undefined) kept[study.type] = clone(study.analysis);
+  study.type = type;
+  const defaults = { tran: NEW_TRAN_ANALYSIS, ac: NEW_AC_ANALYSIS }[type];
+  if (!defaults) delete study.analysis;
+  else study.analysis = type in kept ? clone(kept[type]) : { ...defaults };
+  return study;
 }
 export function probesSummary(study) {
   const v = probesOf(study, "voltage").length;

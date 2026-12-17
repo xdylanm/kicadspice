@@ -28,7 +28,7 @@ from kicadspice.cli import (
     study_file_stem,
     validate_config,
 )
-from kicadspice.currents import probe_entries
+from kicadspice.currents import branch_entries, probe_entries
 from kicadspice.kicad import (
     KicadCliError,
     NetlistExportError,
@@ -298,6 +298,7 @@ def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[st
         nets = [net.spellings[0] if net.spellings else net.name for net in netlist.nets()]
         components = [element.designator for element in netlist.elements()]
         currents = probe_entries(netlist)
+        branch_currents = branch_entries(netlist)
         models = {
             statements[0].name: _unique_names(p.name for st in statements for p in st.params)
             for statements in netlist.models.values()
@@ -317,7 +318,7 @@ def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[st
         }
     except (ConfigError, SpiceNetlistError, OSError) as error:
         return {"available": False, "reason": str(error)}
-    return {"available": True, "nets": nets, "components": components, "currents": currents, "models": models, "params": param_values, "param_defs": param_defs, "values": values}
+    return {"available": True, "nets": nets, "components": components, "currents": currents, "branch_currents": branch_currents, "models": models, "params": param_values, "param_defs": param_defs, "values": values}
 
 
 def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[Path, Path]:
