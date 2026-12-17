@@ -118,7 +118,9 @@ A sweep plot tile SHALL have the hover crosshair, X cursors and Y cursors of a w
 
 **Ordinal snapping.** On an ordinal scale, the X cursors SHALL snap to the nearest value while they are dragged and when they are placed, so their values are always points.
 
-**Crosshair.** The position field SHALL show the x under the pointer (on an ordinal scale, the nearest value) and the selected curve's or trace's value there, without the `≈` mark.
+**Point snapping.** On a linear or logarithmic scale, an X cursor dragged to within 6 pixels of a point of the curve the readout measures SHALL snap to that point's x, the nearest such point when there are several, so the readout shows its exact value. A Y cursor dragged to within 6 pixels of the value of such a point in the visible x range SHALL likewise snap to that value. Farther from every point, a cursor SHALL stay where it is dragged.
+
+**Crosshair.** The crosshair SHALL snap as an X cursor dragged to the pointer would: on an ordinal scale to the nearest value, and on a linear or logarithmic scale to a point of the measured curve within 6 pixels. Both of its lines SHALL be drawn at the snapped x and the curve's value there, so while it is snapped neither line moves as the pointer moves. The position field SHALL show that x and value, without the `≈` mark.
 
 #### Scenario: Value at a point
 - **WHEN** X1 is at `R1` = `2k` and the selected curve's point at `2k` gives `1.25V`
@@ -135,6 +137,18 @@ A sweep plot tile SHALL have the hover crosshair, X cursors and Y cursors of a w
 #### Scenario: Ordinal cursors snap
 - **WHEN** the x axis is ordinal and the user drags X1 to between its 2nd and 3rd values
 - **THEN** X1 sits on the nearer value, and the readout shows X1 as that value and no ΔX
+
+#### Scenario: Cursor snaps to a nearby point
+- **WHEN** the x axis is linear with points at `5k` and `10k`, and the user drags X1 to 3 pixels past `10k`
+- **THEN** X1 is at `10k`, and the readout shows the curve's value there without `≈`
+
+#### Scenario: Y cursor snaps to a point's value
+- **WHEN** the measured curve has a point at `2.5V` in the visible range and the user drags Y1 to 3 pixels above it
+- **THEN** Y1 is at `2.5V`
+
+#### Scenario: Crosshair stays on an ordinal value
+- **WHEN** the x axis is ordinal and the pointer moves between its 2nd value and the midpoint to its 3rd
+- **THEN** the crosshair's vertical and horizontal lines both stay on the 2nd value's point
 
 ### Requirement: Op sweep plot export
 A sweep plot tile that is plotting a sweep SHALL offer an export menu, as in "Waveform export".
