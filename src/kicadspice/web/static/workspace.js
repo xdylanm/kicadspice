@@ -558,6 +558,12 @@ export function appendTiles(root, tiles) {
   return tree;
 }
 
+// Empties a study's tab (it stays in place), e.g. after its type changed.
+export function clearTab(layout, study) {
+  if (study in layout.trees) layout.trees[study] = null;
+  return layout;
+}
+
 // Add a tile of `study` at the end of its tab's bottom-right area.
 export function addTile(layout, study, kind = "values", fields = {}) {
   const tile = { id: newId(), kind, study, ...fields };

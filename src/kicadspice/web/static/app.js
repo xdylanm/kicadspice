@@ -1,13 +1,14 @@
 import { createApp, ref, reactive, computed, onMounted, watch, nextTick, provide } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
 import { Combo, ExprInput, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, useStudyEditors, useSimulatorEditor, withoutBlankParameters, sweptBlankError,
-  analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry } from "./editors.js";
+  analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry,
+  copyName, hasAcSource, invalidAcCurrents, withAnalysisForType, NEW_TRAN_ANALYSIS, NEW_AC_ANALYSIS } from "./editors.js";
 import { paramsInScope } from "./expr.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
-import { PROBE_KINDS, probeItems, probesOf } from "./probes.js";
-import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, canonical } from "./workspace.js";
+import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
+import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical } from "./workspace.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -69,8 +70,6 @@ function newStudyId(taken) {
     if (!taken.has(id)) return id;
   }
 }
-const NEW_TRAN_ANALYSIS = { tstep: "1u", tstop: "1m" };
-const NEW_AC_ANALYSIS = { variation: "dec", points: 20, fstart: "10", fstop: "1Meg" };
 const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
@@ -138,6 +137,7 @@ const App = {
             <button v-else-if="isSwept(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run sweep ' + studyName(s)" :aria-label="'Run sweep ' + studyName(s)"><Icon name="playlist_play"/></button>
             <button class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id], { nominal: true })" :title="isSwept(s) ? 'Run ' + studyName(s) + ' once' : 'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
           </template>
+          <button class="copy-one" @click.stop="copyStudy(s)" :title="'Copy ' + studyName(s)" :aria-label="'Copy ' + studyName(s)"><Icon name="content_copy"/></button>
           <button class="delete-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
         </li>
       </ul>
@@ -181,8 +181,7 @@ const App = {
         <button class="collapse" @click="panels.config.collapsed = true" title="Hide config" aria-label="Hide config"><Icon name="left_panel_close"/></button></div>
       <div class="config-body">
       <template v-if="study">
-        <div class="field"><label>Type</label><span class="badge">{{ study.type }}</span></div>
-        <div v-if="!editable" class="muted note">Read-only: only op, tran and ac studies can be edited here.</div>
+        <div v-if="!editable" class="muted note">Read-only: this is a {{ study.type }} study; only op, tran and ac studies can be edited here.</div>
         <template v-if="editable">
           <div class="field"><label for="f-name">Name</label>
             <input id="f-name" class="grow" v-model="study.name"></div>
@@ -203,8 +202,21 @@ const App = {
           <div v-if="showSheetField && missingNets" class="note sheet-note">{{ missingNets }}
             {{ missingNets === 1 ? "probe or source net is" : "probe or source nets are" }} not in this sheet's netlist.</div>
 
-          <ConfigSection v-if="study.type === 'tran' || study.type === 'ac'" id="analysis" title="Analysis" :summary="analysisSummary(study)"
+          <ConfigSection id="analysis" title="Analysis" :summary="analysisSummary(study)"
             :collapsed="collapsedSections.has('analysis')" @toggle="toggleSection">
+            <div class="analysis">
+              <label class="src"><span>Type</span>
+                <select :value="study.type" :disabled="statusOf(study.id) === 'running'" @change="changeType(study, $event)" aria-label="Type">
+                  <option v-for="t in EDITABLE_TYPES" :key="t" :value="t">{{ t }}</option>
+                </select></label>
+            </div>
+            <div v-if="invalidAcBanner && invalidAcBanner.studyId === study.id" class="type-notice" role="alert">
+              <span>An ac study can probe only branch currents (a voltage source, a harness source, an inductor, or an E or H source). These probes cannot be used:
+                {{ invalidAcBanner.probes.map((p) => 'I(' + p + ')').join(', ') }}.</span>
+              <span class="notice-actions"><button @click="deleteInvalidAcProbes">Delete invalid probes</button><button @click="invalidAcBanner = null">Dismiss</button></span>
+            </div>
+            <div v-if="showAcHint" class="type-notice info" role="note">This study sets no AC value on any source, so unless a source in the schematic already has one the AC response will be zero.
+              Set one on a test harness source, or as a source part's <code>ac</code> setting.</div>
             <div v-if="study.type === 'tran'" class="analysis">
               <label v-for="k in ['tstep', 'tstop', 'tstart']" :key="k" class="src"><span>{{ k }}</span>
                 <ExprInput :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
@@ -212,7 +224,7 @@ const App = {
               <label class="src uic"><input type="checkbox" :checked="study.analysis && study.analysis.uic === true"
                 @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
             </div>
-            <div v-else class="analysis">
+            <div v-else-if="study.type === 'ac'" class="analysis">
               <label class="src"><span>sweep</span>
                 <select :value="(study.analysis || {}).variation || ''" @change="setAnalysis(study, 'variation', $event.target.value)" aria-label="variation">
                   <option value="dec">Decade</option><option value="oct">Octave</option><option value="lin">Linear</option>
@@ -223,6 +235,7 @@ const App = {
                 <ExprInput :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
                   :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k" /></label>
             </div>
+            <div v-else class="muted note">The operating point uses the stimulus value at t = 0.</div>
           </ConfigSection>
 
           <ConfigSection id="probes" title="Probes" :summary="probesSummary(study)" :collapsed="collapsedSections.has('probes')" @toggle="toggleSection">
@@ -316,7 +329,6 @@ const App = {
                 </div>
               </template>
               <StimulusPreview :stimulus="s.stimulus" :dc="dcValue(s) || undefined" />
-              <div v-if="study.type === 'op'" class="muted note">The operating point uses the stimulus value at t = 0.</div>
             </div>
           </div>
           <div class="sadd">
@@ -369,6 +381,13 @@ const App = {
     const toggleSection = (id) => { if (!collapsedSections.delete(id)) collapsedSections.add(id); };
     // A copy expands its section first, so the result or the clash choice is visible.
     function copyInto(id, copy, studyId) { collapsedSections.delete(id); focusedSource.value = null; copy(studyId); }
+    // The analysis each study had with each type this session: id -> type -> analysis (see withAnalysisForType).
+    let analysisMemory = {};
+    // After a change to ac: the invalid current probes found (a banner), and the AC source reminder. Each is
+    // kept for one study and closes when another study is selected, the type changes again or a project opens.
+    const invalidAcBanner = ref(null);
+    const acHint = ref(null);
+    const closeTypeNotices = () => { invalidAcBanner.value = null; acHint.value = null; };
     const layout = ref(emptyLayout());
     const layoutKey = ref("");
     const stimulusFunctions = ref([]);
@@ -456,6 +475,8 @@ const App = {
         .filter((n) => typeof n === "string" && n && !GROUND_NETS.has(n.toLowerCase()));
       return new Set(named.map((n) => n.toLowerCase()).filter((n) => !known.has(n))).size;
     });
+    const showAcHint = computed(() => !!study.value && !!acHint.value && acHint.value.studyId === study.value.id
+      && study.value.type === "ac" && !hasAcSource(study.value));
     const runnable = computed(() => (config.value ? config.value.studies.filter(isRunnable).map((s) => s.id) : []));
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
     const statusOf = (id) => statuses[id] || "idle";
@@ -485,6 +506,7 @@ const App = {
     async function loadConfig() {
       const loaded = await api("GET", "/api/projects/config" + query(selectedPath.value));
       editors.clearResetHistory();
+      analysisMemory = {}; closeTypeNotices();
       config.value = loaded.config;
       if (!Array.isArray(config.value.studies)) config.value.studies = [];
       version.value = loaded.version;
@@ -567,6 +589,7 @@ const App = {
       confirmedPath = selectedPath.value;
       cancelRuns();
       editors.clearResetHistory();
+      analysisMemory = {}; closeTypeNotices();
       config.value = null; netlist.value = null; netlistStatus.value = null; sheets.value = []; statusError.value = ""; message.value = ""; conflict.value = false;
       checkNetlist();
       loadSheets();
@@ -614,6 +637,42 @@ const App = {
       if (Object.keys(defs).length) created.parameters = Object.entries(defs).map(([param, value]) => ({ param, value }));
       config.value.studies.push(created);
       selectedId.value = id;
+    }
+    // A deep copy of the study's config, after it, selected. Its new id gives it no result, status, checked
+    // state or tiles; syncTabs adds its empty tab.
+    function copyStudy(target) {
+      const studies = config.value.studies;
+      const copy = JSON.parse(JSON.stringify(target));
+      copy.id = newStudyId(new Set(studies.map((s) => s.id)));
+      copy.name = copyName(target.name, studies.map((s) => s.name));
+      studies.splice(studies.indexOf(target) + 1, 0, copy);
+      selectedId.value = copy.id;
+    }
+    // The Type select: replaces the study's analysis (see withAnalysisForType). A study with a result asks
+    // first, since its result and tiles do not fit the new type; both are cleared and the tab is emptied.
+    function changeType(target, event) {
+      const type = event.target.value;
+      if (type === target.type || !EDITABLE_TYPES.includes(type)) return;
+      if (results[target.id] && !confirm(`Change '${studyName(target)}' to ${type}? Its result will be cleared and its tiles removed.`)) {
+        event.target.value = target.type;
+        return;
+      }
+      delete results[target.id]; delete statuses[target.id];
+      clearTab(layout.value, target.id);
+      closeTypeNotices();
+      withAnalysisForType(target, type, analysisMemory);
+      if (type !== "ac") return;
+      const invalid = invalidAcCurrents(target, netlist.value);
+      if (invalid.length) invalidAcBanner.value = { studyId: target.id, probes: invalid };
+      acHint.value = { studyId: target.id };
+    }
+    function deleteInvalidAcProbes() {
+      const banner = invalidAcBanner.value;
+      if (!banner || !study.value || study.value.id !== banner.studyId) return;
+      const drop = new Set(banner.probes.map((p) => String(p).toLowerCase()));
+      const list = editableProbes(study.value, "current");
+      for (let i = list.length - 1; i >= 0; i--) if (drop.has(String(list[i]).toLowerCase())) list.splice(i, 1);
+      invalidAcBanner.value = null;
     }
     function addStudyFrom(event) {
       const type = event.target.value;
@@ -727,7 +786,9 @@ const App = {
       catch (error) { if (live()) fail(error); return; }
       if (!live() || !config.value) return;
       for (const [id, { result, study, state }] of Object.entries(listed || {})) {
-        if (!config.value.studies.some((s) => s.id === id) || results[id] || statusOf(id) === "running") continue;
+        const loadedStudy = config.value.studies.find((s) => s.id === id);
+        // A result kept from before the study's type changed does not belong to it.
+        if (!loadedStudy || loadedStudy.type !== study.type || results[id] || statusOf(id) === "running") continue;
         const swept = !!result.sweep;
         addResultTiles({ ...study, id }, swept);
         results[id] = { ...result, ranWith: canonical(study) };
@@ -805,7 +866,7 @@ const App = {
       checkNetlist();
       if (config.value) loadNetlist();
     });
-    watch(selectedId, () => { sourceRowDrag.end(); copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
+    watch(selectedId, () => { closeTypeNotices(); sourceRowDrag.end(); copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
@@ -821,7 +882,7 @@ const App = {
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable, isSwept,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, copyStudy, changeType, deleteInvalidAcProbes, invalidAcBanner, showAcHint, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf,
       ...editors, ...simulatorEditor, parameterEditors: editors,

@@ -146,7 +146,7 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
 .status { display: flex; justify-content: center; width: 1lh; flex: none; }
 .status.ok { color: var(--ok); } .status.error { color: var(--err); } .status.running { color: var(--accent); }
-.run-one, .delete-one { padding: 0 6px; }
+.run-one, .copy-one, .delete-one { padding: 0 6px; }
 
 .field { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .field > label { width: 80px; color: var(--muted); }
@@ -160,6 +160,10 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .analysis .src input:not([type="checkbox"]) { width: 64px; }
 .analysis .src.uic { flex-direction: row; align-items: center; gap: 4px; padding-bottom: 5px; }
 .analysis .src select { font-size: 14px; color: var(--text); }
+/* Notices under the Type select after a change to ac: a warning with actions, and a plain reminder. */
+.type-notice { margin: 8px 0; padding: 6px 8px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-text); font-size: 12px; }
+.type-notice.info { background: var(--panel); color: var(--muted); }
+.type-notice .notice-actions { display: flex; gap: 6px; margin-top: 6px; }
 .actions select { max-width: 100%; }
 h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 /* Config panel sections: title bar = toggle, title, muted summary (ellipsized), actions at the right. */

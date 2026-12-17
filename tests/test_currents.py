@@ -147,6 +147,14 @@ def test_probe_entries_expand_transistors_and_skip_subcircuits():
     assert not any(e.startswith("XU1") for e in entries) and "Q1" not in entries
 
 
+def test_branch_entries_are_the_ac_probeable_subset():
+    entries = currents.branch_entries(netlist())
+    assert entries == ["V1", "L1", "E1", "H1"]
+    all_entries = currents.probe_entries(netlist())
+    assert set(entries) <= set(all_entries)
+    assert entries == [e for e in all_entries if e in entries]  # same order
+
+
 def test_save_line_only_for_device_currents():
     assert currents.save_line(currents.resolve(netlist(), ["V1", "L1"])) is None
     line = currents.save_line(currents.resolve(netlist(), ["V1", "R1", "R1", "Q1:c"]))

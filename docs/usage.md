@@ -1070,7 +1070,13 @@ In the UI:
    `1Meg`). Every new study gets a generated id that is never shown, and
    each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
    the play-circle button on a row. Status shows
-   per study as each run finishes. The config panel edits the selected study:
+   per study as each run finishes. The copy button (`content_copy`) beside a row's
+   delete button inserts a copy of the study right after it and selects it. The
+   copy is named `<name> (copy)`, or `<name> (copy 2)`, `(copy 3)`, ... with the
+   lowest free number (copying `X (copy)` gives `X (copy 2)`, never
+   `X (copy) (copy)`). It has the same type, analysis, probes, parameters, sweep
+   and sources but a new id, and starts unrun, unchecked and with an empty tab.
+   It is an unsaved edit, like any other. The config panel edits the selected study:
    its name (which need not be unique) and an optional description. Click the
    description to edit it in a multi-line box: leaving the box saves, Esc
    cancels, Enter adds a line. An empty description is left out of the file.
@@ -1078,7 +1084,7 @@ In the UI:
    rail (click the rail to expand it). Widths and collapsed states are
    remembered by the browser.
    Below the name and description, the study's settings are in sections:
-   **Analysis** (`tran` and `ac` only), **Probes**, **Parameters** and **Test
+   **Analysis**, **Probes**, **Parameters** and **Test
    harness sources**. Each title bar has a collapse toggle on the left and a
    short summary (e.g. `.tran 1u 5m`, `(2V, 1I)`, `(3)`). The
    copy icon on the right copies from another study; it is hidden when no
@@ -1139,7 +1145,26 @@ In the UI:
    SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
    checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or
    Linear), `points` (labelled per decade, per octave or in total), `fstart` and
-   `fstop`. Values you don't touch are saved exactly as loaded.
+   `fstop`. Values you don't touch are saved exactly as loaded. For an `op`
+   study, **Analysis** summarises as `.op` and notes that the operating point uses
+   the stimulus value at t = 0.
+
+   The **Type** select at the top of **Analysis** changes the study's type
+   (`op`, `tran` or `ac`) and replaces its `analysis` with the new type's
+   defaults (none for `op`). The analysis each type last had is remembered while
+   the page stays open, so `tran` → `ac` → `tran` brings back your `tran` settings;
+   reloading the page or opening another project forgets them, and only the current
+   type's analysis is saved. If the study has a result, you are asked to confirm:
+   its result is cleared and its tiles are removed (its tab stays, empty), and the
+   next run adds the tiles for the new type. The select is disabled while the study
+   runs. Changing to `ac` with current probes that an AC study cannot take (a
+   resistor or a transistor terminal, for example; only voltage sources, harness
+   sources, inductors, and E and H sources have an AC current) shows a banner
+   listing them, with **Delete invalid probes** and **Dismiss**. If no source of
+   the study has an AC value, a note reminds you that the AC response will be zero
+   unless a source in the schematic already has one: set an AC value on a harness
+   source, or as a source part's `ac` setting. Undoing a type change is not
+   provided; choose the previous type again.
 4. **Test harness sources** (op, tran and ac studies): one table with the
    columns name, + net, − net, DC, AC and ∠, one line per source:
 
@@ -1449,7 +1474,7 @@ In the UI:
    you run again, with their cursors off.
 
 Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
-other types are shown read-only
+other types are shown read-only, with a note naming the type
 (with their sources) and, like fields the UI does not know about
 (the project-level `description`, extra `analysis` keys, ...), are kept unchanged when the config
 is saved. Saving rewrites
