@@ -82,6 +82,9 @@ def _axis(**fields):
         ([{"targets": [{"param": "time"}], "values": [1]}], "'time', which is reserved"),
         ([{"targets": [{"param": "a", "name": "point"}], "values": [1]}], "'point', which is reserved"),
         ([{"targets": [{"param": "a", "name": "/out"}], "values": [1]}], "same as a probe column"),
+        ([{"targets": [{"param": "a", "label": "   "}], "values": [1]}], "'label' must be a non-empty single-line"),
+        ([{"targets": [{"param": "a", "label": 5}], "values": [1]}], "'label' must be a non-empty single-line"),
+        ([{"targets": [{"param": "a", "label": "a\nb"}], "values": [1]}], "'label' must be a non-empty single-line"),
     ],
 )
 def test_invalid_sweep_rejected(sweep_value, fragment):
@@ -104,6 +107,20 @@ def test_valid_sweeps_accepted():
         {"targets": [{"ref": "V1", "field": "dc"}, {"ref": "X1", "param": "gain"}], "values": [[1, 2], ["3", "4"]]},
         {"targets": [{"ref": "C1", "field": "value"}], "start": "1n", "stop": "1u", "num": 4, "scale": "log"},
     ])
+
+
+def test_labels_may_repeat_and_look_reserved():
+    _validate([
+        {"targets": [{"param": "a", "label": "Gain"}, {"param": "b", "label": "Gain"}], "values": [[1, 2]]},
+        {"targets": [{"param": "c", "label": "time"}], "values": [1]},
+    ])
+
+
+def test_display_name():
+    assert sweep.display_name({"param": "a", "label": "  Gain pot "}) == "Gain pot"
+    assert sweep.display_name({"model": "__RV8", "param": "position"}) == "__RV8.position"
+    target = {"param": "a", "name": "vin", "label": "Input"}
+    assert sweep.display_name(target) == "Input" and sweep.column_name(target) == "vin"
 
 
 def test_invalid_sweep_rejected_by_run_without_sweep_flag(tmp_path, capsys):
@@ -543,6 +560,29 @@ def test_one_target_op_sweep_prints_table(tmp_path, capsys, fake_points):
     ]
 
 
+def test_labelled_op_table_and_json_keys(tmp_path, capsys, fake_points):
+    config = _fake_config(tmp_path, [_study(sweep=[{"targets": [{"param": "a", "label": " Gain pot "}], "values": [1, 2]}])])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "Gain pot  /out" and lines[2] == "1         1 V"
+    code, (result,) = _run_json(capsys, config, "--sweep", "--output-dir", tmp_path / "o")
+    assert [r["values"] for r in result["sweep"]["results"]] == [{"a": "1"}, {"a": "2"}]
+
+
+def test_labelled_sidecar_columns(tmp_path, capsys, fake_points):
+    axis = {"targets": [{"param": "a", "label": " Gain "}, {"param": "b"}], "values": [[1, 2]]}
+    config = _fake_config(tmp_path, [_study(sweep=[axis])])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 0
+    capsys.readouterr()
+    sidecar = json.loads((tmp_path / "o" / "swept_op.sweep.json").read_text())
+    assert sidecar["columns"] == [
+        {"name": "a", "label": "Gain", "target": {"param": "a"}},
+        {"name": "b", "target": {"param": "b"}},
+    ]
+    assert sidecar["points"][0]["values"] == {"a": "1", "b": "2"}
+    assert (tmp_path / "o" / "swept_op.csv").read_text().splitlines()[0].startswith("point,a,b")
+
+
 def test_failed_point_in_table_and_exit_status(tmp_path, capsys, fake_points):
     config = _fake_config(tmp_path, [_study(sweep=[_axis(values=[1, "fail", 3])])])
     assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 1
@@ -557,6 +597,10 @@ def test_multi_target_sweep_lists_points(tmp_path, capsys, fake_points):
     assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o")]) == 1
     text = capsys.readouterr().out
     assert "point 0: a=1, b=2  ok" in text
+    labelled = {"targets": [{"param": "a", "label": "Gain"}, {"param": "b"}], "values": [[1, 2]]}
+    config = _fake_config(tmp_path, [_study(sweep=[labelled])])
+    assert main(["run", str(config), "--sweep", "--output-dir", str(tmp_path / "o2")]) == 0
+    assert "point 0: Gain=1, b=2  ok" in capsys.readouterr().out
     assert "point 1: a=fail, b=4  ERROR: point failed on purpose" in text
 
 

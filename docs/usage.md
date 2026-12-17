@@ -683,6 +683,12 @@ value. Each target's column name is its `name` if given, otherwise:
 | `{"ref": "V1", "field": "dc"}` (or `"ac"`) | a source's DC value (or AC magnitude) | `V1.dc` (`V1.ac`) |
 | `{"ref": "X1", "param": "gain"}` | an element parameter, or a subcircuit instance override | `X1.gain` |
 
+A target may also have a `label`: display text the web UI and the text summary use
+for it, such as `{"model": "__RV8", "param": "position", "label": "Gain pot"}`. It
+is trimmed, must be a non-empty single line, and need not be unique. It is never a
+column or a key, so it is free of the rules for column names, and files keep the
+column name. Configs that use `label` need this version or later.
+
 Each point applies its values after the study's `parameters`, so a swept value
 replaces the nominal one. Column names must be unique, and must not be `point`,
 `time`, `frequency` or a probe's column.
@@ -733,8 +739,9 @@ A swept study writes to the output directory, with `<stem>` the study's
 * `<stem>.parquet`: one row per point (`op`) or per point and sample (`tran`,
   `ac`), in point order. Failed points have no rows.
 * `<stem>.sweep.json`: the study, its `sweep` as configured, each column's
-  target, and each point's values (as written to the netlist), `status` and
-  `error`.
+  target (`columns[]` is `{"name", "label"?, "target"}`, with `label` when the
+  target has one), and each point's values (as written to the netlist), `status`
+  and `error`.
 * `<stem>.csv`, for an `op` study only: the same table.
 
 Swept `tran` and `ac` studies write no per-probe CSV files. The columns are:
@@ -779,6 +786,9 @@ Parquet: ./rv1-wiper-sweep_op.parquet
 Sidecar: ./rv1-wiper-sweep_op.sweep.json
 ```
 
+The text output names a target by its `label` when it has one (`Gain pot  /YA`,
+`point 0: Gain pot=0, vin=1`); `--json`, Parquet and CSV always use the column name.
+
 With `--json`, a swept study's entry has `id`, `name`, `status` and a `sweep`
 object: `points`, `failed`, `files` (`parquet`, `sidecar`, and `csv` for `op`)
 and `results`, each `{"point", "values", "status", "error"?}`.
@@ -799,24 +809,42 @@ PARAMETERS (3)
   M __RV1 position   = 0.2    [2]
   E R5    [value]    = 10k    [ ]     <- fixed
 
-SWEEP  3 x 11 = 33 points
-  :: [x] 1  vin   list: -5, 0, 5 3pts           [edit] [delete]
-  :: [x] 2  pos                                 [fold] [delete]
+SWEEP  3 x 11 x 2 = 66 points
+  :: [x] 1  [         ] vin                         [delete]
+            [list v] [-5, 0, 5                  ]
+  :: [x] 2  [Gain pot ] __RV1.position              [delete]
             [lin v] [0      ] [1      ] [11  ]
+  :: [x] 3  R5, R6                                  [delete]
+       [fold] list: (10k, 10k), (4.7k, 22k) 2pts
 ```
 
-The **Sweep** section, after Parameters, lists the axes in order. Each axis is
-one line: a drag handle to reorder it, a checkbox to turn it off (saved as
-`"enabled": false`), its column name (the default name shows greyed out), and,
-while folded, a summary such as `lin: 100m..2 7pts`. Axes start folded when a
-config loads; an axis you have just made starts open. Open an axis to edit its
-values on the line below: choose `lin`, `log` or `step` and fill in its range, or
-`list` and type the values separated by commas (`1, 2.2, 4.7k`). An input that
-can't be used, such as a `num` that isn't a whole number of at least 2, is
-highlighted. Small numbers show in scientific notation (`1e-4`). A zipped axis is
-always a list: a table with one column per setting and one row per point. The
-title bar shows the point count, and is highlighted above 100 points, the limit
-beyond which `--force-sweep` is needed.
+The **Sweep** section, after Parameters, lists the axes in order. Each axis has a
+drag handle to reorder it, a checkbox icon to turn it off (saved as
+`"enabled": false`), its number, and a delete button. A one-target axis shows a
+**label** input, then its column name as read-only text (the label is saved as
+`label`; clear it to go back to the column name). Its values are always open on
+the line below: choose `lin`, `log` or `step` and fill in its range, or `list`
+and type the values separated by commas (`1, 2.2, 4.7k`). An input that can't be
+used, such as a `num` that isn't a whole number of at least 2, is highlighted.
+Small numbers show in scientific notation (`1e-4`).
+
+A zipped axis shows its targets' names joined. On the line below, its fold button
+(under the checkbox) is followed by a summary such as
+`list: (10k, 10k), (4.7k, 22k) 2pts` while folded. Zipped axes start folded when
+a config loads, and one you have just made starts open. Open, it is a table with
+one column per setting (a label input over the column name) and one row per
+point. The title bar shows the point count, and is highlighted above 100 points,
+the limit beyond which `--force-sweep` is needed.
+
+The UI does not edit a target's `name` (the column name override). A `name` in the
+config is shown as the column name and kept when you save; to set or clear one,
+edit the config file.
+
+Labels are display names. The role bar (family, x and slice menus), legend,
+readout, plot titles, the points table and the axis menu show the label, with the
+column name in tooltips where it differs. Edits show at once, before saving or
+re-running. Data, exports, CSV headers and file names keep column names, and the
+sidecar records the labels as they ran.
 
 Renaming a swept line, changing its kind or removing it in the grid updates the
 sweep to match. A target with no matching line, for example from a hand-written

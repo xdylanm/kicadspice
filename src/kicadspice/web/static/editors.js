@@ -1446,7 +1446,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   function axisChoices() {
     const sweep = (study.value && study.value.sweep) || [];
     return [
-      ...sweep.map((axis, i) => ({ to: i, label: `Axis ${i + 1}`, note: (axis.targets || []).map(sw.columnName).join(", ") })),
+      ...sweep.map((axis, i) => ({ to: i, label: `Axis ${i + 1}`, note: (axis.targets || []).map(sw.displayName).join(", ") })),
       { to: "new", label: "New axis", note: "" },
       { to: null, label: "Fixed", note: "" },
     ];
@@ -1479,6 +1479,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     }
     sw.assignLine(study.value, sw.targetForLine(kindLetter(entry), String(targetOf(entry)).trim(), line), to, lineNominal(entry, line));
     if (to === "new") markNewAxis(study.value.sweep[study.value.sweep.length - 1]);
+    else if (typeof to === "number" && study.value.sweep && (study.value.sweep[to]?.targets || []).length > 1) markNewAxis(study.value.sweep[to]);
   }
   const lineSnapshot = sweepSnapshot;
   const syncSweep = (entry, before, renamed) => { if (study.value) syncSweepLines(study.value, entry, before, renamed); };
@@ -1592,7 +1593,8 @@ export function useSimulatorEditor({ config, choices }) {
 const axisIds = new WeakMap();
 let nextAxisId = 1;
 const MODES = [["lin", "lin"], ["log", "log"], ["step", "step"], ["list", "list"]];
-// Axes made in this session through "New axis": they start open; every other axis starts folded.
+// Zipped axes made in this session (a new axis, or a line zipped onto one): they start open; every other
+// zipped axis starts folded. A one-target axis is always open.
 const newAxes = new WeakSet();
 export const markNewAxis = (axis) => { if (axis) newAxes.add(toRaw(axis)); };
 export const SweepEditor = {
@@ -1634,18 +1636,21 @@ export const SweepEditor = {
       const values = Array.isArray(axis.values) ? axis.values : [];
       return axis.targets.length <= 1 ? values.map((v) => [v]) : values.map((r) => (Array.isArray(r) ? r : [r]));
     },
-    isOpen(axis) { const id = this.idOf(axis); return id in this.open ? this.open[id] : newAxes.has(toRaw(axis)); },
+    isOpen(axis) { if (axis.targets.length <= 1) return true; const id = this.idOf(axis); return id in this.open ? this.open[id] : newAxes.has(toRaw(axis)); },
     toggleOpen(axis) { this.open = { ...this.open, [this.idOf(axis)]: !this.isOpen(axis) }; },
-    zipLabel(axis) { return axis.targets.map(sw.columnName).join(", "); },
+    zipLabel(axis) { return axis.targets.map(sw.displayName).join(", "); },
+    zipTitle(axis) { return "Zipped (move together, one row per point): " + axis.targets.map((t) => this.pairText(t)).join(", "); },
+    pairText(target) { const d = sw.displayName(target), c = sw.columnName(target); return d === c ? c : `${d} (${c})`; },
     clash(a, t) { return this.clashes[`${a}:${t}`] || ""; },
     unlinkedAt(a, t) { return this.unlinked[`${a}:${t}`] || null; },
     nameTitle(a, t, target) {
-      if (this.clash(a, t)) return this.clash(a, t);
+      if (this.clash(a, t)) return this.clash(a, t) + " Change name in the config file.";
       if (this.unlinkedAt(a, t)) return `No parameter sets ${sw.columnName(target)}; add one so its nominal value is shown.`;
-      return `Column name (default ${sw.generatedName(target)})`;
+      const generated = sw.generatedName(target);
+      return sw.columnName(target) === generated ? `Column name ${generated}` : `Column name ${sw.columnName(target)} (generated: ${generated}); change name in the config file.`;
     },
-    setName(target, event) { sw.setTargetName(target, event.target.value); event.target.value = target.name || ""; },
-    setEnabled(axis, event) { sw.setEnabled(axis, event.target.checked); },
+    setLabel(target, event) { sw.setTargetLabel(target, event.target.value); event.target.value = target.label || ""; },
+    toggleEnabled(axis) { sw.setEnabled(axis, !sw.isEnabled(axis)); },
     setMode(axis, event) { sw.setMode(axis, event.target.value); },
     rangeValue(axis, key) { return this.shown(axis[key]); },
     rangeBad: sw.rangeFieldBad,
@@ -1671,23 +1676,25 @@ export const SweepEditor = {
         <div class="saxis-head">
           <button type="button" class="phandle" title="Drag to reorder" :aria-label="'Move axis ' + (a + 1)"
                   @pointerdown="startDrag(a, $event)" @keydown="handleKey(a, $event)"><Icon name="drag_indicator"/></button>
-          <input type="checkbox" class="saxis-on" :checked="enabled(axis)" :aria-label="'Enable axis ' + (a + 1)"
-                 :title="enabled(axis) ? 'Turn this axis off (its settings stay at their values)' : 'Turn this axis on'" @change="setEnabled(axis, $event)">
+          <button type="button" class="saxis-on" role="checkbox" :aria-checked="enabled(axis) ? 'true' : 'false'" :aria-label="'Enable axis ' + (a + 1)"
+                  :title="enabled(axis) ? 'Turn this axis off (its settings stay at their values)' : 'Turn this axis on'"
+                  @click="toggleEnabled(axis)"><Icon :name="enabled(axis) ? 'check_box' : 'check_box_outline_blank'"/></button>
           <span class="saxis-num">{{ a + 1 }}</span>
-          <span v-if="axis.targets.length === 1" class="saxis-name" :class="{ warn: !!clash(a, 0) || !!unlinkedAt(a, 0) }">
-            <input :value="axis.targets[0].name || ''" :placeholder="generatedName(axis.targets[0])" :title="nameTitle(a, 0, axis.targets[0])"
-                   :aria-label="'Column name of ' + generatedName(axis.targets[0])" @change="setName(axis.targets[0], $event)">
-            <button v-if="unlinkedAt(a, 0)" type="button" class="link-target" title="Add parameter" aria-label="Add parameter"
-                    @click="link(axis.targets[0])"><Icon name="add_circle"/></button>
-          </span>
-          <span v-else class="saxis-zip" :title="'Zipped: ' + zipLabel(axis) + ' move together, one row per point'">{{ zipLabel(axis) }}</span>
-          <span v-if="!isOpen(axis)" class="saxis-summary" :title="summary(axis)">{{ summary(axis) }}</span>
-          <button type="button" class="saxis-fold" :aria-expanded="isOpen(axis) ? 'true' : 'false'"
-                  :title="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)" :aria-label="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)"
-                  @click="toggleOpen(axis)"><Icon :name="isOpen(axis) ? 'collapse_content' : 'expand_content'"/></button>
+          <template v-if="axis.targets.length === 1">
+            <span class="saxis-label">
+              <input :value="axis.targets[0].label || ''" placeholder="label" :aria-label="'Label of ' + columnName(axis.targets[0])"
+                     title="Display label (the column name is used in files)" @change="setLabel(axis.targets[0], $event)">
+            </span>
+            <span class="saxis-col" :class="{ warn: !!clash(a, 0) || !!unlinkedAt(a, 0) }" :title="nameTitle(a, 0, axis.targets[0])">
+              <span class="saxis-coltext">{{ columnName(axis.targets[0]) }}</span>
+              <button v-if="unlinkedAt(a, 0)" type="button" class="link-target" title="Add parameter" aria-label="Add parameter"
+                      @click="link(axis.targets[0])"><Icon name="add_circle"/></button>
+            </span>
+          </template>
+          <span v-else class="saxis-zip" :title="zipTitle(axis)">{{ zipLabel(axis) }}</span>
           <button type="button" class="saxis-remove" :title="'Remove axis ' + (a + 1)" :aria-label="'Remove axis ' + (a + 1)" @click="removeAxis(a)"><Icon name="delete"/></button>
         </div>
-        <div v-if="isOpen(axis) && axis.targets.length === 1" class="saxis-edit">
+        <div v-if="axis.targets.length === 1" class="saxis-edit">
           <select class="saxis-mode" :value="mode(axis)" :aria-label="'Values of axis ' + (a + 1)" @change="setMode(axis, $event)">
             <option v-for="[m, text] in MODES()" :key="m" :value="m">{{ text }}</option>
           </select>
@@ -1703,11 +1710,17 @@ export const SweepEditor = {
             </span>
           </template>
         </div>
-        <div v-if="isOpen(axis) && axis.targets.length > 1" class="svalues">
+        <div v-if="axis.targets.length > 1" class="saxis-zrow">
+          <button type="button" class="saxis-fold" :aria-expanded="isOpen(axis) ? 'true' : 'false'"
+                  :title="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)" :aria-label="(isOpen(axis) ? 'Fold' : 'Edit') + ' axis ' + (a + 1)"
+                  @click="toggleOpen(axis)"><Icon :name="isOpen(axis) ? 'collapse_content' : 'expand_content'"/></button>
+          <span v-if="!isOpen(axis)" class="saxis-summary" :title="summary(axis)">{{ summary(axis) }}</span>
+          <div v-else class="svalues">
           <div class="svrow svhead">
-            <span v-for="(target, t) in axis.targets" :key="t" class="svcell" :class="{ warn: !!clash(a, t) || !!unlinkedAt(a, t) }">
-              <input :value="target.name || ''" :placeholder="generatedName(target)" :title="nameTitle(a, t, target)"
-                     :aria-label="'Column name of ' + generatedName(target)" @change="setName(target, $event)">
+            <span v-for="(target, t) in axis.targets" :key="t" class="svcell svtarget" :class="{ warn: !!clash(a, t) || !!unlinkedAt(a, t) }">
+              <input :value="target.label || ''" placeholder="label" :aria-label="'Label of ' + columnName(target)"
+                     title="Display label (the column name is used in files)" @change="setLabel(target, $event)">
+              <span class="svcol" :title="nameTitle(a, t, target)">{{ columnName(target) }}</span>
               <button v-if="unlinkedAt(a, t)" type="button" class="link-target" title="Add parameter" aria-label="Add parameter" @click="link(target)"><Icon name="add_circle"/></button>
             </span>
             <span class="svremove"></span>
@@ -1721,6 +1734,7 @@ export const SweepEditor = {
           <div class="svrow svadd">
             <span class="svcell"><button type="button" class="svadd-point" @click="addPoint(axis)">+ point</button></span>
             <span class="svremove"></span>
+          </div>
           </div>
         </div>
       </div>

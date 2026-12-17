@@ -1108,6 +1108,7 @@ SPEC_ICONS = [
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
     "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
     "content_copy", "expand_circle_down", "expand_circle_up", "add_circle", "stop_circle", "playlist_play",
+    "check_box", "check_box_outline_blank",
 ]
 
 
@@ -1132,7 +1133,7 @@ def test_icon_names_used_in_templates_exist():
     import re
     paths = _icon_paths()
     used = set()
-    for f in ("app.js", "workspace.js"):
+    for f in ("app.js", "workspace.js", "editors.js"):
         src = _static(f)
         used |= set(re.findall(r'<Icon name="(\w+)"', src))
         used |= set(re.findall(r"'(\w+)'", " ".join(re.findall(r'<Icon :name="([^"]*)"', src))))
