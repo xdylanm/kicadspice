@@ -18,7 +18,7 @@ from tests.test_cli import DIVIDER_NETLIST, DIVIDER_SCHEMATIC, divider_config, o
 
 ASSETS = Path(__file__).parent / "assets"
 PARAM_DIR = ASSETS / "param_divider"
-PARAM_NETLIST = PARAM_DIR / "param_divider.cir"
+PARAM_NETLIST = PARAM_DIR / "_spice" / "param_divider.cir"
 PARAM_SCHEMATIC = PARAM_DIR / "param_divider.kicad_sch"
 
 
@@ -37,7 +37,7 @@ def vout(payload, study_id):
 
 def run_json(tmp_path, capsys, studies, expect=0):
     config_path = write_config(tmp_path, param_config(studies))
-    assert main(["run", "--json", str(config_path)]) == expect
+    assert main(["run", "--json", "--output-dir", str(tmp_path / "out"), str(config_path)]) == expect
     return json.loads(capsys.readouterr().out)
 
 

@@ -20,7 +20,7 @@ from tests.support import CLK_RAILS, needs_sim
 
 CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
 CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
-CLK_NETLIST = CLK_DIR / "clk_pulse.cir"
+CLK_NETLIST = CLK_DIR / "_spice" / "clk_pulse.cir"
 
 SIN_SOURCE = {
     "name": "audio",

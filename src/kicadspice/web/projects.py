@@ -35,7 +35,9 @@ from kicadspice.kicad import (
     SheetPathError,
     export_netlist,
     is_temporary_schematic,
+    legacy_netlist_path,
     list_sheets,
+    missing_netlist_message,
     netlist_status,
     resolve_sheet,
     sheet_netlist_path,
@@ -135,7 +137,7 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
             {
                 "path": schematic.relative_to(resolved_root).as_posix(),
                 "has_config": has_config,
-                "has_netlist": schematic.with_suffix(".cir").is_file(),
+                "has_netlist": sheet_netlist_path(schematic).is_file(),
             }
         )
     return projects
@@ -220,7 +222,7 @@ def _netlist_path(schematic: Path, sheet: str | None = None) -> Path:
             return resolve_netlist(config_path, project, sheet=sheet)
     sibling = sheet_netlist_path(schematic, sheet)
     if not sibling.is_file():
-        raise ConfigError(f"Netlist {sibling.name} does not exist; export it from KiCad.")
+        raise ConfigError(f"{missing_netlist_message(sibling, schematic, sheet)} Export it from KiCad.")
     return sibling
 
 
@@ -345,6 +347,8 @@ def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[
 def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any], sheet: str | None = None) -> dict[str, Any]:
     """``{"status", "netlist", "kicad_cli"}``: missing, stale or current, and the exporter's availability.
 
+    A missing netlist with an old one beside the schematic also has ``legacy``, that file's root-relative path.
+
     For a hierarchical path that doesn't resolve, the response also has a ``problem`` message.
     """
     source, netlist = _export_paths(root, relative, sheet)
@@ -353,6 +357,10 @@ def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any], sh
         "netlist": netlist.relative_to(root.resolve()).as_posix(),
         "kicad_cli": kicad_cli,
     }
+    if info["status"] == "missing":
+        legacy = legacy_netlist_path(source, sheet)
+        if legacy.is_file():
+            info["legacy"] = legacy.relative_to(root.resolve()).as_posix()
     if sheet and sheet.strip("/"):
         try:
             resolve_sheet(source, sheet)

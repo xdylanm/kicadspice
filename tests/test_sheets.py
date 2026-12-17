@@ -73,7 +73,7 @@ def test_short_forms_are_the_same_path(hier, form):
 def test_root(hier, root):
     assert canonical_sheet_path(root) == "/"
     assert resolve_sheet(hier, root).file == hier
-    assert sheet_netlist_path(hier, root) == hier.with_suffix(".cir")
+    assert sheet_netlist_path(hier, root) == hier.parent / "_spice" / "hier.cir"
 
 
 def test_unknown_sheet_name(hier):
@@ -109,10 +109,10 @@ def test_duplicate_sheet_name(tmp_path):
 @pytest.mark.parametrize(
     "root, sheet, expected",
     [
-        ("slew.kicad_sch", "/dut/", "slew.dut.cir"),
-        ("hier.kicad_sch", "/amp/bias/", "hier.amp.bias.cir"),
-        ("hier.kicad_sch", "/Input stage/", "hier.Input_stage.cir"),
-        ("hier.kicad_sch", None, "hier.cir"),
+        ("slew.kicad_sch", "/dut/", "_spice/slew.dut.cir"),
+        ("hier.kicad_sch", "/amp/bias/", "_spice/hier.amp.bias.cir"),
+        ("hier.kicad_sch", "/Input stage/", "_spice/hier.Input_stage.cir"),
+        ("hier.kicad_sch", None, "_spice/hier.cir"),
     ],
 )
 def test_sheet_netlist_names(tmp_path, root, sheet, expected):
@@ -188,7 +188,7 @@ def test_patched_copies_for_amp(tmp_path, monkeypatch, hier):
     monkeypatch.setenv("KICAD_CLI", str(_capturing_cli(tmp_path, capture)))
     before = _digest(hier.parent)
     written = export_netlist(hier, sheet="/amp/")
-    assert written == hier.parent / "hier.amp.cir"
+    assert written == hier.parent / "_spice" / "hier.amp.cir"
     assert _digest(hier.parent) == before
     assert _no_temp(hier.parent)
 
@@ -233,7 +233,8 @@ def test_each_placement_rewritten_separately(tmp_path, monkeypatch, hier):
 
 def test_failed_sheet_export_leaves_nothing(tmp_path, monkeypatch, hier):
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, 'echo "Failed to load schematic"; exit 3\n')))
-    target = hier.parent / "hier.amp.cir"
+    target = hier.parent / "_spice" / "hier.amp.cir"
+    target.parent.mkdir(exist_ok=True)
     target.write_text("old\n")
     before = _digest(hier.parent)
     with pytest.raises(NetlistExportError, match="exit status 3"):
@@ -249,14 +250,14 @@ def test_unknown_path_runs_no_export(tmp_path, monkeypatch, hier):
     with pytest.raises(SheetPathError, match="nope"):
         export_netlist(hier, sheet="/nope/")
     assert not calls.exists()
-    assert not (hier.parent / "hier.nope.cir").exists()
+    assert not (hier.parent / "_spice" / "hier.nope.cir").exists()
 
 
 def test_sub_sheet_file_placed_once_is_patched(tmp_path, monkeypatch, hier):
     capture = tmp_path / "capture"
     monkeypatch.setenv("KICAD_CLI", str(_capturing_cli(tmp_path, capture)))
     amp = hier.parent / "amp.kicad_sch"
-    assert export_netlist(amp) == hier.parent / "amp.cir"
+    assert export_netlist(amp) == hier.parent / "_spice" / "amp.cir"
     paths = {p.value for p in Schematic.load(_copy_of(capture, "amp")).instance_paths()}
     assert f"/{AMP_FILE_UUID}" in paths
     assert _no_temp(hier.parent)
@@ -269,7 +270,7 @@ def test_sub_sheet_file_placed_twice_fails(tmp_path, monkeypatch, hier):
         export_netlist(hier.parent / "channel.kicad_sch")
     assert "root schematic" in str(caught.value) and "hierarchical path" in str(caught.value)
     assert not calls.exists()
-    assert not (hier.parent / "channel.cir").exists()
+    assert not (hier.parent / "_spice" / "channel.cir").exists()
 
 
 def test_root_schematic_exported_as_is(tmp_path, monkeypatch, hier):
@@ -311,7 +312,8 @@ def _age(path: Path, seconds: int) -> None:
 
 def test_sheet_status(hier):
     directory = hier.parent
-    netlist = directory / "hier.amp.cir"
+    netlist = directory / "_spice" / "hier.amp.cir"
+    netlist.parent.mkdir(exist_ok=True)
     assert netlist_status(hier, sheet="/amp/") == "missing"
     netlist.write_text("x\n")
     for p in directory.glob("*.kicad_sch"):
@@ -330,7 +332,7 @@ def test_sheet_status(hier):
 
 def test_unresolvable_sheet_status(hier):
     assert netlist_status(hier, sheet="/nope/") == "missing"
-    (hier.parent / "hier.nope.cir").write_text("x\n")
+    (hier.parent / "_spice" / "hier.nope.cir").write_text("x\n")
     assert netlist_status(hier, sheet="/nope/") == "stale"
 
 

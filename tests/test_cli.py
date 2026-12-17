@@ -13,11 +13,11 @@ from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, library_path, localiz
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
-DIVIDER_NETLIST = ASSETS_DIR / "basic_R_divider.cir"
+DIVIDER_NETLIST = ASSETS_DIR / "_spice" / "basic_R_divider.cir"
 DIVIDER_SCHEMATIC = ASSETS_DIR / "basic_R_divider.kicad_sch"
 
 BJT_DIR = Path(__file__).parent / "assets" / "bjt_inverter"
-BJT_NETLIST = BJT_DIR / "bjt_inverter.cir"
+BJT_NETLIST = BJT_DIR / "_spice" / "bjt_inverter.cir"
 BJT_SCHEMATIC = BJT_DIR / "bjt_inverter.kicad_sch"
 
 
@@ -83,7 +83,7 @@ def test_run_reports_kicad_node(tmp_path, capsys):
     original_contents = DIVIDER_NETLIST.read_bytes()
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     assert captured.out == "== DC analysis (op) ==\n/Vout: 2.5 V\n"
@@ -104,7 +104,7 @@ def test_run_reports_multiple_probes_in_one_study(tmp_path, capsys):
         },
     )
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     lines = {line.split(":", 1)[0]: line for line in captured.out.strip().split("\n")[1:]}
@@ -120,7 +120,7 @@ def test_run_runs_all_studies_by_default(tmp_path, capsys):
         divider_config([op_study("dc", name="First"), op_study("dc2", name="Second")]),
     )
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     assert "== First (op) ==" in captured.out
@@ -133,7 +133,7 @@ def test_run_selects_single_study_with_flag(tmp_path, capsys):
         divider_config([op_study("dc", name="First"), op_study("dc2", name="Second")]),
     )
 
-    assert main(["run", "--study", "Second", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--study", "Second", str(config_path)]) == 0
 
     captured = capsys.readouterr()
     assert "== Second (op) ==" in captured.out
@@ -141,7 +141,8 @@ def test_run_selects_single_study_with_flag(tmp_path, capsys):
 
 
 def test_operating_point_reports_hierarchical_node(tmp_path, capsys):
-    netlist = tmp_path / "hierarchical.cir"
+    (tmp_path / "_spice").mkdir()
+    netlist = tmp_path / "_spice" / "hierarchical.cir"
     netlist.write_text(
         ".title hierarchical divider\n"
         "R1 /sub/Vin 0 1k\n"
@@ -158,7 +159,7 @@ def test_operating_point_reports_hierarchical_node(tmp_path, capsys):
         },
     )
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     assert captured.out == "== DC analysis (op) ==\n/sub/Vin: 5 V\n"
@@ -180,7 +181,7 @@ def test_run_rejects_malformed_json(tmp_path, capsys):
     config_path = tmp_path / "study.json"
     config_path.write_text("{not json")
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -190,7 +191,7 @@ def test_run_rejects_malformed_json(tmp_path, capsys):
 def test_run_rejects_missing_project_field(tmp_path, capsys):
     config_path = write_config(tmp_path, {"studies": [op_study()]})
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "'project'" in captured.err
@@ -199,7 +200,7 @@ def test_run_rejects_missing_project_field(tmp_path, capsys):
 def test_run_rejects_missing_studies_field(tmp_path, capsys):
     config_path = write_config(tmp_path, {"project": str(DIVIDER_SCHEMATIC)})
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "'studies'" in captured.err
@@ -211,7 +212,7 @@ def test_run_rejects_study_missing_required_field(tmp_path, capsys, missing_fiel
     del study[missing_field]
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert f"'{missing_field}'" in captured.err
@@ -222,7 +223,7 @@ def test_run_rejects_duplicate_study_ids(tmp_path, capsys):
         tmp_path, divider_config([op_study("dc"), op_study("dc")])
     )
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "Duplicate study id" in captured.err
@@ -233,7 +234,7 @@ def test_run_rejects_unsupported_study_type(tmp_path, capsys):
     study["type"] = "sweep"
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "unsupported type" in captured.err
@@ -244,7 +245,7 @@ def test_run_unsupported_study_type_message_names_both_supported_types(tmp_path,
     study["type"] = "sweep"
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "'op'" in captured.err
@@ -256,7 +257,7 @@ def test_run_rejects_tran_study_missing_analysis(tmp_path, capsys):
     del study["analysis"]
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -268,7 +269,7 @@ def test_run_rejects_tran_study_analysis_not_an_object(tmp_path, capsys):
     study["analysis"] = "not-an-object"
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "analysis" in captured.err
@@ -279,7 +280,7 @@ def test_run_rejects_tran_study_missing_tstep(tmp_path, capsys):
     del study["analysis"]["tstep"]
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "tstep" in captured.err
@@ -290,7 +291,7 @@ def test_run_rejects_tran_study_missing_tstop(tmp_path, capsys):
     del study["analysis"]["tstop"]
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "tstop" in captured.err
@@ -300,7 +301,7 @@ def test_run_accepts_spice_value_strings_in_tran_analysis(tmp_path):
     study = tran_study(analysis_overrides={"tstep": "10n", "tstop": "500n", "tstart": "0", "uic": False})
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
     rows = read_csv_rows(tmp_path / "transient-analysis_tran__Vout.csv")
     assert float(rows[-1][0]) == pytest.approx(5e-7)
 
@@ -324,7 +325,7 @@ def test_run_rejects_invalid_tran_analysis_value(tmp_path, capsys, field, value,
     study = tran_study(analysis_overrides={field: value})
     config_path = write_config(tmp_path, bjt_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert f"'analysis.{field}'" in captured.err
@@ -340,7 +341,7 @@ def test_run_rejects_missing_netlist_sibling(tmp_path, capsys):
         tmp_path, {"project": str(schematic), "studies": [op_study()]}
     )
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "does not exist" in captured.err
@@ -349,7 +350,7 @@ def test_run_rejects_missing_netlist_sibling(tmp_path, capsys):
 def test_run_rejects_unknown_study_name(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study("dc")]))
 
-    assert main(["run", "--study", "missing", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--study", "missing", str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "No study named 'missing'" in captured.err
@@ -358,7 +359,7 @@ def test_run_rejects_unknown_study_name(tmp_path, capsys):
 def test_run_rejects_unknown_study_id(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study("dc")]))
 
-    assert main(["run", "--study-id", "missing", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--study-id", "missing", str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "No study with id 'missing'" in captured.err
@@ -369,7 +370,7 @@ def test_run_selects_study_by_id(tmp_path, capsys):
         tmp_path, divider_config([op_study("dc", name="Same"), op_study("dc2", name="Same")])
     )
 
-    assert main(["run", "--study-id", "dc2", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--study-id", "dc2", str(config_path)]) == 0
 
     assert capsys.readouterr().out.count("== Same (op) ==") == 1
 
@@ -382,7 +383,7 @@ def test_run_study_name_runs_every_study_with_that_name_in_order(tmp_path, capsy
         ),
     )
 
-    assert main(["run", "--json", "--study", "Same", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", "--study", "Same", str(config_path)]) == 0
 
     studies = json.loads(capsys.readouterr().out)["studies"]
     assert [s["id"] for s in studies] == ["a", "c"]
@@ -392,7 +393,7 @@ def test_run_rejects_study_and_study_id_together(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study("dc")]))
 
     with pytest.raises(SystemExit) as exit_info:
-        main(["run", "--study", "DC analysis", "--study-id", "dc", str(config_path)])
+        main(["run", "--output-dir", str(tmp_path), "--study", "DC analysis", "--study-id", "dc", str(config_path)])
 
     assert exit_info.value.code == 2
     assert "not allowed with" in capsys.readouterr().err
@@ -403,7 +404,7 @@ def test_run_accepts_duplicate_names_and_a_description(tmp_path, capsys):
     studies[0]["description"] = "Line one\nline two"
     config_path = write_config(tmp_path, divider_config(studies))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     assert capsys.readouterr().out.count("== Same (op) ==") == 2
 
@@ -411,10 +412,10 @@ def test_run_accepts_duplicate_names_and_a_description(tmp_path, capsys):
 def test_run_text_hides_the_id_and_json_keeps_its_keys(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study("k7q2m9xd")]))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
     assert "k7q2m9xd" not in capsys.readouterr().out
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
     entry = json.loads(capsys.readouterr().out)["studies"][0]
     assert set(entry) == {"id", "name", "status", "probes"}
 
@@ -435,7 +436,7 @@ def two_check_studies(probe="/out"):
 def test_clashing_csv_names_get_the_id_added(tmp_path):
     config_path = write_config(tmp_path, bjt_config(two_check_studies("/Vout")))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     assert sorted(p.name for p in tmp_path.glob("*.csv")) == ["check_tran__Vout_a1.csv", "check_tran__Vout_b2.csv"]
 
@@ -444,7 +445,7 @@ def test_clashing_csv_names_get_the_id_added(tmp_path):
 def test_one_of_two_clashing_studies_has_no_id_suffix(tmp_path):
     config_path = write_config(tmp_path, bjt_config(two_check_studies("/Vout")))
 
-    assert main(["run", "--study-id", "a1", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--study-id", "a1", str(config_path)]) == 0
 
     assert [p.name for p in tmp_path.glob("*.csv")] == ["check_tran__Vout.csv"]
 
@@ -465,7 +466,7 @@ def test_run_rejects_non_list_parameters(tmp_path, capsys):
     study["parameters"] = "R1"
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -476,7 +477,7 @@ def test_run_rejects_non_object_parameters_entry(tmp_path, capsys):
     study = op_study(parameters=["R1"])
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -487,7 +488,7 @@ def test_run_rejects_parameters_entry_missing_ref(tmp_path, capsys):
     study = op_study(parameters=[{"value": "40k"}])
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -498,7 +499,7 @@ def test_run_rejects_parameters_entry_missing_value(tmp_path, capsys):
     study = op_study(parameters=[{"ref": "R1"}])
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -509,7 +510,7 @@ def test_run_rejects_parameters_entry_with_empty_ref(tmp_path, capsys):
     study = op_study(parameters=[{"ref": "", "value": "40k"}])
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -520,7 +521,7 @@ def test_run_rejects_parameters_entry_with_empty_value(tmp_path, capsys):
     study = op_study(parameters=[{"ref": "R1", "value": ""}])
     config_path = write_config(tmp_path, divider_config([study]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -538,7 +539,7 @@ def test_run_isolates_study_failures(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "/Vout: 2.5 V" in captured.out
@@ -559,7 +560,7 @@ def test_run_isolates_study_failure_for_unknown_parameter_ref(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "/Vout: 2.5 V" in captured.out
@@ -575,7 +576,7 @@ def test_run_reports_simulation_failure(monkeypatch, tmp_path, capsys):
     )
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "ngspice failed" in captured.out
@@ -589,7 +590,7 @@ def test_run_reports_raw_result_failure(monkeypatch, tmp_path, capsys):
     )
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "invalid raw file" in captured.out
@@ -601,7 +602,7 @@ def test_run_reports_raw_result_failure(monkeypatch, tmp_path, capsys):
 def test_run_json_output_single_success(tmp_path, capsys):
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
@@ -620,7 +621,7 @@ def test_run_json_output_mixed_success_and_failure(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", "--json", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 1
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
@@ -667,7 +668,7 @@ def test_run_reports_parameter_override_result(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     assert captured.out == "== DC analysis (op) ==\n/Vout: 1 V\n"
@@ -685,7 +686,7 @@ def test_run_parameters_are_isolated_per_study(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
@@ -700,7 +701,7 @@ def test_run_parameters_are_isolated_per_study(tmp_path, capsys):
 def test_run_reports_tran_study_csv_path_in_text_output(tmp_path, capsys):
     config_path = write_config(tmp_path, bjt_config([tran_study()]))
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     captured = capsys.readouterr()
     expected_csv = tmp_path / "transient-analysis_tran__Vout.csv"
@@ -711,7 +712,7 @@ def test_run_reports_tran_study_csv_path_in_text_output(tmp_path, capsys):
 def test_run_json_output_for_successful_tran_study(tmp_path, capsys):
     config_path = write_config(tmp_path, bjt_config([tran_study()]))
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     captured = capsys.readouterr()
     payload = json.loads(captured.out)
@@ -739,7 +740,7 @@ def test_run_tran_study_missing_probe_isolates_failure(tmp_path, capsys):
         ),
     )
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert "/Vout: 5" in captured.out
@@ -757,7 +758,7 @@ def test_run_writes_one_csv_per_probe_with_header_and_rows(tmp_path):
         tmp_path, bjt_config([tran_study(probes=["/Vin", "/Vout"])])
     )
 
-    assert main(["run", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 0
 
     for probe, filename in [("/Vin", "transient-analysis_tran__Vin.csv"), ("/Vout", "transient-analysis_tran__Vout.csv")]:
         csv_path = tmp_path / filename
@@ -771,12 +772,102 @@ def test_run_writes_one_csv_per_probe_with_header_and_rows(tmp_path):
             float(row[1])
 
 
-def test_run_tran_csv_defaults_to_config_directory(tmp_path):
-    config_path = write_config(tmp_path, bjt_config([tran_study()]))
+def _bjt_copy(tmp_path: Path) -> Path:
+    """A copy of the bjt_inverter asset (schematic and `_spice/` netlist) in ``tmp_path / "board"``."""
+    import shutil
+
+    folder = tmp_path / "board"
+    shutil.copytree(BJT_DIR, folder, ignore=shutil.ignore_patterns("*-backups", "*.kicad_prl"))
+    return folder / "bjt_inverter.kicad_sch"
+
+
+def test_run_tran_csv_defaults_to_spice_data(tmp_path):
+    schematic = _bjt_copy(tmp_path)
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [tran_study()]})
 
     assert main(["run", str(config_path)]) == 0
 
-    assert (tmp_path / "transient-analysis_tran__Vout.csv").is_file()
+    assert (schematic.parent / "_spice" / "data" / "transient-analysis_tran__Vout.csv").is_file()
+    assert not list(schematic.parent.glob("*.csv"))
+
+
+def test_run_default_output_follows_the_schematic_not_the_config(tmp_path):
+    schematic = _bjt_copy(tmp_path)
+    (tmp_path / "studies").mkdir()
+    config_path = write_config(
+        tmp_path / "studies", {"project": "../board/bjt_inverter.kicad_sch", "studies": [tran_study()]}
+    )
+
+    assert main(["run", str(config_path)]) == 0
+
+    assert (schematic.parent / "_spice" / "data" / "transient-analysis_tran__Vout.csv").is_file()
+    assert sorted(p.name for p in (tmp_path / "studies").iterdir()) == ["study.json"]
+
+
+def test_run_output_dir_creates_no_spice_data(tmp_path):
+    schematic = _bjt_copy(tmp_path)
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [tran_study()]})
+
+    assert main(["run", "--output-dir", str(tmp_path / "out"), str(config_path)]) == 0
+
+    assert (tmp_path / "out" / "transient-analysis_tran__Vout.csv").is_file()
+    assert not (schematic.parent / "_spice" / "data").exists()
+
+
+def test_run_config_error_creates_no_spice_data(tmp_path):
+    schematic = _bjt_copy(tmp_path)
+    bad = {**tran_study(), "type": "nonsense"}
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [bad]})
+
+    assert main(["run", str(config_path)]) == 1
+
+    assert not (schematic.parent / "_spice" / "data").exists()
+
+
+def test_run_missing_netlist_creates_no_spice_data(tmp_path):
+    schematic = _bjt_copy(tmp_path)
+    (schematic.parent / "_spice" / "bjt_inverter.cir").unlink()
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [op_study()]})
+
+    assert main(["run", str(config_path)]) == 1
+
+    assert not (schematic.parent / "_spice" / "data").exists()
+
+
+def test_run_missing_netlist_without_old_netlist_gives_no_hint(tmp_path, capsys):
+    schematic = _bjt_copy(tmp_path)
+    (schematic.parent / "_spice" / "bjt_inverter.cir").unlink()
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [op_study()]})
+
+    assert main(["run", str(config_path)]) == 1
+
+    err = capsys.readouterr().err
+    assert str(schematic.parent / "_spice" / "bjt_inverter.cir") in err and "does not exist" in err
+    assert "beside the schematic" not in err
+
+
+def test_run_missing_netlist_names_old_netlist_beside_the_schematic(tmp_path, capsys):
+    schematic = _bjt_copy(tmp_path)
+    (schematic.parent / "_spice" / "bjt_inverter.cir").rename(schematic.parent / "bjt_inverter.cir")
+    config_path = write_config(schematic.parent, {"project": schematic.name, "studies": [op_study()]})
+
+    assert main(["run", str(config_path)]) == 1
+
+    err = capsys.readouterr().err
+    assert str(schematic.parent / "_spice" / "bjt_inverter.cir") in err
+    assert str(schematic.parent / "bjt_inverter.cir") in err
+    assert "now live in the _spice folder" in err and "Export the netlist again" in err
+    assert (schematic.parent / "bjt_inverter.cir").is_file()  # left alone
+
+
+def test_export_help_names_the_spice_folder(capsys):
+    with pytest.raises(SystemExit):
+        main(["export-netlist", "--help"])
+    out = capsys.readouterr().out
+    assert "_spice/<name>.<sheet>.cir" in out
+    with pytest.raises(SystemExit):
+        main(["run", "--help"])
+    assert "_spice/data" in " ".join(capsys.readouterr().out.split())
 
 
 def test_run_tran_csv_written_to_output_dir_when_given(tmp_path):
@@ -853,7 +944,8 @@ def test_version_flag(capsys):
 def test_run_reports_unloadable_netlist_for_each_study(tmp_path, capsys):
     project = tmp_path / "bad.kicad_sch"
     project.write_text("")
-    (tmp_path / "bad.cir").write_text(".title t\nR1 a 0\n.end\n")
+    (tmp_path / "_spice").mkdir()
+    (tmp_path / "_spice" / "bad.cir").write_text(".title t\nR1 a 0\n.end\n")
     config_path = write_config(
         tmp_path,
         {
@@ -862,7 +954,7 @@ def test_run_reports_unloadable_netlist_for_each_study(tmp_path, capsys):
         },
     )
 
-    assert main(["run", "--json", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 1
 
     results = json.loads(capsys.readouterr().out)["studies"]
     assert [r["status"] for r in results] == ["error", "error"]
@@ -874,7 +966,7 @@ def test_run_reports_simulator_failure_with_output(monkeypatch, tmp_path, capsys
     monkeypatch.setenv("NGSPICE_EXE", str(exe))
     config_path = write_config(tmp_path, divider_config([op_study()]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     out = capsys.readouterr().out
     assert "could not complete" in out and "singular matrix" in out
@@ -883,7 +975,7 @@ def test_run_reports_simulator_failure_with_output(monkeypatch, tmp_path, capsys
 # --- component params (set parameters on a component) ---
 
 CLK_DIR = Path(__file__).parent / "assets" / "clk_pulse"
-CLK_NETLIST = CLK_DIR / "clk_pulse.cir"
+CLK_NETLIST = CLK_DIR / "_spice" / "clk_pulse.cir"
 CLK_SCHEMATIC = CLK_DIR / "clk_pulse.kicad_sch"
 
 
@@ -913,7 +1005,7 @@ def _prepared_text(parameters: list[dict]) -> str:
 def test_run_rejects_malformed_params_entries(tmp_path, capsys, entry):
     config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -952,7 +1044,7 @@ def test_params_only_study_runs_and_is_isolated_per_study(tmp_path, capsys, clk_
         tmp_path, clk_config([study("low", "0.1"), study("high", "0.9")], clk_project), "clk.json"
     )
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     results = {s["id"]: s["probes"]["voltage"]["/SHIFTED"] for s in json.loads(capsys.readouterr().out)["studies"]}
     assert results["low"] != pytest.approx(results["high"])
@@ -970,7 +1062,7 @@ def test_editing_layer_rejection_names_ref_and_param_and_is_isolated(tmp_path, c
         ),
     )
 
-    assert main(["run", "--json", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 1
 
     studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
     assert studies["ok"]["status"] == "ok"
@@ -991,7 +1083,7 @@ def test_simulator_rejection_of_setting_is_reported_for_that_study(tmp_path, cap
     good = {"id": "good", "name": "good", "type": "op", "probes": ["/SHIFTED"], "sources": CLK_RAILS}
     config_path = write_config(tmp_path, clk_config([bad, good], clk_project), "clk.json")
 
-    assert main(["run", "--json", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 1
 
     studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
     assert studies["good"]["status"] == "ok"
@@ -1036,7 +1128,7 @@ def test_dc_only_entry_is_accepted_and_changes_result(tmp_path, capsys):
     config = divider_config([op_study(probes=["/Vout"], parameters=[{"ref": "V1", "DC": "10"}])])
     config_path = write_config(tmp_path, config)
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     assert json.loads(capsys.readouterr().out)["studies"][0]["probes"]["voltage"]["/Vout"] == pytest.approx(5.0)
 
@@ -1045,7 +1137,7 @@ def test_dc_only_entry_is_accepted_and_changes_result(tmp_path, capsys):
 def test_run_rejects_malformed_dc_ac(tmp_path, capsys, entry):
     config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1059,7 +1151,7 @@ def test_dc_on_a_resistor_fails_only_that_study(tmp_path, capsys):
     ])
     config_path = write_config(tmp_path, config)
 
-    assert main(["run", "--json", str(config_path)]) != 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) != 0
 
     out = capsys.readouterr().out
     assert "R1" in out and "dc" in out
@@ -1088,8 +1180,8 @@ def test_export_netlist_command(tmp_path, monkeypatch, capsys, divider_copy):
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     schematic = divider_copy / "basic_R_divider.kicad_sch"
     assert main(["export-netlist", str(schematic)]) == 0
-    assert capsys.readouterr().out.strip() == f"Exported {schematic.with_suffix('.cir')}"
-    assert "R2 /Vout 0 30k" in schematic.with_suffix(".cir").read_text()
+    assert capsys.readouterr().out.strip() == f"Exported {divider_copy / '_spice' / 'basic_R_divider.cir'}"
+    assert "R2 /Vout 0 30k" in (divider_copy / "_spice" / "basic_R_divider.cir").read_text()
 
 
 def test_export_netlist_command_failure(tmp_path, monkeypatch, capsys, divider_copy):
@@ -1108,9 +1200,9 @@ def test_run_exports_netlist_first(tmp_path, monkeypatch, capsys, divider_copy, 
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     if first_export:
-        (divider_copy / "basic_R_divider.cir").unlink()
+        (divider_copy / "_spice" / "basic_R_divider.cir").unlink()
     config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
-    assert main(["run", "--export-netlist", str(config)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--export-netlist", str(config)]) == 0
     out = capsys.readouterr().out
     assert _parse_voltage_line(out.splitlines()[1]) == pytest.approx(3.75)  # R2 30k: the new netlist
 
@@ -1121,7 +1213,7 @@ def test_run_stops_when_export_fails(tmp_path, monkeypatch, capsys, divider_copy
     calls = []
     monkeypatch.setattr(cli, "run_study", lambda *a, **k: calls.append(a))
     config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
-    assert main(["run", "--export-netlist", str(config)]) != 0
+    assert main(["run", "--output-dir", str(tmp_path), "--export-netlist", str(config)]) != 0
     assert "kicad-cli was not found" in capsys.readouterr().err
     assert calls == []
 
@@ -1133,7 +1225,7 @@ def test_run_without_flag_does_not_export(tmp_path, monkeypatch, capsys, divider
     calls = tmp_path / "calls.txt"
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
     config = write_config(divider_copy, {"project": "basic_R_divider.kicad_sch", "studies": [op_study()]})
-    assert main(["run", str(config)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(config)]) == 0
     assert not calls.exists()
     assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.5)
 
@@ -1141,7 +1233,7 @@ def test_run_without_flag_does_not_export(tmp_path, monkeypatch, capsys, divider
 # --- model parameters (set parameters on a .model card) ---
 
 ATT_DIR = Path(__file__).parent / "assets" / "attenuverters"
-ATT_NETLIST = ATT_DIR / "attenuverters.cir"
+ATT_NETLIST = ATT_DIR / "_spice" / "attenuverters.cir"
 ATT_SCHEMATIC = ATT_DIR / "attenuverters.kicad_sch"
 
 
@@ -1175,7 +1267,7 @@ def _model_line(text: str, name: str) -> str:
 def test_run_rejects_malformed_model_entries(tmp_path, capsys, entry):
     config_path = write_config(tmp_path, divider_config([op_study(parameters=[entry])]))
 
-    assert main(["run", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), str(config_path)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1241,7 +1333,7 @@ def test_attenuverters_config_wiper_study_differs_from_nominal(tmp_path, capsys,
     config["project"] = str(att_project)
     config_path = write_config(tmp_path, config, "att.json")
 
-    assert main(["run", "--json", str(config_path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 0
 
     studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
     assert studies["nominal"]["status"] == studies["wiper_low"]["status"] == "ok"
@@ -1263,7 +1355,7 @@ def test_unknown_model_fails_only_that_study(tmp_path, capsys, att_project):
     ]}
     config_path = write_config(tmp_path, config, "att.json")
 
-    assert main(["run", "--json", str(config_path)]) == 1
+    assert main(["run", "--output-dir", str(tmp_path), "--json", str(config_path)]) == 1
 
     studies = {s["id"]: s for s in json.loads(capsys.readouterr().out)["studies"]}
     assert studies["bad"]["status"] == "error" and "__RV9" in studies["bad"]["error"]
@@ -1325,7 +1417,7 @@ def _capture_runs(monkeypatch) -> list:
 
 def test_study_on_a_sheet_uses_its_netlist(hier_copy, monkeypatch):
     runs = _capture_runs(monkeypatch)
-    (hier_copy / "hier.amp.bias.cir").write_text(".title x\n.end\n")
+    (hier_copy / "_spice" / "hier.amp.bias.cir").write_text(".title x\n.end\n")
     studies = [_sheet_study("whole"), _sheet_study("bias", "/amp/bias/"), _sheet_study("short", "amp/bias")]
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
     assert main(["run", str(config)]) == 0
@@ -1381,13 +1473,13 @@ def test_run_exports_each_sheet_once(tmp_path, hier_copy, monkeypatch, capsys):
     runs = _capture_runs(monkeypatch)
     calls = tmp_path / "calls.txt"
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
-    (hier_copy / "hier.cir").unlink()
+    (hier_copy / "_spice" / "hier.cir").unlink()
     studies = [_sheet_study("a1", "/amp/"), _sheet_study("whole"), _sheet_study("a2", "/amp")]
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
-    assert main(["run", "--export-netlist", str(config)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), "--export-netlist", str(config)]) == 0
     exports = calls.read_text().splitlines()
     assert len(exports) == 2
-    assert (hier_copy / "hier.cir").is_file() and (hier_copy / "hier.amp.cir").is_file()
+    assert (hier_copy / "_spice" / "hier.cir").is_file() and (hier_copy / "_spice" / "hier.amp.cir").is_file()
     assert [name for _, name in runs] == ["hier.amp.cir", "hier.cir", "hier.amp.cir"]
 
 
@@ -1397,7 +1489,7 @@ def test_run_stops_when_a_sheet_does_not_resolve(tmp_path, hier_copy, monkeypatc
     runs = _capture_runs(monkeypatch)
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [_sheet_study("x", "/nope/")]})
-    assert main(["run", "--export-netlist", str(config)]) != 0
+    assert main(["run", "--output-dir", str(tmp_path), "--export-netlist", str(config)]) != 0
     assert "nope" in capsys.readouterr().err
     assert runs == []
 
@@ -1407,7 +1499,7 @@ def test_export_netlist_command_with_sheet(tmp_path, hier_copy, monkeypatch, cap
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     assert main(["export-netlist", str(hier_copy / "hier.kicad_sch"), "--sheet", "/amp/bias/"]) == 0
-    written = hier_copy / "hier.amp.bias.cir"
+    written = hier_copy / "_spice" / "hier.amp.bias.cir"
     assert capsys.readouterr().out.strip() == f"Exported {written}"
     assert written.is_file()
 
@@ -1416,7 +1508,7 @@ def test_export_netlist_command_with_sheet(tmp_path, hier_copy, monkeypatch, cap
 def test_real_export_netlist_command_with_sheet(hier_copy, monkeypatch, capsys):
     monkeypatch.delenv("KICAD_CLI", raising=False)
     assert main(["export-netlist", str(hier_copy / "hier.kicad_sch"), "--sheet", "/amp/bias/"]) == 0
-    text = (hier_copy / "hier.amp.bias.cir").read_text()
+    text = (hier_copy / "_spice" / "hier.amp.bias.cir").read_text()
     assert "R6 /BIAS" in text and "_NO_NET_" not in text
 
 

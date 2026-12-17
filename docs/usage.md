@@ -17,7 +17,7 @@ kicadspice run study.json
 kicadspice run --study "DC analysis" study.json   # run every study with this name
 kicadspice run --study-id dc study.json            # run only the study with this id
 kicadspice run --json study.json       # write results as JSON instead of text
-kicadspice run --output-dir out study.json   # write tran CSV output to out/
+kicadspice run --output-dir out study.json   # write tran CSV output to out/ (default: _spice/data/)
 kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
 ```
 
@@ -50,10 +50,11 @@ text, edited in the web UI; the command ignores it.
 `"probes": ["/Vout"]`, still works and means voltage probes only; the web UI
 rewrites it in the object form the next time it saves the config.
 
-`project` is resolved to its netlist by convention: the same directory, with
-the schematic's extension swapped for `.cir` (e.g. `basic_R_divider.kicad_sch`
-resolves to `basic_R_divider.cir` alongside it). Each study adds `.op` to an
-isolated temporary copy of that netlist, leaving the supplied file unchanged.
+`project` is resolved to its netlist by convention: the `_spice` folder in the
+schematic's directory, with the schematic's extension swapped for `.cir` (e.g.
+`basic_R_divider.kicad_sch` resolves to `_spice/basic_R_divider.cir`). Each study
+adds `.op` to an isolated temporary copy of that netlist, leaving the supplied
+file unchanged. See [Project layout](#project-layout).
 
 Every requested study runs and reports independently: a failure in one study
 does not prevent others from running. The command exits with a nonzero status
@@ -104,14 +105,60 @@ the named terminal. A source that powers the circuit therefore reads negative:
 in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10kΩ resistors), `I(R1)` is
 250µA and `I(V1)` is −250µA.
 
+## Project layout
+
+Everything kicadspice generates goes in one `_spice/` folder beside the schematic,
+so only the config sits next to the `.kicad_pro`:
+
+```
+my-project/
+    my-project.kicad_pro
+    my-project.kicad_sch
+    my-project.json          # kicadspice config (edited by the web UI)
+    _spice/
+        my-project.cir       # exported netlist (and my-project.<sheet>.cir)
+        data/                # `kicadspice run` output: CSV, Parquet
+        lib/                 # optional: your libraries, referenced as lib/x.lib
+```
+
+kicadspice creates `_spice/` when it exports a netlist and `_spice/data/` when it
+runs studies. It never creates `_spice/lib/` or a `.gitignore`. Web UI results
+stay in the server's scratch folder, not in `_spice/`.
+
+To keep the generated files out of git but keep libraries you put in `lib/`,
+add these two lines to the project's `.gitignore` (a plain `_spice/` pattern
+excludes the folder itself, and git cannot re-include a file inside an excluded
+folder):
+
+```
+_spice/*
+!_spice/lib/
+```
+
+To share model libraries between projects, keep them in a folder outside the
+repository and reference them through a KiCad path variable (Preferences ›
+Configure Paths), for example `SPICE_MODELS` set to `~/spice-models`, used as
+`${SPICE_MODELS}/opamp.lib` in a symbol's `Sim.Library` field. (`~/spice-models`
+is only an example. Don't call the variable `SPICE_LIB_DIR`: ngspice reads that
+environment variable for its own files.) The **Export netlist** button and
+`kicadspice export-netlist` use `kicad-cli`, which expands these variables from
+your KiCad settings just as the schematic editor does (checked with KiCad 9.0.9),
+so the exported `.include` is an absolute path.
+
+**Netlists from older versions** were written beside the schematic
+(`my-project.cir`). kicadspice no longer reads them: it reports the netlist as
+missing, names the old file and says to export again or move it into `_spice/`.
+Old files are never changed or deleted. `kicadspice run` used to write its CSV
+files beside the config; pass `--output-dir` with the config's folder to get that back.
+
 ## Exporting the Netlist
 
-kicadspice simulates `<name>.cir`, the SPICE netlist beside the schematic. You
-can export it from the KiCad schematic editor (File › Export › Netlist ›
+kicadspice simulates `_spice/<name>.cir`, the SPICE netlist in the `_spice`
+folder beside the schematic. You can export it from the KiCad schematic editor (File › Export › Netlist ›
 SPICE), or let kicadspice run KiCad's command-line tool to do it:
 
 ```bash
-kicadspice export-netlist basic_R_divider.kicad_sch    # writes basic_R_divider.cir
+kicadspice export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_divider.cir
 kicadspice run --export-netlist study.json             # export the project's netlist, then run
 ```
 
@@ -120,8 +167,8 @@ kicadspice run --export-netlist study.json             # export the project's ne
   need it.
 * The export runs `kicad-cli sch export netlist --format spice`, so the netlist
   is the same as the editor's export (including absolute `.include` paths). It
-  **replaces** the existing `.cir`, as KiCad does, so hand edits to the netlist
-  are lost. The new file is written under a temporary name and renamed into
+  **replaces** the existing `_spice/<name>.cir`, as KiCad does, so hand edits to
+  the netlist are lost. `_spice/` is created when it is missing. The new file is written under a temporary name and renamed into
   place, so a failed export leaves the previous netlist untouched and prints
   kicad-cli's message.
 * `run --export-netlist` stops without running any study if the export fails.
@@ -154,7 +201,7 @@ design.
 ```
 
 ```bash
-kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes slew.dut.cir
+kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes _spice/slew.dut.cir
 kicadspice run --export-netlist study.json                 # exports each study's netlist once, then runs
 ```
 
@@ -165,9 +212,9 @@ kicadspice run --export-netlist study.json                 # exports each study'
   Global labels and power nets keep their names. Probes, parameters and
   sources use the sheet's names, and the sheet's ports become nets you drive
   with test harness sources.
-* The netlist sits beside the root schematic, named after the path:
-  `/dut/` of `slew.kicad_sch` is `slew.dut.cir`, and `/amp/bias/` is
-  `<root>.amp.bias.cir`. Characters other than letters, digits, `-` and `_` in
+* The netlist sits in the root schematic's `_spice` folder, named after the path:
+  `/dut/` of `slew.kicad_sch` is `_spice/slew.dut.cir`, and `/amp/bias/` is
+  `_spice/<root>.amp.bias.cir`. Characters other than letters, digits, `-` and `_` in
   a sheet name become `_`.
 * Sheets inside the sheet are included. A sheet file placed more than once has
   one hierarchical path per placement, each with its own references.
@@ -188,27 +235,36 @@ kicadspice run --export-netlist study.json                 # exports each study'
 ### Library paths
 
 A relative `.include` or `.lib` path in the netlist is resolved against the
-netlist's folder, so a netlist containing `.include "jellybean.lib"` finds
-`jellybean.lib` beside it; `.include "models/local.lib"` finds the file in the
-`models` subfolder. Absolute paths and KiCad project variables such as
-`${KIPRJMOD}` (expanded when KiCad exports the netlist) work unchanged. Runs
-still write their working files to a private temporary folder, not to the
-project.
+netlist's folder, which is `_spice/`. So `.include "lib/local.lib"` finds
+`_spice/lib/local.lib`, and `.include "lib/models/local.lib"` finds
+`_spice/lib/models/local.lib`. A file beside the schematic is not found by a
+relative path. Absolute paths and KiCad path variables such as `${KIPRJMOD}`
+(expanded when KiCad exports the netlist) work unchanged. KiCad writes the path
+of a `Sim.Library` field into the netlist as an absolute path, so only
+hand-written relative includes depend on `_spice/`. Runs still write their
+working files to a private temporary folder, not to the project.
+
+A relative `.include` inside an included library is looked up in that library's
+folder first (checked with ngspice 47): with `.include "lib/nested.lib"` in the
+netlist and `.include "models/inner.lib"` in `nested.lib`, ngspice finds
+`_spice/lib/models/inner.lib`, and failing that `_spice/models/inner.lib`.
 
 If ngspice can't find a library, the study reports an error such as:
 
 ```
 ngspice could not find the library file(s): jellybean.lib. Relative .include/.lib
-paths are resolved against /path/to/project. Put the file(s) there, or reference
-them by an absolute path or a KiCad project variable (e.g. ${KIPRJMOD}) in the
-symbol's Sim.Library field and re-export the netlist.
+paths are resolved against /path/to/project/_spice. Put the file(s) there or in its
+lib/ sub-folder (e.g. /path/to/project/_spice/lib) and reference them relative to
+the netlist (e.g. lib/<file>), or reference them by an absolute path or a KiCad
+path variable (e.g. ${KIPRJMOD}, or a user path variable) in the symbol's
+Sim.Library field and re-export the netlist.
 Simulator output:
 ...
 ```
 
-Copy the file into that folder, or point the symbol's `Sim.Library` field at
+Copy the file into `_spice/lib/`, or point the symbol's `Sim.Library` field at
 it and re-export the netlist. Relative file names written by a `.control` block
-(such as `write out.raw`) are written to the netlist's folder.
+(such as `write out.raw`) are written to `_spice/`.
 
 ## Simulator Settings
 
@@ -309,8 +365,9 @@ If two probes in one run would get the same file name (two studies named
 `check_tran__out_a1.csv` and `check_tran__out_b2.csv` for ids `a1` and `b2`.
 Run with `--study-id a1` alone, the name is `check_tran__out.csv`.
 
-By default, CSV files are written to the configuration file's directory. Use
-`--output-dir <dir>` to write them elsewhere instead:
+By default, CSV files are written to `_spice/data/` in the project schematic's
+directory, which is created if needed. Use `--output-dir <dir>` to write them
+elsewhere instead (that directory is created, and no `_spice/data/` is):
 
 ```bash
 kicadspice run --output-dir ./results study.json
@@ -406,7 +463,7 @@ their own outcome, and the command exits with a nonzero status.
 
 An entry may instead (or also) carry `params`, an object of parameter names to
 settings, for elements defined by parameters rather than a single value — e.g.
-the potentiometer `XRV1` in `clk_pulse.cir`:
+the potentiometer `XRV1` in `clk_pulse.cir` (in `_spice/`):
 
 ```json
 "parameters": [{"ref": "XRV1", "params": {"POS": "0.3"}}]
@@ -1065,7 +1122,7 @@ In the UI:
    left out when saving. The entry's restore and delete buttons appear at the
    right of its target when you hover over it or tab to them. Drag an entry by its
    `::` handle to reorder it, or focus the handle and press the up or down arrow
-   key. If the `<name>.cir` netlist has not been exported yet, names are free text.
+   key. If the `_spice/<name>.cir` netlist has not been exported yet, names are free text.
    The **Copy parameters from…** icon merges another study's entries into this one; an
    entry for the same ref, model or `.param` name (any case) clashes, and you
    choose Skip or Overwrite (replaced in place).
@@ -1128,11 +1185,13 @@ In the UI:
    values are saved as loaded. A value the UI does not offer is shown as
    `custom: <value>`, and saving it reports the validation error. Runs use
    the saved config, so a run started after a settings edit saves first.
-6. **Export netlist** in the header re-exports the project's `.cir` with
-   kicad-cli. The UI re-checks the netlist every 5 seconds while the page is
+6. **Export netlist** in the header re-exports the project's `_spice/<name>.cir` with
+   kicad-cli (creating `_spice/` if needed). The UI re-checks the netlist every 5 seconds while the page is
    visible, and when the window regains focus. When the netlist is missing, or
    the schematic was saved after it, a banner says so and the button is
-   highlighted. Nothing is exported until you click. After an export the
+   highlighted. If an old netlist of the same name sits beside the schematic,
+   the banner names it and says netlists now live in `_spice/` (export again, or
+   move it there). Nothing is exported until you click. After an export the
    net and component pickers reload, and unsaved edits are kept. Without
    kicad-cli the button is disabled and its tooltip says why (set
    `KICAD_CLI` to point at it).

@@ -22,6 +22,8 @@ EXPORT_TIMEOUT = 60.0
 VERSION_TIMEOUT = 5.0
 OUTPUT_TAIL_LINES = 20
 TEMP_SUFFIX = ".kicadspice-tmp"
+# Sub-folder of the project schematic's directory that holds everything kicadspice generates.
+SPICE_DIR = "_spice"
 # Temporary schematic copies made while a sheet is exported; kicad-cli only loads names ending in .kicad_sch.
 SCHEMATIC_TEMP_SUFFIX = TEMP_SUFFIX + ".kicad_sch"
 NOT_FOUND = "kicad-cli was not found; install KiCad 8 or later, or set KICAD_CLI to its path."
@@ -77,8 +79,9 @@ def export_netlist(
 ) -> Path:
     """Export ``schematic``'s SPICE netlist, or that of the sheet at hierarchical path ``sheet``, and return it.
 
-    The default target is ``sheet_netlist_path(schematic, sheet)``: ``<name>.cir`` beside the schematic
-    for the whole design. kicad-cli writes a hidden temporary file in the same directory, which then
+    The default target is ``sheet_netlist_path(schematic, sheet)``: ``_spice/<name>.cir`` in the
+    schematic's directory for the whole design; ``_spice/`` is created when missing. kicad-cli writes a
+    hidden temporary file in the same directory as the target, which then
     replaces the target in one rename, so the target is always either the complete old or the complete
     new netlist. On any failure the temporary files are removed and the target is left as it was.
 
@@ -101,6 +104,7 @@ def export_netlist(
 
 def _run_export(executable: str, source: Path, label: str, target: Path, timeout: float) -> Path:
     """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors."""
+    target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".{target.name}{TEMP_SUFFIX}")
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(source)]
     try:
@@ -142,13 +146,36 @@ def canonical_sheet_path(sheet: str | None) -> str:
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
 
-def sheet_netlist_path(schematic: Path, sheet: str | None = None) -> Path:
-    """Where the netlist of ``sheet`` (the whole design when empty) of ``schematic`` is written."""
-    schematic = Path(schematic)
+def _netlist_name(schematic: Path, sheet: str | None) -> str:
     names = sheet_names(sheet)
-    if not names:
-        return schematic.with_suffix(".cir")
-    return schematic.with_name(schematic.stem + "".join("." + _UNSAFE.sub("_", name) for name in names) + ".cir")
+    return schematic.stem + "".join("." + _UNSAFE.sub("_", name) for name in names) + ".cir"
+
+
+def sheet_netlist_path(schematic: Path, sheet: str | None = None) -> Path:
+    """Where the netlist of ``sheet`` (the whole design when empty) of ``schematic`` is written.
+
+    It is ``_spice/<stem>.cir`` or ``_spice/<stem>.<sheet names>.cir`` in the schematic's directory.
+    """
+    schematic = Path(schematic)
+    return schematic.parent / SPICE_DIR / _netlist_name(schematic, sheet)
+
+
+def legacy_netlist_path(schematic: Path, sheet: str | None = None) -> Path:
+    """Where netlists were kept before the ``_spice`` folder: the same name, beside the schematic."""
+    schematic = Path(schematic)
+    return schematic.parent / _netlist_name(schematic, sheet)
+
+
+def missing_netlist_message(netlist: Path, schematic: Path, sheet: str | None = None) -> str:
+    """``netlist`` does not exist; names an old netlist beside the schematic when there is one."""
+    message = f"{netlist} does not exist."
+    legacy = legacy_netlist_path(schematic, sheet)
+    if legacy.is_file():
+        message += (
+            f" Found {legacy} beside the schematic: netlists now live in the {SPICE_DIR} folder."
+            f" Export the netlist again, or move {legacy.name} into {SPICE_DIR}/."
+        )
+    return message
 
 
 @dataclass

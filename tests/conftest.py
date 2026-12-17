@@ -28,3 +28,13 @@ def sallen_project(tmp_path):
     schematic = localized_project(ASSETS_DIR / "sallen_key", tmp_path / "sallen_key_project", "sallen_key", library)
     shutil.copy(ASSETS_DIR / "sallen_key" / "sallen_key.json", schematic.with_suffix(".json"))
     return schematic
+
+
+@pytest.fixture(autouse=True)
+def assets_stay_clean():
+    """Fail a test that leaves run output (`_spice/data/`) in the checked-in assets; tests use --output-dir or a copy."""
+    yield
+    stray = sorted(ASSETS_DIR.glob("*/_spice/data"))
+    for folder in stray:
+        shutil.rmtree(folder)
+    assert not stray, f"test wrote run output into the assets: {[str(p.relative_to(ASSETS_DIR)) for p in stray]}"

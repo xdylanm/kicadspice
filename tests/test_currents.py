@@ -15,8 +15,10 @@ from kicadspice.web.server import create_app
 from tests.support import ngspice_major_version
 
 ASSETS = Path(__file__).parent / "assets"
-DIVIDER_NETLIST = ASSETS / "basic_R_divider" / "basic_R_divider.cir"
-BJT_NETLIST = ASSETS / "bjt_inverter" / "bjt_inverter.cir"
+DIVIDER_SCHEMATIC = ASSETS / "basic_R_divider" / "basic_R_divider.kicad_sch"
+DIVIDER_NETLIST = ASSETS / "basic_R_divider" / "_spice" / "basic_R_divider.cir"
+BJT_SCHEMATIC = ASSETS / "bjt_inverter" / "bjt_inverter.kicad_sch"
+BJT_NETLIST = ASSETS / "bjt_inverter" / "_spice" / "bjt_inverter.cir"
 _major = ngspice_major_version()
 needs_ngspice = pytest.mark.skipif(_major is None or _major < 47, reason="ngspice >= 47 is required")
 
@@ -64,7 +66,7 @@ def netlist(text: str = EVERY_TYPE) -> Netlist:
     return Netlist.from_text(text, dialect=Dialect.NGSPICE)
 
 
-def config(studies: list[dict], project: str = str(DIVIDER_NETLIST.with_suffix(".kicad_sch"))) -> dict:
+def config(studies: list[dict], project: str = str(DIVIDER_SCHEMATIC)) -> dict:
     return {"project": project, "studies": studies}
 
 
@@ -224,7 +226,7 @@ def test_unresolvable_entry_isolated_to_its_study(tmp_path, capsys):
     studies = [op({"current": ["X9"]}), {**op({"current": ["R1"]}), "id": "ok"}]
     path = tmp_path / "c.json"
     path.write_text(json.dumps(config(studies)))
-    assert main(["run", "--json", str(path)]) == 1
+    assert main(["run", "--json", "--output-dir", str(tmp_path), str(path)]) == 1
     bad, good = json.loads(capsys.readouterr().out)["studies"]
     assert bad["status"] == "error" and "X9" in bad["error"]
     assert good["probes"]["current"]["R1"] == pytest.approx(250e-6)
@@ -237,7 +239,7 @@ def test_unresolvable_entry_isolated_to_its_study(tmp_path, capsys):
 def test_text_output_labels_currents(tmp_path, capsys):
     path = tmp_path / "c.json"
     path.write_text(json.dumps(config([op({"voltage": ["/Vout"], "current": ["R1"]})])))
-    assert main(["run", str(path)]) == 0
+    assert main(["run", "--output-dir", str(tmp_path), str(path)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[1:] == ["/Vout: 2.5 V", "I(R1): 0.00025 A"]
 
@@ -249,8 +251,8 @@ def test_tran_csv_for_a_current(tmp_path, capsys):
         "analysis": {"tstep": 1e-8, "tstop": 5e-7},
     }
     path = tmp_path / "c.json"
-    path.write_text(json.dumps(config([study], str(BJT_NETLIST.with_suffix(".kicad_sch")))))
-    assert main(["run", "--json", str(path)]) == 0
+    path.write_text(json.dumps(config([study], str(BJT_SCHEMATIC))))
+    assert main(["run", "--json", "--output-dir", str(tmp_path), str(path)]) == 0
     written = json.loads(capsys.readouterr().out)["studies"][0]["probes"]
     assert written == {"voltage": {}, "current": {"Q1:c": str(tmp_path / "t_tran_I_Q1_c_.csv")}}
     assert (tmp_path / "t_tran_I_Q1_c_.csv").read_text().splitlines()[0] == "time,I(Q1:c)"

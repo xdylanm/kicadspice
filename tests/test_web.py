@@ -65,7 +65,7 @@ def test_api_rejects_escaping_path(client, tmp_path):
 
 def test_list_projects_flags(root):
     (root / "bjt_inverter" / "bjt_inverter.json").unlink()
-    (root / "bjt_inverter" / "bjt_inverter.cir").unlink()
+    (root / "bjt_inverter" / "_spice" / "bjt_inverter.cir").unlink()
     listing = {p["path"]: p for p in projects.list_projects(root)}
     assert listing[DIVIDER] == {"path": DIVIDER, "has_config": True, "has_netlist": True}
     bjt = listing["bjt_inverter/bjt_inverter.kicad_sch"]
@@ -225,7 +225,7 @@ def test_netlist_info_lists_each_net_once_as_written(root):
 
 
 def test_netlist_info_missing_netlist(root):
-    (root / "basic_R_divider" / "basic_R_divider.cir").unlink()
+    (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").unlink()
     info = projects.netlist_info(root, DIVIDER)
     assert info["available"] is False
     assert info["reason"]
@@ -252,7 +252,7 @@ def test_netlist_info_without_models(root):
 
 
 def test_netlist_info_unavailable_has_no_models(root):
-    (root / "basic_R_divider" / "basic_R_divider.cir").unlink()
+    (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").unlink()
     assert "models" not in projects.netlist_info(root, DIVIDER)
 
 
@@ -263,7 +263,8 @@ def _brace_project(tmp_path: Path) -> str:
     folder = tmp_path / "brace"
     folder.mkdir()
     (folder / "brace.kicad_sch").write_text("")
-    (folder / "brace.cir").write_text("t\nV1 a 0 1\n.param rr=1\nXRV1 a b c POT R={2*rr} POS=0.5u\nR1 a b 1k\n.subckt POT a b c R=1 POS=0.5\nR1 a b {R}\n.ends\n.end\n")
+    (folder / "_spice").mkdir()
+    (folder / "_spice" / "brace.cir").write_text("t\nV1 a 0 1\n.param rr=1\nXRV1 a b c POT R={2*rr} POS=0.5u\nR1 a b 1k\n.subckt POT a b c R=1 POS=0.5\nR1 a b {R}\n.ends\n.end\n")
     return "brace/brace.kicad_sch"
 
 
@@ -287,14 +288,14 @@ def test_netlist_info_brace_settings_keep_braces(tmp_path):
 
 def test_netlist_info_duplicate_params_first_wins(tmp_path):
     relative = _brace_project(tmp_path)
-    (tmp_path / "brace" / "brace.cir").write_text("t\nXRV1 a b c POT R=1k r=2k POS=3\n.model M d( Is=1 is=2 )\n.end\n")
+    (tmp_path / "brace" / "_spice" / "brace.cir").write_text("t\nXRV1 a b c POT R=1k r=2k POS=3\n.model M d( Is=1 is=2 )\n.end\n")
     params = projects.netlist_info(tmp_path, relative)["params"]
     assert params["components"]["XRV1"] == {"R": "1k", "POS": "3"}
     assert params["models"]["M"] == {"Is": "1"}
 
 
 def test_netlist_info_unavailable_has_no_params(root):
-    (root / "basic_R_divider" / "basic_R_divider.cir").unlink()
+    (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").unlink()
     assert "params" not in projects.netlist_info(root, DIVIDER)
 
 
@@ -344,7 +345,7 @@ def test_netlist_info_without_param_defs(root):
 
 def test_netlist_info_param_defined_twice(tmp_path):
     relative = _brace_project(tmp_path)
-    (tmp_path / "brace" / "brace.cir").write_text("t\n.param n=2\nR1 a 0 1k\n.param N={2*m}\n.end\n")
+    (tmp_path / "brace" / "_spice" / "brace.cir").write_text("t\n.param n=2\nR1 a 0 1k\n.param N={2*m}\n.end\n")
     assert projects.netlist_info(tmp_path, relative)["param_defs"] == {"n": "{2*m}"}
 
 
@@ -361,7 +362,7 @@ def test_create_config_without_params_or_netlist_has_no_parameters(root):
     config_file(root).unlink()
     assert "parameters" not in projects.create_config(root, DIVIDER)["config"]["studies"][0]
     (root / "bjt_inverter" / "bjt_inverter.json").unlink()
-    (root / "bjt_inverter" / "bjt_inverter.cir").unlink()
+    (root / "bjt_inverter" / "_spice" / "bjt_inverter.cir").unlink()
     created = projects.create_config(root, "bjt_inverter/bjt_inverter.kicad_sch")
     assert "parameters" not in created["config"]["studies"][0]
 
@@ -1017,11 +1018,11 @@ def _age(path: Path, seconds: int) -> None:
 
 def test_netlist_status_states(root, client):
     schematic = root / DIVIDER
-    netlist = schematic.with_suffix(".cir")
+    netlist = schematic.parent / "_spice" / "basic_R_divider.cir"
     stamp = netlist.stat().st_mtime - 100
     os.utime(schematic, (stamp, stamp))
     status = client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()
-    assert status["status"] == "current" and status["netlist"] == "basic_R_divider/basic_R_divider.cir"
+    assert status["status"] == "current" and status["netlist"] == "basic_R_divider/_spice/basic_R_divider.cir"
     assert set(status["kicad_cli"]) >= {"available"}
     _age(netlist, 200)
     assert client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()["status"] == "stale"
@@ -1036,12 +1037,46 @@ def test_netlist_export_through_fake_cli(root, tmp_path, monkeypatch):
     client = TestClient(create_app(root))
     schematic = root / DIVIDER
     schematic.with_name("basic_R_divider.src.cir").write_text(".title new\nR1 VCC /Vout 1k\nR2 /Vout 0 1k\nV1 VCC 0 DC 5\n.end\n")
-    _age(schematic.with_suffix(".cir"), 100)
+    _age(schematic.parent / "_spice" / "basic_R_divider.cir", 100)
     response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
     assert response.status_code == 200
     assert response.json()["status"] == "current"
     assert response.json()["kicad_cli"] == {"available": True, "version": "9.9.9"}
-    assert "R1 VCC /Vout 1k" in schematic.with_suffix(".cir").read_text()
+    assert "R1 VCC /Vout 1k" in (schematic.parent / "_spice" / "basic_R_divider.cir").read_text()
+
+
+def test_netlist_status_with_only_an_old_netlist(root, client):
+    folder = root / "basic_R_divider"
+    (folder / "_spice" / "basic_R_divider.cir").rename(folder / "basic_R_divider.cir")
+    status = client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()
+    assert status["status"] == "missing" and status["netlist"] == "basic_R_divider/_spice/basic_R_divider.cir"
+    assert status["legacy"] == "basic_R_divider/basic_R_divider.cir"
+    projects_listing = {p["path"]: p for p in client.get("/api/projects").json()}
+    assert projects_listing[DIVIDER]["has_netlist"] is False
+    info = client.get("/api/projects/netlist", params={"path": DIVIDER}).json()
+    assert info["available"] is False and "basic_R_divider.cir" in info["reason"] and "_spice" in info["reason"]
+    assert str(folder / "basic_R_divider.cir") in info["reason"]
+
+
+def test_netlist_status_without_any_netlist_has_no_legacy(root, client):
+    (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").unlink()
+    status = client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()
+    assert status["status"] == "missing" and "legacy" not in status
+    info = client.get("/api/projects/netlist", params={"path": DIVIDER}).json()
+    assert info["available"] is False and "beside the schematic" not in info["reason"]
+
+
+def test_netlist_export_creates_the_spice_folder(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    client = TestClient(create_app(root))
+    folder = root / "basic_R_divider"
+    shutil.rmtree(folder / "_spice")
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 200
+    assert response.json()["status"] == "current" and "legacy" not in response.json()
+    assert [p.name for p in (folder / "_spice").iterdir()] == ["basic_R_divider.cir"]
 
 
 def test_netlist_export_failure_keeps_netlist(root, tmp_path, monkeypatch):
@@ -1049,7 +1084,7 @@ def test_netlist_export_failure_keeps_netlist(root, tmp_path, monkeypatch):
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, 'echo "Failed to load schematic"; exit 3\n')))
     client = TestClient(create_app(root))
-    netlist = (root / DIVIDER).with_suffix(".cir")
+    netlist = (root / DIVIDER).parent / "_spice" / "basic_R_divider.cir"
     before = netlist.read_bytes()
     response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
     assert response.status_code == 422 and "Failed to load schematic" in response.json()["error"]
@@ -1810,7 +1845,7 @@ AMP_NETLIST = ".title amp\nR7 GND /OUT 1k\nR1 /IN n1 10k\nV9 n1 0 DC 1\n.end\n"
 
 
 def test_pickers_follow_the_sheet(hier_root, client):
-    (hier_root / "hier" / "hier.amp.cir").write_text(AMP_NETLIST)
+    (hier_root / "hier" / "_spice" / "hier.amp.cir").write_text(AMP_NETLIST)
     amp = client.get("/api/projects/netlist", params={"path": HIER, "sheet": "/amp/"}).json()
     assert amp["available"] and "/OUT" in amp["nets"] and "/amp/OUT" not in amp["nets"]
     whole = client.get("/api/projects/netlist", params={"path": HIER}).json()
@@ -1819,12 +1854,20 @@ def test_pickers_follow_the_sheet(hier_root, client):
 
 def test_missing_sheet_netlist_unavailable(hier_root, client):
     info = client.get("/api/projects/netlist", params={"path": HIER, "sheet": "/amp/"}).json()
-    assert info["available"] is False and "hier.amp.cir" in info["reason"]
+    assert info["available"] is False and "hier.amp.cir" in info["reason"] and "beside the schematic" not in info["reason"]
+
+
+def test_old_sheet_netlist_named_in_the_unavailable_reason(hier_root, client):
+    (hier_root / "hier" / "hier.amp.cir").write_text(AMP_NETLIST)
+    info = client.get("/api/projects/netlist", params={"path": HIER, "sheet": "/amp/"}).json()
+    assert info["available"] is False and "_spice" in info["reason"] and "hier.amp.cir" in info["reason"]
+    status = client.get("/api/projects/netlist/status", params={"path": HIER, "sheet": "/amp/"}).json()
+    assert status["status"] == "missing" and status["legacy"] == "hier/hier.amp.cir"
 
 
 def test_sheet_status_and_problem(hier_root, client):
     status = client.get("/api/projects/netlist/status", params={"path": HIER, "sheet": "/amp/"}).json()
-    assert status["status"] == "missing" and status["netlist"] == "hier/hier.amp.cir" and "problem" not in status
+    assert status["status"] == "missing" and status["netlist"] == "hier/_spice/hier.amp.cir" and "problem" not in status
     bad = client.get("/api/projects/netlist/status", params={"path": HIER, "sheet": "/nope/"}).json()
     assert bad["status"] == "missing" and "nope" in bad["problem"]
 
@@ -1834,12 +1877,12 @@ def test_export_the_selected_sheet(hier_root, tmp_path, monkeypatch):
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     client = TestClient(create_app(hier_root))
-    whole = hier_root / "hier" / "hier.cir"
+    whole = hier_root / "hier" / "_spice" / "hier.cir"
     before = whole.read_bytes()
     response = client.post("/api/projects/netlist/export", json={"path": HIER, "sheet": "/amp/"})
     assert response.status_code == 200
-    assert response.json()["netlist"] == "hier/hier.amp.cir" and response.json()["status"] == "current"
-    assert (hier_root / "hier" / "hier.amp.cir").is_file()
+    assert response.json()["netlist"] == "hier/_spice/hier.amp.cir" and response.json()["status"] == "current"
+    assert (hier_root / "hier" / "_spice" / "hier.amp.cir").is_file()
     assert whole.read_bytes() == before
 
 
@@ -1865,7 +1908,7 @@ def test_run_uses_the_study_sheet(hier_root, client, monkeypatch):
     monkeypatch.setattr(
         projects, "run_study", lambda netlist, study, *a, **k: seen.append(Path(netlist).name) or {"status": "ok"}
     )
-    (hier_root / "hier" / "hier.amp.cir").write_text(AMP_NETLIST)
+    (hier_root / "hier" / "_spice" / "hier.amp.cir").write_text(AMP_NETLIST)
     config = {
         "project": "hier.kicad_sch",
         "studies": [{"id": "a", "name": "a", "type": "op", "probes": ["/OUT"], "sheet": "/amp/"}],
