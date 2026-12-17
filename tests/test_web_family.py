@@ -352,6 +352,14 @@ out.values = ["0.56234132519", "10", "2k", "0.05", "1e-9", "0.000123456", "-1.23
     assert out["values"] == ["0.562", "10", "2k", "0.05", "1e-9", "0.000123", "-1.235", "12.5", "1k, 0.562", "0.125"]
 
 
+def test_short_values_leave_expressions_whole(tmp_path):
+    # A plain number inside an expression's arguments is part of the expression, not a value of its own (#88).
+    out = _node(tmp_path, """
+out.values = ["{max(a, 0.12345)}", "{f(0.12345, b)}, 0.56234", "1k,0.56234"].map(M.shortValue);
+""")
+    assert out["values"] == ["{max(a, 0.12345)}", "{f(0.12345, b)}, 0.562", "1k,0.562"]
+
+
 def test_point_labels_shorten_long_values(tmp_path):
     ran = {"id": "s", "type": "ac", "sweep": [{"targets": [{"param": "n"}], "values": ["0.56234132519", "1"]}]}
     points = [{"point": 0, "values": {"n": "0.56234132519"}, "status": "ok", "run_id": "r0", "f0": 1, "f1": 10, "points": 5},

@@ -305,15 +305,32 @@ export function setItem(axis, row, column, text) {
   setRows(axis, rows);
 }
 
+// The parts of comma-separated text between its top-level commas, untrimmed: a comma inside `{…}`
+// or `(…)` belongs to its part, so `1k, {max(n,m)*1k}` is two parts. Brackets of either kind count
+// as one nesting depth, which never drops below 0, so a stray closer does not hide later commas.
+export function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0, start = 0;
+  const s = String(text ?? "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "{" || c === "(") depth++;
+    else if (c === "}" || c === ")") depth = Math.max(0, depth - 1);
+    else if (c === "," && depth === 0) { parts.push(s.slice(start, i)); start = i + 1; }
+  }
+  parts.push(s.slice(start));
+  return parts;
+}
+
 // A one-target list as one comma-separated text field: the items as displayValue shows them.
 export const listText = (axis) => (Array.isArray(axis.values) ? axis.values.map(displayValue).join(", ") : "");
 
-// Sets a one-target list from comma-separated text. Empty items are dropped; an item whose text is
+// Sets a one-target list from comma-separated text, split at its top-level commas. Empty items are dropped; an item whose text is
 // unchanged (it matches an item not yet used) keeps its saved value and type, and any other is saved
 // as itemFromText reads it.
 export function setListText(axis, text) {
   const pool = (Array.isArray(axis.values) ? axis.values : []).slice();
-  const items = String(text ?? "").split(",").map((t) => t.trim()).filter((t) => t !== "");
+  const items = splitTopLevel(text).map((t) => t.trim()).filter((t) => t !== "");
   axis.values = items.map((t) => {
     const i = pool.findIndex((v) => v !== undefined && displayValue(v) === t);
     if (i < 0) return itemFromText(t);

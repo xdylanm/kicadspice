@@ -346,6 +346,41 @@ console.log(JSON.stringify(out));
 
 
 @needs_node
+def test_split_top_level(tmp_path):
+    cases = ["1k, {max(n,m)*1k}, 4k", "{a, {b, c}}, d", "max(1,2), 3", "1}, 2, 3", "", "a,,b"]
+    got = _run(tmp_path, f"console.log(JSON.stringify({json.dumps(cases)}.map(m.splitTopLevel)));")
+    assert got == [
+        ["1k", " {max(n,m)*1k}", " 4k"],
+        ["{a, {b, c}}", " d"],
+        ["max(1,2)", " 3"],
+        ["1}", " 2", " 3"],  # a stray closer does not hide the commas after it
+        [""],
+        ["a", "", "b"],
+    ]
+
+
+@needs_node
+def test_list_text_keeps_commas_inside_expressions(tmp_path):
+    # Issue #88: a comma inside {...} is part of its item, and the shown text reads back the same.
+    body = """
+const a = {targets: [{param: "a"}], values: [1]};
+m.setListText(a, "1k, {max(n,m)*1k}, 4k");
+const out = [a.values, m.listText(a)];
+m.setListText(a, m.listText(a));
+out.push(a.values);
+m.setListText(a, "{if(x, 1, 2)}, {f(a,(b,c))},5");
+out.push(a.values);
+console.log(JSON.stringify(out));
+"""
+    assert _run(tmp_path, body) == [
+        ["1k", "{max(n,m)*1k}", "4k"],
+        "1k, {max(n,m)*1k}, 4k",
+        ["1k", "{max(n,m)*1k}", "4k"],
+        ["{if(x, 1, 2)}", "{f(a,(b,c))}", 5],
+    ]
+
+
+@needs_node
 def test_range_field_bad(tmp_path):
     body = """
 const t = [{param: "a"}];
