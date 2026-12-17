@@ -1157,7 +1157,7 @@ SPEC_ICONS = [
     "arrow_downward", "progress_activity", "check_circle", "error", "restore_page", "fit_screen", "width", "height", "download", "more_horiz",
     "drag_indicator", "vital_signs", "visibility", "visibility_off", "trip_origin", "splitscreen_right", "tune",
     "content_copy", "expand_circle_down", "expand_circle_up", "add_circle", "stop_circle", "playlist_play",
-    "check_box", "check_box_outline_blank",
+    "check_box", "check_box_outline_blank", "info",
 ]
 
 

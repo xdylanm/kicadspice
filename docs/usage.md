@@ -1074,7 +1074,7 @@ In the UI:
    delete button inserts a copy of the study right after it and selects it. The
    copy is named `<name> (copy)`, or `<name> (copy 2)`, `(copy 3)`, ... with the
    lowest free number (copying `X (copy)` gives `X (copy 2)`, never
-   `X (copy) (copy)`). It has the same type, analysis, probes, parameters, sweep
+   `X (copy) (copy)`). Like run and delete, it is disabled while a run is in progress. It has the same type, analysis, probes, parameters, sweep
    and sources but a new id, and starts unrun, unchecked and with an empty tab.
    It is an unsaved edit, like any other. The config panel edits the selected study:
    its name (which need not be unique) and an optional description. Click the

@@ -1543,6 +1543,8 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Study list entry: run | `play_circle` |
 | Study list entry: run the study's sweep | `playlist_play` |
 | Study list entry: cancel a running sweep | `stop_circle` |
+| Study list entry: copy the study | `content_copy` |
+| Analysis section of an `op` study: the operating-point note (not a control) | `info` |
 | Workspace tile: close; notice: dismiss | `close` |
 | Workspace tile: move up / move down | `arrow_upward` / `arrow_downward` |
 | Waveform tile side bar: Fit | `fit_screen` |
@@ -2556,10 +2558,10 @@ The menu SHALL be operable by keyboard: arrow keys move between entries, Enter c
 - **THEN** Parameters expands and shows the Skip / Overwrite / Cancel choice
 
 ### Requirement: Compact analysis inputs
-The Analysis section's first row SHALL hold only the Type select, captioned "Type" (see "Changing a study's analysis type"). Below it, the inputs of the study's type SHALL be laid out in a single row, each with its caption above it, in this order:
+The Analysis section's first row SHALL hold only the Type select, with its caption "Type" on the same line, to its left (see "Changing a study's analysis type"). Below it, the inputs of the study's type SHALL be laid out in a single row, each with its caption above it, in this order:
 - `tran`: `tstep`, `tstop`, `tstart`, then the UIC checkbox with its label beside it.
 - `ac`: the variation choice captioned "sweep", the points input with its variation-dependent caption, `fstart`, `fstop`.
-- `op`: no inputs; the note "The operating point uses the stimulus value at t = 0." is shown in their place.
+- `op`: no inputs; the note "The operating point uses the stimulus value at t = 0." is shown in their place, starting with the Material Symbols `info` icon, in the same font size as the captions, and clear of the Type select.
 
 When the panel is too narrow for one row, the inputs SHALL wrap onto further rows and SHALL keep their order and captions. Each input SHALL be sized for short SPICE values rather than stretched to the panel's width. The captions, placeholders, accessible names and saving behavior SHALL stay as specified in "Transient analysis editing" and "AC analysis editing".
 
@@ -3883,7 +3885,7 @@ No other field SHALL offer these suggestions, including fields that hold names (
 - **THEN** no suggestion list is shown
 
 ### Requirement: Copy a study
-Each study list entry SHALL have a copy button immediately before its delete button, showing the `content_copy` icon, with the tooltip and accessible name "Copy <study name>". Every study SHALL have one, whatever its type; a copy of a study the UI cannot edit is likewise read-only. The button SHALL stay enabled while studies are running or sweeping, including the copied study, since copying changes no result. Activating it SHALL NOT run the study and SHALL NOT need a confirmation.
+Each study list entry SHALL have a copy button immediately before its delete button, showing the `content_copy` icon, with the tooltip and accessible name "Copy <study name>". Every study SHALL have one, whatever its type; a copy of a study the UI cannot edit is likewise read-only. The button SHALL be disabled under the same conditions as the row's run and delete buttons: while a run or batch is in progress, or while that study is running or sweeping. Activating it SHALL NOT run the study and SHALL NOT need a confirmation.
 
 Copying SHALL insert a new study directly after the original in the study list and select it. The new study SHALL be a deep copy of the original's config (its type, analysis, description, sheet, probes, parameters, sweep, sources and any fields the UI does not edit), so that editing either study afterwards SHALL NOT change the other, except that:
 - it SHALL get a new `id`, generated as for an added study (see "Editing and running op and tran studies");
@@ -3919,9 +3921,9 @@ The copy SHALL NOT take the original's result, run status, sweep progress or che
 - **WHEN** study `B` has run, its tab holds waveform tiles and it is checked, and the user copies it
 - **THEN** `B (copy)` shows that it has not run, is unchecked, and its tab is empty, while `B` keeps its result, tiles and checked state
 
-#### Scenario: Copy while running
-- **WHEN** study `B`'s sweep is running and the user activates "Copy B"
-- **THEN** `B (copy)` is added and selected, and `B`'s sweep keeps running
+#### Scenario: Copy disabled while running
+- **WHEN** study `B`'s sweep is running
+- **THEN** the "Copy B" button is disabled, like "Delete B", and it is enabled again once the sweep ends
 
 #### Scenario: Saved copy runs
 - **WHEN** the user copies an `op` study and saves
