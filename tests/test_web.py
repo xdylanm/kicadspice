@@ -1957,3 +1957,66 @@ def test_sweep_range_error_comes_back_from_save(client, root):
     response = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": loaded["config"], "version": loaded["version"]})
     assert response.status_code == 422
     assert "points away from 'stop'" in response.json()["error"]
+
+
+# --- plot colour tokens: CSS and the PNG-export copy in plot.js ---
+
+STATIC = Path(__file__).parent.parent / "src" / "kicadspice" / "web" / "static"
+
+
+def _light_css_tokens():
+    import re
+
+    css = (STATIC / "app.css").read_text()
+    m = re.search(r":root\s*\{(.*?)\n\}", css, re.S)
+    assert m, "light :root block not found in app.css"
+    tokens = dict(re.findall(r"--(plot-[\w-]+):\s*(#[0-9a-fA-F]{6})", m.group(1)))
+    assert "plot-grid" in tokens, "--plot-grid not found in the light :root block"
+    return tokens
+
+
+def _light_js_tokens():
+    import re
+
+    js = (STATIC / "plot.js").read_text()
+    m = re.search(r"LIGHT_TOKENS\s*=\s*\{(.*?)\n\};", js, re.S)
+    assert m, "LIGHT_TOKENS literal not found in plot.js"
+    body = m.group(1)
+    tm = re.search(r"traces:\s*\[(.*?)\]", body, re.S)
+    assert tm, "LIGHT_TOKENS.traces not found in plot.js"
+    traces = re.findall(r"#[0-9a-fA-F]{6}", tm.group(1))
+    scalars = dict(re.findall(r"(\w+):\s*\"(#[0-9a-fA-F]{6})\"", body.replace(tm.group(0), "")))
+    return scalars, traces
+
+
+def test_light_tokens_match_css():
+    css = _light_css_tokens()
+    scalars, traces = _light_js_tokens()
+    names = ["bg", "grid", "axis", "text", "trace", "cursor", "ycursor", "crosshair"]
+    for name in names:
+        assert name in scalars, f"LIGHT_TOKENS.{name} missing"
+        assert scalars[name].lower() == css[f"plot-{name}"].lower(), name
+    assert len(traces) == 8
+    for i, colour in enumerate(traces):
+        assert colour.lower() == css[f"plot-trace-{i}"].lower(), f"traces[{i}]"
+
+
+def _luminance(hex_colour):
+    def channel(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(int(hex_colour[i:i + 2], 16)) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a, b):
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def test_light_grid_contrast():
+    css = _light_css_tokens()
+    grid_contrast = _contrast(css["plot-grid"], css["plot-bg"])
+    assert grid_contrast >= 1.4
+    assert grid_contrast < _contrast(css["plot-axis"], css["plot-bg"])

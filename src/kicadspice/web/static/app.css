@@ -3,7 +3,7 @@
   --accent: #2563eb; --accent-text: #ffffff; --ok: #15803d; --err: #b91c1c; --warn-bg: #fef3c7; --warn-text: #78350f;
   --row-hover: #e8ecf3; --row-selected: #dbe6fb; --chip: #e5e9f0;
   /* Light plot colours: keep in sync with LIGHT_TOKENS in plot.js (used for PNG export). */
-  --plot-bg: #ffffff; --plot-grid: #e6e9ee; --plot-axis: #9aa3b2; --plot-text: #4b5563; --plot-trace: #1d4ed8;
+  --plot-bg: #ffffff; --plot-grid: #cdd3dc; --plot-axis: #9aa3b2; --plot-text: #4b5563; --plot-trace: #1d4ed8;
   --plot-cursor: #c2410c; --plot-ycursor: #047857; --plot-crosshair: #6b7280;
   /* Trace palette, in trace order; the first is --plot-trace. Keep in sync with LIGHT_TOKENS.traces. */
   --plot-trace-0: #1d4ed8; --plot-trace-1: #db2777; --plot-trace-2: #ca8a04; --plot-trace-3: #7c3aed;
