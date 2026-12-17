@@ -2978,7 +2978,7 @@ The first row SHALL NOT show a separate point count. The label input SHALL keep 
 
 A disabled axis SHALL be shown dimmed, except for its drag handle, enable toggle, fold toggle and remove button. It SHALL keep its targets, values and position, and be saved with `"enabled": false`. Enabling it SHALL save it without `enabled` or with `"enabled": true`. Every edit in the section SHALL be an unsaved edit.
 
-**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the axis's second row. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, and one row per point, with a "+ point" row at its end. Each column SHALL be headed by the target's label input above its column name as read-only text. Each table row SHALL have a remove button.
+**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the axis's second row. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. Only a comma outside any `{…}` expression and outside any `(…)` SHALL separate items, so a comma inside an expression such as `{max(n,m)*1k}` SHALL stay part of its item, and committing the text the input shows SHALL give back the same items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, and one row per point, with a "+ point" row at its end. Each column SHALL be headed by the target's label input above its column name as read-only text. Each table row SHALL have a remove button.
 
 On an axis's second row, the mode picker SHALL be as tall as the inputs, and the range inputs SHALL share the row's width so that the rightmost ends where a list input would. A focused input or picker in the section SHALL be marked inside its own box, as in the dense tables (see the parameter grid), with no outer focus ring.
 
@@ -3027,6 +3027,10 @@ A list item the user has not edited SHALL be saved as it was loaded; in a comma-
 #### Scenario: Comma-separated list
 - **WHEN** axis 1 is a `list` and the user types `1, 2.2, 4.7k` in its values input and commits it
 - **THEN** the saved `values` are `[1, 2.2, "4.7k"]`
+
+#### Scenario: Comma inside an expression
+- **WHEN** axis 1 is a `list` and the user types `1k, {max(n,m)*1k}, 4k` in its values input and commits it
+- **THEN** the saved `values` are `["1k", "{max(n,m)*1k}", "4k"]`, and the input shows `1k, {max(n,m)*1k}, 4k`
 
 #### Scenario: Whole number required for num
 - **WHEN** the user types `2.5` in a `lin` axis's num input and leaves it
