@@ -98,7 +98,14 @@ export const Combo = {
   methods: {
     onInput(event) { this.hideTip(); this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
     onFocus() { this.typed = false; this.open = true; this.focusValue = this.modelValue; },
-    commit(text) { const was = this.focusValue; this.focusValue = text; this.$emit("commit", text, was); },
+    commit(text) {
+      const was = this.focusValue;
+      this.focusValue = text;
+      this.$emit("commit", text, was);
+      // A pick or Enter commits with focus still in the field, which raises no change event: say it is done,
+      // so the undo history ends the edit here (see app.js).
+      this.$nextTick(() => { const input = this.$el && this.$el.querySelector && this.$el.querySelector("input"); if (input) input.dispatchEvent(new Event("change", { bubbles: true })); });
+    },
     onBlur() { this.open = false; const text = this.text.trim(); this.draft = null; if (this.commitOnBlur && (text || this.commitEmpty)) this.commit(text); },
     pick(option) { this.draft = null; this.open = false; this.typed = false; this.active = -1; this.$emit("update:modelValue", option); this.commit(option); },
     onKey(event) {
@@ -816,6 +823,7 @@ export const ProbeTable = {
   props: { kind: { type: String, required: true }, title: { type: String, required: true },
     probes: { type: Array, default: () => [] }, options: { type: Array, default: () => [] }, placeholder: String },
   emits: ["edit"],
+  inject: { undoable: { default: () => (label, fn) => fn() } },
   data() { return { inserting: null, message: "" }; },
   methods: {
     cellName(probe) { return `${this.title} probe ${probe}`; },
@@ -840,7 +848,11 @@ export const ProbeTable = {
       const outcome = this.apply((list) => renameProbe(list, index, text), text);
       if (keep && (outcome === "changed" || outcome === "removed")) this.focusBlank();
     },
-    remove(index) { this.message = ""; this.apply((list) => { list.splice(index, 1); return "removed"; }); },
+    remove(index) {
+      this.message = "";
+      const probe = this.probes[index];
+      this.undoable(`remove probe ${this.kind === "current" ? "I" : "V"}(${probe})`, () => this.apply((list) => { list.splice(index, 1); return "removed"; }));
+    },
     append(text) { this.apply((list) => insertProbe(list, list.length, text), text); },
     openInsert(index) {
       this.message = "";
@@ -960,6 +972,7 @@ export const ParameterGrid = {
   components: { Combo, ExprInput, Icon, MenuButton },
   props: { entries: { type: Array, default: () => [] }, editors: { type: Object, required: true } },
   emits: ["edit"],
+  inject: { undoable: { default: () => (label, fn) => fn() } },
   // `focused`: the id of the entry holding focus (ids, not entries: data would hand back a proxy).
   data() { return { focused: null, message: "", drag: null }; },
   created() {
@@ -967,7 +980,11 @@ export const ParameterGrid = {
       container: () => this.$el,
       rows: () => [...this.$el.querySelectorAll(":scope > .pentry")],
       count: () => this.entries.length,
-      move: (from, to) => { let moved = false; this.$emit("edit", (list) => { moved = moveEntry(list, from, to); }); return moved; },
+      move: (from, to) => {
+        let moved = false;
+        this.undoable(`move entry ${String(targetOf(this.entries[from])).trim() || from + 1}`, () => this.$emit("edit", (list) => { moved = moveEntry(list, from, to); }));
+        return moved;
+      },
     });
   },
   beforeUnmount() { this.endDrag(); },
@@ -1081,15 +1098,19 @@ export const ParameterGrid = {
     setAc(entry, field, text) { setSettingAc(entry, field, text); },
     removeLine(entry, line) {
       this.message = "";
-      const before = this.editors.lineSnapshot(entry).filter((l) => l.name === line.name.toLowerCase());
-      removeSetting(entry, line);
-      this.editors.syncSweep(entry, before);
+      this.undoable(`remove setting ${line.name} of ${String(targetOf(entry)).trim() || "entry"}`, () => {
+        const before = this.editors.lineSnapshot(entry).filter((l) => l.name === line.name.toLowerCase());
+        removeSetting(entry, line);
+        this.editors.syncSweep(entry, before);
+      });
     },
     removeEntry(index) {
       this.message = "";
-      const before = this.editors.lineSnapshot(this.entries[index]);
-      this.$emit("edit", (list) => list.splice(index, 1));
-      this.editors.syncSweep(null, before);
+      this.undoable(`remove entry ${String(targetOf(this.entries[index])).trim() || index + 1}`, () => {
+        const before = this.editors.lineSnapshot(this.entries[index]);
+        this.$emit("edit", (list) => list.splice(index, 1));
+        this.editors.syncSweep(null, before);
+      });
     },
     // The add row: the picked suggestion's kind, else the netlist's, else a .param.
     addEntry(text) {
@@ -1224,7 +1245,7 @@ export const CopyPrompt = {
 
 // Editing behaviour for the selected study. `config`, `study`, `netlist` and `copyPrompt` are
 // refs owned by the App.
-export function useStudyEditors({ config, study, netlist, copyPrompt, functions }) {
+export function useStudyEditors({ config, study, netlist, copyPrompt, functions, undoable = (label, fn) => fn() }) {
   const nets = computed(() => (netlist.value && netlist.value.available ? netlist.value.nets : []));
   const components = computed(() => (netlist.value && netlist.value.available ? netlist.value.components : []));
   // Top-level models of the netlist: name as written -> parameter names on its card.
@@ -1305,41 +1326,18 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     return !v || sameParams(parameter.params, v);
   };
 
-  // Reset-only undo history: {parameter (the entry), before (copy of its params or undefined)}.
-  const resetHistory = [];
+  // Reset a part's or model's params, or a .param's value, to the netlist's: one undo step.
   function resetEntry(parameter) {
     if (isParamEntry(parameter)) {
       const value = paramDefValue(parameter.param);
       if (value === null || parameter.value === value) return;
-      resetHistory.push({ parameter: toRaw(parameter), before: parameter.value });
-      parameter.value = value;
+      undoable(`reset ${targetOf(parameter)}`, () => { parameter.value = value; });
       return;
     }
     const values = partValues(parameter);
     if (!values || sameParams(parameter.params, values)) return;
-    resetHistory.push({ parameter: toRaw(parameter), before: parameter.params ? { ...parameter.params } : undefined });
-    parameter.params = resetParams(values);
+    undoable(`reset ${targetOf(parameter)}`, () => { parameter.params = resetParams(values); });
   }
-  const clearResetHistory = () => { resetHistory.length = 0; };
-  function undoReset() {
-    while (resetHistory.length) {
-      const step = resetHistory.pop();
-      // Entries are compared unwrapped (toRaw) because the config holds reactive proxies.
-      const entries = ((config.value && config.value.studies) || []).flatMap((st) => st.parameters || []);
-      const entry = entries.find((p) => toRaw(p) === step.parameter);
-      if (!entry) continue; // its entry was removed
-      if (isParamEntry(entry)) entry.value = step.before;
-      else if (step.before === undefined) delete entry.params; else entry.params = step.before;
-      return true;
-    }
-    return false;
-  }
-  document.addEventListener("keydown", (event) => {
-    if (event.key.toLowerCase() !== "z" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
-    const t = event.target;
-    if (t && t.closest && (t.closest("input, textarea") || t.isContentEditable)) return;
-    if (undoReset()) event.preventDefault();
-  });
 
   // A probe table's edit: `fn` rewrites the kind's list (created, or upgraded from the list form, only now).
   function editProbes(kind, fn) { fn(editableProbes(study.value, kind)); }
@@ -1462,8 +1460,10 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     ? components.value.find((c) => sameName(c, "V" + source.name)) : undefined);
   const addSource = (name) => appendSource(study.value, name);
   function removeSource(index) {
-    study.value.sources.splice(index, 1);
-    if (!study.value.sources.length) delete study.value.sources;
+    undoable(`remove source ${study.value.sources[index].name || index + 1}`, () => {
+      study.value.sources.splice(index, 1);
+      if (!study.value.sources.length) delete study.value.sources;
+    });
   }
   // --- copying from other studies (merge rules above; one clash prompt open at a time) ---
   const studyLabel = (s) => s.name || "Untitled";
@@ -1485,26 +1485,26 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   function copyProbes(id) {
     copyPrompt.value = null;
     const from = studyById(id);
-    if (from) mergeProbes(study.value, from);
+    if (from) undoable(`copy probes from ${studyLabel(from)}`, () => mergeProbes(study.value, from));
   }
   function copyParameters(id) {
     const from = studyById(id);
     const target = study.value;
     const incoming = from ? deepCopy(copyableParameters(from)) : [];
-    startCopy("parameters", incoming, parameterClashes(target.parameters || [], incoming), ["skip", "overwrite"], (mode) => {
+    startCopy("parameters", incoming, parameterClashes(target.parameters || [], incoming), ["skip", "overwrite"], (mode) => undoable(`copy parameters from ${studyLabel(from)}`, () => {
       if (!target.parameters) target.parameters = [];
       mergeParameters(target.parameters, incoming, mode);
-    });
+    }));
   }
   function copySources(id) {
     const from = studyById(id);
     const target = study.value;
     const incoming = from && Array.isArray(from.sources) ? deepCopy(from.sources) : [];
-    startCopy("sources", incoming, sourceClashes(target.sources || [], incoming), ["skip", "overwrite", "both"], (mode) => {
+    startCopy("sources", incoming, sourceClashes(target.sources || [], incoming), ["skip", "overwrite", "both"], (mode) => undoable(`copy sources from ${studyLabel(from)}`, () => {
       if (!target.sources) target.sources = [];
       mergeSources(target.sources, incoming, mode);
       if (!target.sources.length) delete target.sources;
-    });
+    }));
   }
 
   // --- source stimuli (the function table comes from /api/stimulus/functions) ---
@@ -1553,7 +1553,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
   const pointText = (point, j) => (point[j] === undefined ? "" : String(point[j]));
   function setPoint(source, i, j, text) { source.stimulus.points[i][j] = text; }
   function addPoint(source) { source.stimulus.points.push(["", ""]); }
-  function removePoint(source, i) { source.stimulus.points.splice(i, 1); }
+  function removePoint(source, i) { undoable(`remove point ${i + 1} of ${source.name || "source"}`, () => source.stimulus.points.splice(i, 1)); }
   // PWL file import: read in the browser, never sent to the server, no reference kept.
   const importNotice = ref(null); // { source, text }
   async function importPoints(source, event) {
@@ -1658,7 +1658,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
     probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, partValue, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, paramDefs, modelOptions, paramNameOptions, editProbes, isSource,
-    autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
+    autopopulateEntry, resetEntry, canReset, resetIsNoop,
     sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
     probeCopyCandidates, parameterCopyCandidates, sourceCopyCandidates, copyProbes, copyParameters, copySources,
@@ -1668,7 +1668,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
 // Editing the config's project-wide `simulator` object (compatibility mode and solver options).
 // Empty parts are removed so an unset config saves without a `simulator` key; an untouched value
 // keeps its loaded JSON type, as for source DC. `choices` is GET /api/simulator's compatibility.
-export function useSimulatorEditor({ config, choices }) {
+export function useSimulatorEditor({ config, choices, undoable = (label, fn) => fn() }) {
   const simulator = () => (config.value && config.value.simulator) || {};
   function tidy() {
     const sim = config.value.simulator;
@@ -1717,8 +1717,10 @@ export function useSimulatorEditor({ config, choices }) {
     ensure().options = rebuilt;
   }
   function removeOption(name) {
-    delete config.value.simulator.options[name];
-    tidy();
+    undoable(`remove option ${name || "(blank)"}`, () => {
+      delete config.value.simulator.options[name];
+      tidy();
+    });
   }
   function simulatorSummary() {
     const sim = simulator();
@@ -1745,13 +1747,18 @@ export const markNewAxis = (axis) => { if (axis) newAxes.add(toRaw(axis)); };
 export const SweepEditor = {
   components: { ExprInput, Icon },
   props: { study: { type: Object, required: true }, editors: { type: Object, required: true } },
+  inject: { undoable: { default: () => (label, fn) => fn() } },
   data() { return { drag: null, open: {} }; },
   created() {
     this.rowDrag = createRowDrag(this, {
       container: () => this.$el,
       rows: () => [...this.$el.querySelectorAll(":scope > .saxis")],
       count: () => this.axes.length,
-      move: (from, to) => moveEntry(this.study.sweep, from, to),
+      move: (from, to) => {
+        let moved = false;
+        this.undoable(`move sweep axis ${from + 1}`, () => { moved = moveEntry(this.study.sweep, from, to); });
+        return moved;
+      },
     });
   },
   beforeUnmount() { this.rowDrag.end(); },
@@ -1805,8 +1812,8 @@ export const SweepEditor = {
     setList(axis, event) { sw.setListText(axis, event.target.value); event.target.value = sw.listText(axis); },
     setItem(axis, row, column, event) { sw.setItem(axis, row, column, event.target.value); },
     addPoint(axis) { sw.addRow(axis); },
-    removeRow(axis, row) { sw.removeRow(axis, row); },
-    removeAxis(a) { sw.removeAxis(this.study, a); },
+    removeRow(axis, row) { this.undoable(`remove row ${row + 1} of sweep axis ${this.axes.indexOf(axis) + 1}`, () => sw.removeRow(axis, row)); },
+    removeAxis(a) { this.undoable(`remove sweep axis ${a + 1}`, () => sw.removeAxis(this.study, a)); },
     link(target) { this.editors.linkTarget(target); },
     handleKey(a, event) {
       const axis = this.axes[a];

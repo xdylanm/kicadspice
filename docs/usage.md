@@ -516,8 +516,8 @@ entry's `params` from the netlist, with the settings as written (`XRV1` gives
 never overwritten, and changing the `ref` or model only adds, never removes.
 The restore icon button (tooltip "Restore params to netlist values"), just left of
 the trash-can (delete) button, replaces the entry's params with exactly the netlist's (dropping
-any others); **Ctrl+Z** (Cmd+Z), outside a text field, undoes resets,
-latest first. Nothing is filled when a config is loaded or the netlist is
+any others); **Ctrl+Z** undoes a reset (see "Undo and redo" in the web UI
+section). Nothing is filled when a config is loaded or the netlist is
 unavailable, and filled values are unsaved edits like any other.
 
 ### `.param` entries
@@ -550,7 +550,7 @@ In the web UI, a `.param` entry (badge **P**) is added from the parameter grid's
 know. Its name picker suggests the netlist's `.param` names (minus those the
 study already uses) and accepts any text; committing a name the netlist defines
 fills an empty value with the netlist's. The restore button (tooltip "Restore value to netlist value") puts
-the netlist's value back, and Ctrl+Z undoes it like other resets. A study added
+the netlist's value back, and Ctrl+Z undoes it. A study added
 in the UI, and the starter study of a newly created config, starts with one
 `.param` entry per netlist `.param`; existing studies are never changed.
 
@@ -1163,8 +1163,8 @@ In the UI:
    listing them, with **Delete invalid probes** and **Dismiss**. If no source of
    the study has an AC value, a note reminds you that the AC response will be zero
    unless a source in the schematic already has one: set an AC value on a harness
-   source, or as a source part's `ac` setting. Undoing a type change is not
-   provided; choose the previous type again.
+   source, or as a source part's `ac` setting. **Ctrl+Z** undoes a type change and
+   brings back the result and tiles it cleared.
 4. **Test harness sources** (op, tran and ac studies): one table with the
    columns name, + net, − net, DC, AC and ∠, one line per source:
 
@@ -1231,6 +1231,30 @@ In the UI:
    on disk since it was loaded, the save is refused and you can **Reload** or
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
+
+   **Undo and redo.** Every change to the config is a step, and **Ctrl+Z**
+   (Cmd+Z on macOS) undoes the latest one; **Ctrl+Shift+Z** or **Ctrl+Y**
+   (Cmd+Shift+Z) redoes it. Steps are undone in the order they were made,
+   one at a time, and each shows a short message in the top bar:
+
+   ```
+   Undid: remove probe I(R1)      Undid: edit tstop      Redid: delete study B
+   ```
+
+   Removing or replacing something is a named step: deleting or copying a
+   study, changing its type, removing a probe, parameter entry, setting, source,
+   point, sweep axis, sweep row or solver option, **Delete invalid probes**, a
+   reset, a copy from another study (however a clash is resolved), and moving
+   an entry, source or axis. Any other change is an `edit` step named for the
+   field (`edit tstop`) or the study (`edit Bias`), made once the field is left
+   (or half a second after a checkbox or select changes), so typing `150k` is one
+   step. While a text field is focused, Ctrl+Z is the browser's own text undo.
+   Undoing a study delete brings the study back with its result, status, checked
+   state and tab (in its pane, with its tiles). Undoing back to the saved config
+   shows no unsaved changes. The history holds 100 steps and survives **Save**;
+   loading or reloading the config or opening another project clears it. It is not
+   available while a study runs, and it does not cover the workspace (tiles,
+   traces, layout).
 9. Results appear in the **workspace** as tiles, in a **tab per study**. A
    tab strip shows each study as `Bias · op`, with its run
    status (spinning while it runs, a check after a successful run, an error

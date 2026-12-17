@@ -564,6 +564,26 @@ export function clearTab(layout, study) {
   return layout;
 }
 
+// Where a study's tab sits: `{ paneId, index }` in its pane's strip, or null when it has no tab.
+export function tabPlacement(layout, study) {
+  const pane = paneOf(layout, study);
+  return pane ? { paneId: pane.id, index: pane.tabs.indexOf(study) } : null;
+}
+
+// Brings a study's tab back (in place), e.g. when an undo restores a deleted study: its tree is set to
+// `tree`, and its tab is put at `placement` (see tabPlacement), else at the end of the active pane's
+// strip when that pane is gone. A study that already has a tab keeps it.
+export function restoreTab(layout, study, placement, tree) {
+  layout.trees[study] = tree || null;
+  if (paneOf(layout, study)) return layout;
+  const home = placement && findPane(layout, placement.paneId);
+  const pane = home || activePaneOf(layout);
+  if (!pane) return layout;
+  const at = home ? Math.min(Math.max(0, placement.index), pane.tabs.length) : pane.tabs.length;
+  pane.tabs = [...pane.tabs.slice(0, at), study, ...pane.tabs.slice(at)];
+  return layout;
+}
+
 // Add a tile of `study` at the end of its tab's bottom-right area.
 export function addTile(layout, study, kind = "values", fields = {}) {
   const tile = { id: newId(), kind, study, ...fields };
