@@ -1,0 +1,144 @@
+## MODIFIED Requirements
+
+### Requirement: Export a project's netlist with kicad-cli
+kicadspice SHALL export a project's SPICE netlist by running KiCad's command-line tool as `kicad-cli sch export netlist --format spice` on the project's schematic. It SHALL write the result to the netlist path that `kicadspice run` resolves for that schematic, namely `<name>.cir` in the `_spice` sub-folder of the schematic's directory, replacing any existing file. When the `_spice` folder does not exist, the export SHALL create it. The new netlist SHALL first be written to a temporary file in the `_spice` folder and then renamed over the target, so the target is either the complete previous netlist or the complete new one. When the export fails, the previous netlist SHALL be left unchanged, no temporary file SHALL remain, and the error SHALL include kicad-cli's exit status and output. The schematic SHALL NOT be modified. An export SHALL be stopped and reported as failed after 60 seconds. kicadspice SHALL NOT create any other file or folder in `_spice` (in particular no `.gitignore` and no `lib` folder), and SHALL NOT create a `.gitignore` anywhere in the project.
+
+#### Scenario: Netlist exported
+- **WHEN** the netlist of `basic_R_divider.kicad_sch` is exported
+- **THEN** `_spice/basic_R_divider.cir` is written in the schematic's directory and contains the components `R1`, `R2` and `V1` on the nets KiCad assigns
+
+#### Scenario: Export creates the _spice folder
+- **WHEN** the netlist of a schematic whose directory has no `_spice` folder is exported
+- **THEN** `_spice` is created and the netlist is written in it, and `_spice` contains no other file
+
+#### Scenario: Old netlist beside the schematic is left alone
+- **WHEN** `basic_R_divider.cir` exists beside `basic_R_divider.kicad_sch` and the netlist is exported
+- **THEN** `_spice/basic_R_divider.cir` is written and the old `basic_R_divider.cir` beside the schematic is unchanged
+
+#### Scenario: Failed export keeps the old netlist
+- **WHEN** an export runs on a schematic file that KiCad cannot load, and a netlist already exists
+- **THEN** the export reports kicad-cli's exit status and message, the existing netlist is byte-for-byte unchanged, and no temporary file is left in the directory
+
+### Requirement: Netlist out-of-date status
+kicadspice SHALL report the status of a project's netlist, or of the netlist of one of its sheets, as one of:
+- `missing`, when the netlist file does not exist;
+- `stale`, when one of the schematic files it was exported from was modified after the netlist was written;
+- `current` otherwise.
+
+The netlist SHALL be the one in the `_spice` folder (see "Sheet netlist names"); a netlist of the same name beside the schematic SHALL NOT count, so the status is `missing` when only that old file exists (see "Netlists from before the _spice folder").
+
+The schematic files of the whole design's netlist SHALL be the project's schematic and every sub-sheet file it references. The schematic files of a sheet's netlist SHALL be that sheet's file and every sub-sheet file it references. The root schematic SHALL NOT count, so saving a change elsewhere in the design does not mark the sheet's netlist stale.
+
+Sub-sheets SHALL be found by following each sheet's file reference from the referencing file's directory, recursively. A referenced sheet file that does not exist SHALL be ignored, and each file SHALL be read at most once even if it is referenced more than once or in a loop. kicadspice's temporary schematic copies SHALL never count.
+
+#### Scenario: Saving the schematic makes the netlist stale
+- **WHEN** a project's netlist is current and the schematic file is then saved
+- **THEN** the status is `stale`
+
+#### Scenario: Export makes the netlist current
+- **WHEN** a stale netlist is exported
+- **THEN** the status is `current`
+
+#### Scenario: Saving a sub-sheet makes the netlist stale
+- **WHEN** a schematic references a sub-sheet file and only the sub-sheet is saved after the netlist was written
+- **THEN** the status is `stale`
+
+#### Scenario: No netlist
+- **WHEN** the project's `_spice/<name>.cir` does not exist
+- **THEN** the status is `missing`
+
+#### Scenario: Only an old netlist beside the schematic
+- **WHEN** `basic_R_divider.cir` exists beside the schematic and `_spice/basic_R_divider.cir` does not
+- **THEN** the status is `missing`
+
+#### Scenario: Saving a sheet's file makes its netlist stale
+- **WHEN** `_spice/hier.amp.cir` is current and `bias.kicad_sch`, placed inside `amp`, is saved
+- **THEN** the status of `/amp/`'s netlist is `stale`
+
+#### Scenario: Saving another sheet leaves a sheet netlist current
+- **WHEN** `_spice/hier.amp.cir` is current and only `channel.kicad_sch` and `hier.kicad_sch` are saved
+- **THEN** the status of `/amp/`'s netlist is still `current`
+
+### Requirement: Export from the command line
+`kicadspice export-netlist <schematic>` SHALL export that schematic's netlist into the `_spice` folder beside it (creating the folder when needed), print the path written, and exit with status 0. It SHALL accept `--sheet <hierarchical path>` to export the netlist of that sheet instead, to the name given by "Sheet netlist names". On failure it SHALL print the error to standard error and exit non-zero.
+
+`kicadspice run --export-netlist <config>` SHALL export, before running any study, every netlist the selected studies use: the whole design's netlist for studies without a hierarchical path, and each sheet's netlist for studies with one. Each distinct netlist SHALL be exported once, creating the `_spice` folder when needed. When any of these exports fails, it SHALL print the error, run no study, and exit non-zero. Without the flag, `kicadspice run` SHALL behave as before.
+
+#### Scenario: Export command
+- **WHEN** the user runs `kicadspice export-netlist basic_R_divider.kicad_sch` with kicad-cli available
+- **THEN** `_spice/basic_R_divider.cir` is written, its path is printed, and the exit status is 0
+
+#### Scenario: Export a sheet from the command line
+- **WHEN** the user runs `kicadspice export-netlist hier.kicad_sch --sheet /amp/bias/`
+- **THEN** `_spice/hier.amp.bias.cir` is written in `hier.kicad_sch`'s directory, its path is printed, and the exit status is 0
+
+#### Scenario: Run refreshes the netlist first
+- **WHEN** the schematic was edited after the netlist was exported, and the user runs `kicadspice run --export-netlist study.json`
+- **THEN** the netlist is exported first and the studies run on the new netlist
+
+#### Scenario: Run exports into a new _spice folder
+- **WHEN** the project's directory has no `_spice` folder and the user runs `kicadspice run --export-netlist study.json`
+- **THEN** `_spice` is created, the netlist is exported into it, and the studies run on it
+
+#### Scenario: Run exports each sheet once
+- **WHEN** a config has two studies on `/amp/` and one on the whole design, and the user runs `kicadspice run --export-netlist` on it
+- **THEN** `_spice/hier.cir` and `_spice/hier.amp.cir` are each exported once before any study runs
+
+#### Scenario: Run stops on a failed export
+- **WHEN** `kicadspice run --export-netlist study.json` is used and kicad-cli is not found
+- **THEN** the error is printed, no study runs, and the exit status is non-zero
+
+### Requirement: Sheet netlist names
+Every netlist of a project SHALL live in the `_spice` sub-folder of the directory of the project's schematic (the root schematic, the same directory as its `.kicad_pro`). The whole design's netlist SHALL be `_spice/<root>.cir`. The netlist of the sheet at a hierarchical path SHALL be `_spice/` followed by the root schematic's base name, then each sheet name of the hierarchical path preceded by a `.`, then `.cir`. In each sheet name, every character other than an ASCII letter, a digit, `-` and `_` SHALL be replaced by `_`. kicadspice SHALL NOT read or write a project's netlist at any other location; in particular a netlist beside the schematic SHALL NOT be used.
+
+#### Scenario: Whole design
+- **WHEN** the netlist of the whole design of `slew.kicad_sch` is named
+- **THEN** it is `_spice/slew.cir`, in `slew.kicad_sch`'s directory
+
+#### Scenario: One level
+- **WHEN** the netlist of `/dut/` of `slew.kicad_sch` is named
+- **THEN** it is `_spice/slew.dut.cir`, in `slew.kicad_sch`'s directory
+
+#### Scenario: Two levels
+- **WHEN** the netlist of `/amp/bias/` of `hier.kicad_sch` is named
+- **THEN** it is `_spice/hier.amp.bias.cir`
+
+#### Scenario: Unsafe characters
+- **WHEN** the netlist of `/Input stage/` of `hier.kicad_sch` is named
+- **THEN** it is `_spice/hier.Input_stage.cir`
+
+### Requirement: Exporting a sub-sheet file as the project
+When the schematic being exported as a whole design is itself a sheet file of some other root schematic, kicadspice SHALL export it as that sheet, as in "Export a sheet's netlist". A file counts as a sheet file when its symbols' instance data names no hierarchical path starting at the file itself. Its placement SHALL be taken from that instance data, without reading the root schematic. When the instance data shows the file placed exactly once, the export SHALL use that placement. When it shows more than one placement, the export SHALL fail without running kicad-cli. The message SHALL say the sheet is placed more than once, and tell the user to open the root schematic and set the study's hierarchical path. A schematic whose instance data starts at the file itself, or that has no symbols, SHALL be exported as it is. The netlist SHALL be named after the exported file, in the `_spice` folder of that file's directory, as for any project schematic.
+
+#### Scenario: Sub-sheet file placed once
+- **WHEN** `dut.kicad_sch`, placed once as `/dut/` in `slew.kicad_sch`, is exported on its own
+- **THEN** `_spice/dut.cir` is written with every net connected as in the `/dut/` netlist of `slew.kicad_sch`
+
+#### Scenario: Sub-sheet file placed twice
+- **WHEN** `channel.kicad_sch`, placed as both `/ch1/` and `/ch2/`, is exported on its own
+- **THEN** the export fails with a message saying it is placed more than once and pointing to the root schematic and the study's hierarchical path, and no netlist is written
+
+#### Scenario: Root schematic unchanged
+- **WHEN** `basic_R_divider.kicad_sch`, which is not placed in any other schematic, is exported
+- **THEN** the export runs on the file itself, as before
+
+## ADDED Requirements
+
+### Requirement: Netlists from before the _spice folder
+A netlist of the same name beside the project's schematic (`<root>.cir` or `<root>.<sheet names>.cir`, where netlists were kept before the `_spice` folder) SHALL never be read, simulated, moved, modified or deleted by kicadspice. When the `_spice` netlist that an operation needs is missing and that old netlist exists, every message that reports the netlist as missing (the `kicadspice run` error, the web UI's netlist status and its netlist-unavailable notice) SHALL name the old file and say that netlists now live in the `_spice` folder, and that the user should export the netlist again or move the old file into `_spice`. When no old netlist exists, the message SHALL NOT mention one.
+
+#### Scenario: Old netlist named in the missing message
+- **WHEN** `basic_R_divider.cir` exists beside the schematic, `_spice/basic_R_divider.cir` does not, and the netlist is reported missing
+- **THEN** the message names `basic_R_divider.cir`, says netlists now live in `_spice/`, and says to export again or move the file
+
+#### Scenario: Old sheet netlist named
+- **WHEN** a study is on `/amp/`, `hier.amp.cir` exists beside `hier.kicad_sch` and `_spice/hier.amp.cir` does not
+- **THEN** the missing-netlist message names `hier.amp.cir` and the `_spice` folder
+
+#### Scenario: No old netlist, no hint
+- **WHEN** neither `_spice/basic_R_divider.cir` nor `basic_R_divider.cir` exists
+- **THEN** the missing-netlist message names `_spice/basic_R_divider.cir` and says nothing about an old netlist
+
+#### Scenario: Old netlist never simulated
+- **WHEN** only the old `basic_R_divider.cir` beside the schematic exists and a study is run
+- **THEN** no study runs on it and the run fails as for a missing netlist
