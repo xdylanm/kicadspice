@@ -32,7 +32,7 @@ const CLICK_PX = 4; // a press that moves less than this is a click, not a pan
 // The light theme's plot colours, for PNG export whatever theme is active. Keep in sync with the
 // --plot-* tokens in app.css (custom properties of an inactive theme cannot be read).
 export const LIGHT_TOKENS = {
-  bg: "#ffffff", grid: "#e6e9ee", axis: "#9aa3b2", text: "#4b5563", trace: "#1d4ed8",
+  bg: "#ffffff", grid: "#cdd3dc", axis: "#9aa3b2", text: "#4b5563", trace: "#1d4ed8",
   cursor: "#c2410c", ycursor: "#047857", crosshair: "#6b7280",
   traces: ["#1d4ed8", "#db2777", "#ca8a04", "#7c3aed", "#111827", "#65a30d", "#a21caf", "#0891b2"],
 };
