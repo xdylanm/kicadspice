@@ -123,11 +123,16 @@ export function rangeFieldBad(axis, key) {
 }
 
 // A folded axis's one-line summary, e.g. "lin: 100m..2 7pts", "step: 0..1 by 0.25 5pts",
-// "list: 1, 2, 5, … 11pts", or "3pts" for an axis with several targets.
+// "list: 1, 2, 5, … 11pts", or "list: (1, 2), (3, 4), … 4pts" for an axis with several targets.
 export function axisSummary(axis) {
   const n = axisLength(axis);
   const pts = n === null ? "?pts" : n === 1 ? "1pt" : `${n}pts`;
-  if (!Array.isArray(axis.targets) || axis.targets.length > 1) return pts;
+  if (!Array.isArray(axis.targets)) return pts;
+  if (axis.targets.length > 1) {
+    const rows = Array.isArray(axis.values) ? axis.values : [];
+    const shown = rows.slice(0, 3).map((row) => `(${(Array.isArray(row) ? row : [row]).map(displayValue).join(", ")})`);
+    return `list: ${shown.join(", ")}${rows.length > 3 ? ", …" : ""} ${pts}`;
+  }
   const mode = axisMode(axis);
   if (mode === "list") {
     const values = Array.isArray(axis.values) ? axis.values : [];
@@ -143,6 +148,11 @@ export function axisSummary(axis) {
 export function columnName(target) {
   if (typeof target.name === "string" && target.name.trim()) return target.name;
   return generatedName(target);
+}
+// What the UI calls a target: its trimmed label, else its column name (sweep.display_name).
+export function displayName(target) {
+  if (typeof target.label === "string" && target.label.trim()) return target.label.trim();
+  return columnName(target);
 }
 export function generatedName(target) {
   if ("model" in target) return `${target.model}.${target.param}`;
@@ -225,6 +235,12 @@ export function nameClashes(study) {
 export function setTargetName(target, text) {
   const name = String(text ?? "").trim();
   if (name) target.name = name; else delete target.name;
+}
+
+// Sets a target's display label (trimmed); an empty label removes it, so the column name shows.
+export function setTargetLabel(target, text) {
+  const label = String(text ?? "").trim();
+  if (label) target.label = label; else delete target.label;
 }
 
 export function setEnabled(axis, on) {
@@ -354,6 +370,7 @@ export function assignLine(study, target, to, nominal) {
   if (at) {
     const old = study.sweep[at.axis].targets[at.target];
     if (old.name) kept.name = old.name;
+    if (old.label) kept.label = old.label;
     detach(study, at.axis, at.target);
   }
   if (to === null) return;
@@ -370,16 +387,16 @@ export function removeAxis(study, a) {
   if (!study.sweep.length) delete study.sweep;
 }
 
-// After a grid line's key changes, points its target at the line's new target (keeping its name).
+// After a grid line's key changes, points its target at the line's new target (keeping its name and label).
 export function retarget(study, oldKey, newTarget) {
   const at = findTarget(study.sweep, oldKey);
   if (!at || targetKey(newTarget) === oldKey && sameTarget(study.sweep[at.axis].targets[at.target], newTarget)) return false;
   const targets = study.sweep[at.axis].targets;
-  const name = targets[at.target].name;
-  targets[at.target] = name ? { ...newTarget, name } : { ...newTarget };
+  const { name, label } = targets[at.target];
+  targets[at.target] = { ...newTarget, ...(name ? { name } : {}), ...(label ? { label } : {}) };
   return true;
 }
-const sameTarget = (a, b) => JSON.stringify({ ...a, name: undefined }) === JSON.stringify({ ...b, name: undefined });
+const sameTarget = (a, b) => JSON.stringify({ ...a, name: undefined, label: undefined }) === JSON.stringify({ ...b, name: undefined, label: undefined });
 
 // After a grid line is removed, takes its target off its axis.
 export function untarget(study, key) {

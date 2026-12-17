@@ -1,7 +1,7 @@
 // Family-of-curves plots of a tran or ac sweep: the sweep's axes as it ran, each tile's roles (one
 // family axis or none, every other axis a slice at one value), the family subset and its thinning,
 // and the curves' colours. Pure functions on plain objects; no Vue.
-import { activeAxes, columnName, spiceNumber } from "./sweep.js";
+import { activeAxes, columnName, displayName, spiceNumber } from "./sweep.js";
 
 export const SOFT_LIMIT = 20; // curves "All" shows before it is thinned
 export const CURVE_CAP = 200; // curves one request may ask for
@@ -31,16 +31,34 @@ export function valueText(axis, point) {
   return axis.columns.map((c) => String(values[c])).join(", ");
 }
 
-// The enabled axes of the sweep as it ran, in sweep order: { key (its first column), columns, name,
+// Resolves a sweep column to its display name: the current study's target with that column name (any
+// axis, enabled or not), else the ran study's, else the column itself. Names only; keys stay columns.
+export function displayNames(currentStudy, ranStudy) {
+  const mapOf = (study) => {
+    const map = new Map();
+    for (const axis of Array.isArray(study && study.sweep) ? study.sweep : []) {
+      for (const target of Array.isArray(axis.targets) ? axis.targets : []) {
+        const column = columnName(target);
+        if (!map.has(column)) map.set(column, displayName(target));
+      }
+    }
+    return map;
+  };
+  const current = mapOf(currentStudy), ran = mapOf(ranStudy);
+  return (column) => (current.has(column) ? current.get(column) : ran.has(column) ? ran.get(column) : column);
+}
+
+// The enabled axes of the sweep as it ran, in sweep order: { key (its first column), columns, name
+// (the columns joined, used in CSV headers), label (the display names joined, via `nameOf`),
 // values (the value texts seen in the finished points, in point order), numeric }. An axis is
 // numeric when it has one target and every value reads as a SPICE number.
-export function sweepAxes(ranStudy, points = []) {
+export function sweepAxes(ranStudy, points = [], nameOf = (column) => column) {
   const axes = activeAxes(ranStudy && ranStudy.sweep)
     .map((axis) => (Array.isArray(axis.targets) ? axis.targets.map(columnName) : []))
     .filter((columns) => columns.length)
-    .map((columns) => ({ key: columns[0], columns, name: columns.join(", "), values: [], numeric: false }));
+    .map((columns) => ({ key: columns[0], columns, name: columns.join(", "), label: columns.map(nameOf).join(", "), values: [], numeric: false }));
   if (!axes.length && points.length) {
-    for (const column of Object.keys(points[0].values || {})) axes.push({ key: column, columns: [column], name: column, values: [], numeric: false });
+    for (const column of Object.keys(points[0].values || {})) axes.push({ key: column, columns: [column], name: column, label: nameOf(column), values: [], numeric: false });
   }
   for (const point of points) {
     for (const axis of axes) {

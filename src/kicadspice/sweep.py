@@ -70,11 +70,11 @@ def _is_value_item(value: Any) -> bool:
 def _target_problem(target: Any) -> str | None:
     if not isinstance(target, dict):
         return f"has a target {target!r} that must be an object"
-    keys = set(target) - {"name"}
+    keys = set(target) - {"name", "label"}
     if frozenset(keys) not in TARGET_FORMS:
         return (
             f"has a target {target!r} that is not one of the target forms: {{\"param\"}}, {{\"model\", \"param\"}}, "
-            "{\"ref\", \"field\"} or {\"ref\", \"param\"} (each with an optional \"name\")"
+            "{\"ref\", \"field\"} or {\"ref\", \"param\"} (each with an optional \"name\" and \"label\")"
         )
     for key in keys:
         if not isinstance(target[key], str) or not target[key].strip():
@@ -83,6 +83,10 @@ def _target_problem(target: Any) -> str | None:
         return f"has a target {target!r} whose 'field' must be 'value', 'dc' or 'ac'"
     if "name" in target and (not isinstance(target["name"], str) or not target["name"].strip()):
         return f"has a target {target!r} whose 'name' must be a non-empty string"
+    if "label" in target and (
+        not isinstance(target["label"], str) or not _is_value_item(target["label"])
+    ):
+        return f"has a target {target!r} whose 'label' must be a non-empty single-line string"
     return None
 
 
@@ -99,6 +103,13 @@ def column_name(target: dict[str, Any]) -> str:
     if target["field"] == "value":
         return target["ref"]
     return f"{target['ref']}.{target['field']}"
+
+
+def display_name(target: dict[str, Any]) -> str:
+    """A validated target's display name: its trimmed ``label``, or its column name."""
+    if "label" in target:
+        return target["label"].strip()
+    return column_name(target)
 
 
 def _range_number(axis: dict[str, Any], key: str) -> tuple[float | None, str | None]:
@@ -500,8 +511,7 @@ def run_sweep_study(
     sidecar = {
         "study": {"id": study["id"], "name": study["name"], "type": study["type"]},
         "sweep": study["sweep"],
-        "columns": [{"name": name, "target": {k: v for k, v in target.items() if k != "name"}}
-                    for name, target in zip(columns, targets)],
+        "columns": [_column_entry(name, target) for name, target in zip(columns, targets)],
         "points": [_point_entry(point, columns) for point in run.points],
     }
     sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n")
@@ -528,6 +538,14 @@ def run_sweep_study(
     return result
 
 
+def _column_entry(name: str, target: dict[str, Any]) -> dict[str, Any]:
+    entry: dict[str, Any] = {"name": name}
+    if "label" in target:
+        entry["label"] = target["label"].strip()
+    entry["target"] = {k: v for k, v in target.items() if k not in ("name", "label")}
+    return entry
+
+
 def _point_entry(point: PointResult, columns: list[str]) -> dict[str, Any]:
     entry: dict[str, Any] = {"point": point.point, "values": dict(zip(columns, point.values)), "status": point.status}
     if point.error is not None:
@@ -547,10 +565,11 @@ def render_sweep_text(result: dict[str, Any], study: dict[str, Any]) -> list[str
     lines = [f"== {result['name']} ({study['type']}, sweep: {sweep['points']} points) =="]
     targets = sweep_targets(study["sweep"])
     if study["type"] == "op" and len(targets) == 1:
-        lines.extend(_op_table(result, study, column_name(targets[0])))
+        lines.extend(_op_table(result, study, column_name(targets[0]), display_name(targets[0])))
     else:
+        shown_names = {column_name(target): display_name(target) for target in targets}
         for entry in sweep["results"]:
-            shown = ", ".join(f"{name}={value}" for name, value in entry["values"].items())
+            shown = ", ".join(f"{shown_names.get(name, name)}={value}" for name, value in entry["values"].items())
             status = "ok" if entry["status"] == "ok" else f"ERROR: {entry['error']}"
             lines.append(f"point {entry['point']}: {shown}  {status}")
     if result["status"] == "error" and "error" in result:
@@ -562,9 +581,9 @@ def render_sweep_text(result: dict[str, Any], study: dict[str, Any]) -> list[str
     return lines
 
 
-def _op_table(result: dict[str, Any], study: dict[str, Any], column: str) -> list[str]:
+def _op_table(result: dict[str, Any], study: dict[str, Any], column: str, shown: str) -> list[str]:
     voltages, currents = probe_lists(study)
-    header = [column] + voltages + [current_probes.label(entry) for entry in currents]
+    header = [shown] + voltages + [current_probes.label(entry) for entry in currents]
     rows: list[list[str]] = []
     values = result.get("_op_values", {})
     for entry in result["sweep"]["results"]:

@@ -38,7 +38,7 @@
 // (a single column of tiles) loads as one area of version 2.
 import { markRaw, nextTick } from "./vendor/vue.esm-browser.prod.js";
 import { AngleSign, Icon } from "./icons.js";
-import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, otherAxes, pointAt, probeAt, readSweepView, resolveRoles, resolveScale, resolveXRoles, scaleOptions, schemeOf, setFamily, setSlice, setSliceAxis, setX as setXRole, shortValue, shownFamily, snapOrdinal, sweepAxes, valueText, xyCsv, xyCurves, xyValueAt } from "./family.js";
+import { CURVE_CAP, LEGEND_CHIPS, curveStyle, gradientStops, otherAxes, pointAt, probeAt, readSweepView, resolveRoles, resolveScale, resolveXRoles, scaleOptions, schemeOf, setFamily, setSlice, setSliceAxis, setX as setXRole, shortValue, shownFamily, snapOrdinal, displayNames, sweepAxes, valueText, xyCsv, xyCurves, xyValueAt } from "./family.js";
 import { LIGHT_TOKENS, TIME_SPEC, TRACE_COLOURS, createWaveformPlot, fitRange, interpolate, plainFormat, plainTicks, siFormat, siTicks } from "./plot.js";
 import { PROBE_KINDS, UNIT, probeItems, probeLabel } from "./probes.js";
 import { activeAxes } from "./sweep.js";
@@ -53,6 +53,21 @@ export function canonical(value) {
     return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]));
   };
   return JSON.stringify(sorted(value));
+}
+// A study as JSON for the staleness check: canonical, with the sweep targets' display labels left out,
+// because a label is presentation only and never makes a sweep's results out of date.
+export function canonicalIgnoringLabels(study) {
+  const copy = JSON.parse(JSON.stringify(study));
+  for (const axis of Array.isArray(copy.sweep) ? copy.sweep : []) {
+    for (const target of Array.isArray(axis && axis.targets) ? axis.targets : []) if (target && typeof target === "object") delete target.label;
+  }
+  return canonical(copy);
+}
+// Whether `study` differs from the study as it ran (`ranWith`, canonical JSON), labels aside.
+export function ranWithIsStale(ranWith, study) {
+  let ran;
+  try { ran = JSON.parse(ranWith); } catch { return ranWith !== canonical(study); }
+  return canonicalIgnoringLabels(ran) !== canonicalIgnoringLabels(study);
 }
 export const STATUS_ICON = { idle: null, running: "progress_activity", ok: "check_circle", error: "error" };
 // Study types the UI can run.
@@ -1413,7 +1428,7 @@ const WaveformPlot = {
     },
     // The readout row's name and colour: the selected trace, or for a family the selected curve.
     rowName() {
-      if (this.family) return this.family.selected === null ? "" : `${this.family.axis.name}=${shortValue(this.family.selected)}`;
+      if (this.family) return this.family.selected === null ? "" : `${this.family.axis.label}=${shortValue(this.family.selected)}`;
       return this.readout && this.readout.row ? this.readout.row.trace.label : "";
     },
     rowClass() { return this.family ? (this.selectedCurve >= 0 && !this.curveList[this.selectedCurve].stroke ? "tc" + this.curveList[this.selectedCurve].palette : "") : (this.readout && this.readout.row ? "tc" + this.readout.row.trace.colour : ""); },
@@ -1836,13 +1851,13 @@ const WaveformPlot = {
         return this.isAc ? [colour, colour] : [colour];
       });
       const legend = this.legendBar
-        ? { bar: { stops: gradientStops("light"), name: f.axis.name, first: this.curveList[0].value, last: this.curveList[count - 1].value,
+        ? { bar: { stops: gradientStops("light"), name: f.axis.label, first: this.curveList[0].value, last: this.curveList[count - 1].value,
             marks: this.curveList.filter((c) => c.status !== "pending").map((c) => (count > 1 ? c.rank / (count - 1) : 0.5)) } }
         : { chips: this.curveList.map((c) => ({ label: c.value, colour: light(c), dash: c.dash, failed: c.status === "error" })) };
       const r = this.readout;
       const readout = [];
       if (r && r.head.length) readout.push({ name: "", items: r.head });
-      if (r && r.row) readout.push({ name: f.selected === null ? "" : `${f.axis.name}=${f.selected}`, colour: 0, items: r.row.items });
+      if (r && r.row) readout.push({ name: f.selected === null ? "" : `${f.axis.label}=${f.selected}`, colour: 0, items: r.row.items });
       return this.plot.toPng({ title, labels: [], readout, strokes, legend });
     },
     markPos(c) { const n = this.curveList.length; return `${(n > 1 ? c.rank / (n - 1) : 0.5) * 100}%`; },
@@ -1852,7 +1867,7 @@ const WaveformPlot = {
       return { borderTopColor: c.stroke || `var(--plot-trace-${c.palette})`, borderTopStyle: style };
     },
     curveTitle(c) {
-      const name = `${this.family.axis.name}=${c.value}`;
+      const name = `${this.family.axis.label}=${c.value}`;
       if (c.status === "error") return `${name}: failed — ${c.error}`;
       if (c.status === "pending") return `${name}: not finished yet`;
       return `${name}: click to select`;
@@ -1874,20 +1889,20 @@ const WaveformPlot = {
         <Icon name="trip_origin" class="ring"/><span class="f t">{{ position.x }}</span>,<span class="f v">{{ position.y }}</span><template v-if="isAc">,<span class="f v">{{ position.p }}</span></template>
       </span>
     </div>
-    <div v-if="family" class="plot-label chips legend" :style="{ right: labelRight + 'px', top: labelTop + 'px' }" :aria-label="'Curves of ' + family.axis.name">
+    <div v-if="family" class="plot-label chips legend" :style="{ right: labelRight + 'px', top: labelTop + 'px' }" :aria-label="'Curves of ' + family.axis.label">
       <div v-if="legendBar" class="legend-bar">
-        <span class="lb-name">{{ family.axis.name }}</span>
-        <span class="lb-end" :title="family.axis.name + ' = ' + curveList[0].value">{{ curveList[0].label }}</span>
+        <span class="lb-name" :title="family.axis.name !== family.axis.label ? family.axis.name : null">{{ family.axis.label }}</span>
+        <span class="lb-end" :title="family.axis.label + ' = ' + curveList[0].value">{{ curveList[0].label }}</span>
         <span class="lb-track" :style="{ background: barGradient }">
           <button v-for="c in curveList" :key="c.key" type="button" class="lb-mark" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending'}"
-                  :style="{ left: markPos(c) }" :title="curveTitle(c)" :aria-label="'Select curve ' + family.axis.name + '=' + c.value" :aria-pressed="String(c.selected)"
+                  :style="{ left: markPos(c) }" :title="curveTitle(c)" :aria-label="'Select curve ' + family.axis.label + '=' + c.value" :aria-pressed="String(c.selected)"
                   :disabled="!c.present" @click="$emit('pick-curve', c.value)"></button>
         </span>
-        <span class="lb-end" :title="family.axis.name + ' = ' + curveList[curveList.length - 1].value">{{ curveList[curveList.length - 1].label }}</span>
+        <span class="lb-end" :title="family.axis.label + ' = ' + curveList[curveList.length - 1].value">{{ curveList[curveList.length - 1].label }}</span>
       </div>
       <template v-else>
         <span v-for="c in curveList" :key="c.key" class="trace-chip curve-chip" :class="{ selected: c.selected, failed: c.status === 'error', pending: c.status === 'pending' }"
-              role="button" :tabindex="c.present ? 0 : -1" :aria-pressed="String(c.selected)" :aria-label="'Select curve ' + family.axis.name + '=' + c.value" :title="curveTitle(c)"
+              role="button" :tabindex="c.present ? 0 : -1" :aria-pressed="String(c.selected)" :aria-label="'Select curve ' + family.axis.label + '=' + c.value" :title="curveTitle(c)"
               @click="c.present && $emit('pick-curve', c.value)" @keydown.enter.self.prevent="c.present && $emit('pick-curve', c.value)" @keydown.space.self.prevent="c.present && $emit('pick-curve', c.value)">
           <span class="swatch" aria-hidden="true" :style="swatchStyle(c)"></span>
           <span class="name">{{ c.label }}</span>
@@ -1923,7 +1938,7 @@ const WaveformPlot = {
         <template v-for="k in readout.columns - readout.head.length" :key="'hp' + k"><span></span><span></span></template>
       </template>
       <template v-if="readout.row">
-        <span class="tname" :class="rowClass" :style="rowStyle" :title="family && family.selected !== null ? family.axis.name + ' = ' + family.selected : null">{{ rowName }}</span>
+        <span class="tname" :class="rowClass" :style="rowStyle" :title="family && family.selected !== null ? family.axis.label + ' = ' + family.selected : null">{{ rowName }}</span>
         <template v-for="(item, i) in readout.row.items" :key="'r' + i"><b :class="item.cls">{{ item.label }}</b><span class="f" :class="item.w">{{ item.text }}</span></template>
         <template v-for="k in readout.columns - readout.row.items.length" :key="'rp' + k"><span></span><span></span></template>
       </template>
@@ -1966,9 +1981,9 @@ const SweepRoleBar = {
   methods: {
     short: shortValue,
     sliceItems(axis) {
-      const items = [[axis.key, axis.name]];
+      const items = [[axis.key, axis.label]];
       const family = this.axes.find((a) => a.key === this.roles.family);
-      if (family) items.push([family.key, family.name]);
+      if (family) items.push([family.key, family.label]);
       return items;
     },
     at(axis) { return axis.values.indexOf(this.roles.slices[axis.key]); },
@@ -2007,7 +2022,7 @@ const SweepRoleBar = {
         <span class="rb-label">x:</span>
         <select :value="roles.x" @change="$emit('x', $event.target.value)" :aria-label="'x axis of ' + label"
                 title="x: the swept axis plotted along x; choose another axis to swap their roles">
-          <option v-for="a in xAxes" :key="a.key" :value="a.key">{{ a.name }}</option>
+          <option v-for="a in xAxes" :key="a.key" :value="a.key">{{ a.label }}</option>
         </select>
         <select :value="scale" @change="$emit('scale', $event.target.value)" :aria-label="'x scale of ' + label" title="x scale">
           <option v-for="s in scales" :key="s" :value="s">{{ scaleNames[s] }}</option>
@@ -2018,7 +2033,7 @@ const SweepRoleBar = {
         <select :value="roles.family === null ? '' : roles.family" @change="$emit('family', $event.target.value)" :aria-label="'Family of ' + label"
                 title="Family: the axis whose values become the curves, or none for one point">
           <option value="">none</option>
-          <option v-for="a in axes" :key="a.key" :value="a.key">{{ a.name }}</option>
+          <option v-for="a in axes" :key="a.key" :value="a.key">{{ a.label }}</option>
         </select>
       </span>
       <span v-if="family" class="rb-group">
@@ -2041,13 +2056,13 @@ const SweepRoleBar = {
       </span>
       <span v-for="axis in slices" :key="axis.key" class="rb-group">
         <span class="rb-label">slice:</span>
-        <select :value="axis.key" @change="$emit('slice-axis', axis.key, $event.target.value)" :aria-label="'Slice axis ' + axis.name + ' of ' + label"
+        <select :value="axis.key" @change="$emit('slice-axis', axis.key, $event.target.value)" :aria-label="'Slice axis ' + axis.label + ' of ' + label"
                 title="Slice: the axis held at one value; choose the family axis to swap">
           <option v-for="[key, name] in sliceItems(axis)" :key="key" :value="key">{{ name }}</option>
         </select>
-        <button type="button" class="rb-step" :disabled="at(axis) <= 0" @click="$emit('step', axis.key, -1)" :title="'Previous ' + axis.name + ' value'" :aria-label="'Previous ' + axis.name + ' value'">‹</button>
-        <span class="rb-value" :title="axis.name + ' = ' + roles.slices[axis.key]">{{ short(roles.slices[axis.key]) }}</span>
-        <button type="button" class="rb-step" :disabled="at(axis) >= axis.values.length - 1" @click="$emit('step', axis.key, 1)" :title="'Next ' + axis.name + ' value'" :aria-label="'Next ' + axis.name + ' value'">›</button>
+        <button type="button" class="rb-step" :disabled="at(axis) <= 0" @click="$emit('step', axis.key, -1)" :title="'Previous ' + axis.label + ' value'" :aria-label="'Previous ' + axis.label + ' value'">‹</button>
+        <span class="rb-value" :title="axis.label + ' = ' + roles.slices[axis.key]">{{ short(roles.slices[axis.key]) }}</span>
+        <button type="button" class="rb-step" :disabled="at(axis) >= axis.values.length - 1" @click="$emit('step', axis.key, 1)" :title="'Next ' + axis.label + ' value'" :aria-label="'Next ' + axis.label + ' value'">›</button>
       </span>
     </div>`,
 };
@@ -2346,15 +2361,21 @@ export const Workspace = {
     },
     // The axes of a tran or ac study's latest sweep as it ran, with the values its finished points
     // have (see family.js); [] when it is not such a sweep or no point has finished.
+    // Resolves a sweep column to its display name: the in-memory config's label first (so edits show
+    // at once), then the label it ran with, else the column name.
+    nameOfFor(id) { return displayNames(this.studyById(id), this.ranStudyOf(id)); },
     sweepAxesOf(id) {
       const result = this.results[id];
       const sweep = this.sweepOf(id);
       if (!sweep || !SWEPT_TYPES.includes(result.type) || !sweep.results.length) return [];
-      const key = `${sweep.sweep_id}|${sweep.results.length}|${result.ranWith || ""}`;
+      const nameOf = this.nameOfFor(id);
+      const ran = this.ranStudyOf(id);
+      const names = JSON.stringify([...new Set(sweep.results[0] ? Object.keys(sweep.results[0].values || {}) : [])].map(nameOf));
+      const key = `${sweep.sweep_id}|${sweep.results.length}|${result.ranWith || ""}|${names}`;
       const cache = this.axesCache || (this.axesCache = new Map());
       let axes = cache.get(key);
       if (!axes) {
-        axes = sweepAxes(this.ranStudyOf(id), sweep.results);
+        axes = sweepAxes(ran, sweep.results, nameOf);
         cache.set(key, axes);
         if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
@@ -2512,7 +2533,7 @@ export const Workspace = {
       const axes = this.sweepAxesOf(tile.study);
       const roles = this.rolesOf(tile);
       const show = full ? String : shortValue;
-      const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.name}=${show(roles.slices[a.key])}`).join(", ");
+      const slices = axes.filter((a) => a.key in roles.slices).map((a) => `${a.label}=${show(roles.slices[a.key])}`).join(", ");
       // A sweep plot tile names its slice values whether or not it has a family.
       if (op || roles.family !== null) return slices;
       const point = this.tilePoint(tile);
@@ -2552,6 +2573,7 @@ export const Workspace = {
     setSubset(tile, subset) { tile.sweep = { ...(tile.sweep || {}), subset }; },
     setScheme(tile, colours) { tile.sweep = { ...(tile.sweep || {}), colours }; },
     pickCurve(tile, value) { if (value !== null && value !== undefined) this.curves[tile.id] = value; },
+    sweepColumnName(id, column) { return this.nameOfFor(id)(column); },
     sweepColumns(id) { const first = this.sweepOf(id).results[0]; return first ? Object.keys(first.values) : []; },
     // An op sweep's probe columns: [kind, name, label], from the study's probes.
     sweepProbes(id) {
@@ -2568,7 +2590,7 @@ export const Workspace = {
     sweepStale(id) {
       const result = this.results[id];
       const study = this.studyById(id);
-      return Boolean(result && result.sweep && result.ranWith && study && result.ranWith !== canonical(study));
+      return Boolean(result && result.sweep && result.ranWith && study && ranWithIsStale(result.ranWith, study));
     },
     sweepRunning(id) { const sweep = this.sweepOf(id); return Boolean(sweep && sweep.state === "running"); },
     sweepFiles(tile) {
@@ -2820,7 +2842,7 @@ export const Workspace = {
       try {
         if (kind === "png") {
           const slices = this.pointLabel(tile, true);
-          const title = `${study.name || "Untitled"} (${study.type}) — ${label} by ${family.axis.name}${slices ? ` at ${slices}` : ""}`;
+          const title = `${study.name || "Untitled"} (${study.type}) — ${label} by ${family.axis.label}${slices ? ` at ${slices}` : ""}`;
           download(await plot.png(title), name("png"));
           return;
         }
@@ -2859,7 +2881,7 @@ export const Workspace = {
       try {
         if (kind === "png") {
           const slices = this.pointLabel(tile, true);
-          const title = `${study.name || "Untitled"} (${study.type}) — ${labels.join(", ")} vs ${view.xAxis.name}${family ? ` by ${family.axis.name}` : ""}${slices ? ` at ${slices}` : ""}`;
+          const title = `${study.name || "Untitled"} (${study.type}) — ${labels.join(", ")} vs ${view.xAxis.label}${family ? ` by ${family.axis.label}` : ""}${slices ? ` at ${slices}` : ""}`;
           download(await plot.png(title), exportName(study, parts, "png"));
           return;
         }
@@ -3518,7 +3540,7 @@ export const Workspace = {
                     <template v-else>
                       <div v-if="resultOf(tile).status === 'error'" class="errtext">{{ resultOf(tile).error }}</div>
                       <table class="results sweep-points" :aria-label="'Points of ' + tileTitle(tile)">
-                        <thead><tr><th class="num">point</th><th v-for="c in sweepColumns(tile.study)" :key="c">{{ c }}</th><th>status</th>
+                        <thead><tr><th class="num">point</th><th v-for="c in sweepColumns(tile.study)" :key="c" :title="sweepColumnName(tile.study, c) !== c ? c : null">{{ sweepColumnName(tile.study, c) }}</th><th>status</th>
                           <th v-for="[kind, name, label] in sweepProbes(tile.study)" :key="kind + name" class="num">{{ label }}</th></tr></thead>
                         <tbody>
                           <tr v-for="p in sweepOf(tile.study).results" :key="p.point" :class="{ failed: p.status !== 'ok' }">

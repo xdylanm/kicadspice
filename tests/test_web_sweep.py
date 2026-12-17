@@ -139,7 +139,7 @@ m.assignLine(s, { model: "__RV1", param: "position" }, null, "0.2"); steps.push(
 s.sweep[0] = { targets: [{ ref: "R5", field: "value" }], start: "1k", stop: "3k", step: "1k" };
 m.assignLine(s, { ref: "R6", field: "value" }, 0, "10k"); steps.push(structuredClone(s.sweep[0]));
 // move R6 to axis 1, keeping its name
-s.sweep[0].targets[1].name = "low";
+s.sweep[0].targets[1].name = "low"; s.sweep[0].targets[1].label = "Low R";
 m.assignLine(s, { ref: "R6", field: "value" }, 1, "10k"); steps.push(structuredClone(s.sweep));
 m.assignLine(s, { ref: "R5", field: "value" }, null); m.assignLine(s, { model: "__RV1", param: "tol" }, null);
 m.assignLine(s, { ref: "R6", field: "value" }, null);
@@ -154,7 +154,7 @@ console.log(JSON.stringify(steps));
     assert out[3] == {"targets": [{"ref": "R5", "field": "value"}, {"ref": "R6", "field": "value"}],
                       "values": [[1000, "10k"], [2000, "10k"], [3000, "10k"]]}
     assert out[4][0] == {"targets": [{"ref": "R5", "field": "value"}], "values": [1000, 2000, 3000]}
-    assert out[4][1] == {"targets": [{"model": "__RV1", "param": "tol"}, {"ref": "R6", "field": "value", "name": "low"}],
+    assert out[4][1] == {"targets": [{"model": "__RV1", "param": "tol"}, {"ref": "R6", "field": "value", "name": "low", "label": "Low R"}],
                          "values": [[0.05, "10k"]]}
     assert out[5] is False
 
@@ -194,7 +194,7 @@ console.log(JSON.stringify(steps));
 def test_retarget_and_untarget(tmp_path):
     out = _run(tmp_path, """
 const s = { sweep: [
-  { targets: [{ ref: "R5", field: "value", name: "Rtop" }], values: [1, 2] },
+  { targets: [{ ref: "R5", field: "value", name: "Rtop", label: "Top" }], values: [1, 2] },
   { targets: [{ model: "__RV1", param: "tol" }, { param: "vin" }], values: [[0.1, 1], [0.2, 2]] },
 ] };
 const steps = [];
@@ -205,7 +205,7 @@ steps.push(m.untarget(s, "e:r7:=value")); steps.push(structuredClone(s.sweep));
 const keys = m.unlinkedTargets(s.sweep, ["p:other"]);
 console.log(JSON.stringify([...steps, keys]));
 """)
-    assert out[0] is True and out[1] == [{"ref": "R7", "field": "value", "name": "Rtop"}]
+    assert out[0] is True and out[1] == [{"ref": "R7", "field": "value", "name": "Rtop", "label": "Top"}]
     assert out[2] is False
     assert out[3] is True and out[4] == {"targets": [{"param": "vin"}], "values": [1, 2]}
     assert out[5] is True and out[6] == [{"targets": [{"param": "vin"}], "values": [1, 2]}]
@@ -226,7 +226,7 @@ const fresh = () => ({
     { param: "vin", value: "1" },
   ],
   sweep: [
-    { targets: [{ ref: "R5", field: "value", name: "Rtop" }], values: [1, 2] },
+    { targets: [{ ref: "R5", field: "value", name: "Rtop", label: "Top" }], values: [1, 2] },
     { targets: [{ model: "__RV1", param: "position" }], values: [0, 1] },
     { targets: [{ model: "__RV1", param: "tol" }, { param: "vin" }], values: [[0.1, 1], [0.2, 2]] },
   ],
@@ -281,13 +281,13 @@ m.syncSweepLines(s, null, before);
 results.duplicate = s.sweep[0].targets[0];
 console.log(JSON.stringify(results));
 """, module="editors.js")
-    assert out["target"] == {"ref": "R7", "field": "value", "name": "Rtop"}
+    assert out["target"] == {"ref": "R7", "field": "value", "name": "Rtop", "label": "Top"}
     assert out["rename"] == {"model": "__RV1", "param": "pos"}
     assert out["kind"] == [{"ref": "__RV1", "param": "position"}, {"ref": "__RV1", "param": "tol"}]
     assert out["paramToPart"] == {"ref": "vin", "field": "value"}
     assert out["removeSetting"] == {"targets": [{"param": "vin"}], "values": [1, 2]}
-    assert [axis["targets"][0] for axis in out["removeEntry"]] == [{"ref": "R5", "field": "value", "name": "Rtop"}, {"param": "vin"}]
-    assert out["duplicate"] == {"ref": "R5", "field": "value", "name": "Rtop"}
+    assert [axis["targets"][0] for axis in out["removeEntry"]] == [{"ref": "R5", "field": "value", "name": "Rtop", "label": "Top"}, {"param": "vin"}]
+    assert out["duplicate"] == {"ref": "R5", "field": "value", "name": "Rtop", "label": "Top"}
 
 
 @needs_node
@@ -382,6 +382,77 @@ def test_axis_summary(tmp_path):
     ]
     assert _run(tmp_path, f"console.log(JSON.stringify({json.dumps(axes)}.map(m.axisSummary)));") == [
         "lin: 100m..2 7pts", "log: 1..1k 4pts", "step: 0..1 by 0.25 5pts", "list: 1, 2, 5 3pts",
-        "list: 1, 2, 5, … 5pts", "list: 1e-3 1pt", "lin: 0..1 ?pts", "3pts",
+        "list: 1, 2, 5, … 5pts", "list: 1e-3 1pt", "lin: 0..1 ?pts", "list: (1, 2), (3, 4), (5, 6) 3pts",
     ]
+    zipped = {"targets": [{"param": "a"}, {"param": "b"}], "values": [[1, 2], [3, 4], [5, 6], ["1k", 8]]}
+    assert _run(tmp_path, f"console.log(JSON.stringify(m.axisSummary({json.dumps(zipped)})));") == (
+        "list: (1, 2), (3, 4), (5, 6), … 4pts")
 
+
+
+@needs_node
+def test_display_name_and_set_label_match_python(tmp_path):
+    targets = [
+        {"param": "a", "label": "  Gain pot "},
+        {"model": "__RV8", "param": "position"},
+        {"param": "a", "name": "vin", "label": "Input"},
+        {"ref": "R1", "field": "value", "name": "Rtop"},
+    ]
+    out = _run(tmp_path, f"""
+const t = {json.dumps(targets)};
+const b = {{ param: "b" }};
+m.setTargetLabel(b, "  Wiper "); const set = {{ ...b }};
+m.setTargetLabel(b, "   "); const cleared = {{ ...b }};
+console.log(JSON.stringify([t.map(m.displayName), set, cleared]));
+""")
+    assert out[0] == [sweep.display_name(t) for t in targets]
+    assert out[1] == {"param": "b", "label": "Wiper"} and out[2] == {"param": "b"}
+
+
+@needs_node
+def test_label_edit_saves_with_other_fields_unchanged(tmp_path):
+    root = tmp_path / "proj"
+    shutil.copytree(Path(__file__).parent / "assets" / "basic_R_divider", root / "basic_R_divider")
+    path = "basic_R_divider/basic_R_divider.kicad_sch"
+    loaded = projects.load_project_config(root, path)
+    study = loaded["config"]["studies"][0]
+    study["sweep"] = [
+        {"targets": [{"ref": "R1", "field": "value", "name": "Rtop"}], "values": ["1k", "2k"], "enabled": False},
+    ]
+    projects.save_project_config(root, path, loaded["config"], loaded["version"])
+    loaded = projects.load_project_config(root, path)
+    before = json.loads(json.dumps(loaded["config"]["studies"][0]["sweep"]))
+    script = tmp_path / "e.mjs"
+    script.write_text(
+        "const m = await import(process.argv[2]);\nconst s = JSON.parse(process.argv[3]);\n"
+        'm.setTargetLabel(s[0].targets[0], "  Top resistor "); console.log(JSON.stringify(s));\n')
+    run = subprocess.run(["node", str(script), (STATIC / "sweep.js").as_uri(), json.dumps(before)],
+                         capture_output=True, text=True, check=True)
+    loaded["config"]["studies"][0]["sweep"] = json.loads(run.stdout)
+    projects.save_project_config(root, path, loaded["config"], loaded["version"])
+    saved = projects.load_project_config(root, path)["config"]["studies"][0]["sweep"]
+    expected = json.loads(json.dumps(before))
+    expected[0]["targets"][0]["label"] = "Top resistor"
+    assert saved == expected
+
+
+@needs_node
+def test_label_edit_does_not_mark_results_stale(tmp_path):
+    study = {"id": "s", "type": "tran", "sweep": [
+        {"targets": [{"ref": "R1", "field": "value", "label": "Load"}, {"param": "g"}], "values": [["1k", 1], ["2k", 2]]}]}
+    out = _run(tmp_path, f"""
+const ran = {json.dumps(study)};
+const ranWith = m.canonical(ran);
+const edit = (f) => {{ const s = structuredClone(ran); f(s); return m.ranWithIsStale(ranWith, s); }};
+console.log(JSON.stringify({{
+  same: edit(() => {{}}),
+  relabel: edit((s) => {{ s.sweep[0].targets[0].label = "Rload"; }}),
+  cleared: edit((s) => {{ delete s.sweep[0].targets[0].label; }}),
+  added: edit((s) => {{ s.sweep[0].targets[1].label = "Gain"; }}),
+  name: edit((s) => {{ s.sweep[0].targets[1].name = "gg"; }}),
+  value: edit((s) => {{ s.sweep[0].values[0][0] = "3k"; }}),
+  other: edit((s) => {{ s.type = "ac"; }}),
+}}));
+""", module="workspace.js")
+    assert out == {"same": False, "relabel": False, "cleared": False, "added": False,
+                   "name": True, "value": True, "other": True}

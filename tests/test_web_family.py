@@ -386,3 +386,55 @@ out.narrow = at(120, 140);
     assert offset_labels == ["100Hz", "1kHz"]
     assert out["under"] == [[150, 200, 250, 300], ["150Hz", "200Hz", "250Hz", "300Hz"]]
     assert out["narrow"][1] == ["120Hz", "125Hz", "130Hz", "135Hz", "140Hz"]
+
+
+# --- display names (labels) -----------------------------------------------------------------------
+
+LABELLED_RAN = {"id": "s", "type": "tran", "sweep": [
+    {"targets": [{"ref": "R1", "field": "value", "label": "Ran R"}], "values": ["1k", "2k", "3k"]},
+    {"targets": [{"ref": "C1", "field": "value", "label": "Ran C"}, {"param": "g", "label": "Gain"}], "values": [["1n", 1], ["10n", 2]]},
+]}
+LABELLED_POINTS = [{"point": i, "values": {"R1": r, "C1": c, "g": str(j + 1)}, "status": "ok"} for i, (r, (j, c)) in
+                   enumerate((r, e) for r in ("1k", "2k", "3k") for e in enumerate(("1n", "10n")))]
+
+
+def test_display_names_resolve_current_then_ran_then_column(tmp_path):
+    current = {"sweep": [
+        {"targets": [{"ref": "R1", "field": "value", "label": " Top R "}], "values": [1], "enabled": False},
+        {"targets": [{"ref": "C1", "field": "value"}, {"param": "g", "name": "gain2", "label": "Other"}], "values": [[1, 1]]},
+    ]}
+    out = _node(tmp_path, f"""
+const nameOf = M.displayNames({json.dumps(current)}, {json.dumps(LABELLED_RAN)});
+out.names = ["R1", "C1", "g", "gain2", "zzz"].map(nameOf);
+out.noCurrent = ["R1", "C1", "g"].map(M.displayNames(null, {json.dumps(LABELLED_RAN)}));
+out.neither = M.displayNames(null, null)("R1");
+const axes = M.sweepAxes({json.dumps(LABELLED_RAN)}, {json.dumps(LABELLED_POINTS)}, nameOf);
+out.axes = axes.map((a) => [a.key, a.name, a.label, a.columns, a.values]);
+const plain = M.sweepAxes({json.dumps(LABELLED_RAN)}, {json.dumps(LABELLED_POINTS)});
+out.plain = plain.map((a) => [a.key, a.name, a.label, a.columns, a.values]);
+""")
+    # current label wins (even on a disabled axis); a cleared current label gives the column;
+    # "g" was renamed in the current study, so it does not match and falls back to the ran label
+    assert out["names"] == ["Top R", "C1", "Gain", "Other", "zzz"]
+    assert out["noCurrent"] == ["Ran R", "Ran C", "Gain"]
+    assert out["neither"] == "R1"
+    assert out["axes"][0][:3] == ["R1", "R1", "Top R"]
+    assert out["axes"][1][:3] == ["C1", "C1, g", "C1, Gain"]
+    # keys, names, columns and values never change with the labels
+    assert [a[:2] + a[3:] for a in out["axes"]] == [a[:2] + a[3:] for a in out["plain"]]
+    assert out["plain"][1][2] == "C1, g"
+
+
+def test_csv_header_uses_column_names_for_a_labelled_axis(tmp_path):
+    ran = {"sweep": [{"targets": [{"ref": "R1", "field": "value", "label": "Gain pot"}], "values": ["1k", "2k"]}]}
+    points = [{"point": 0, "values": {"R1": "1k"}}, {"point": 1, "values": {"R1": "2k"}}]
+    out = _node(tmp_path, f"""
+const axes = M.sweepAxes({json.dumps(ran)}, {json.dumps(points)}, (c) => c === "R1" ? "Gain pot" : c);
+out.axis = axes[0];
+out.header = `v R1=1k`;
+""")
+    axis = out["axis"]
+    assert axis["label"] == "Gain pot" and axis["name"] == "R1" and axis["columns"] == ["R1"]
+    # workspace.js builds series names from axis.name (the column), never axis.label
+    source = (STATIC / "workspace.js").read_text()
+    assert "${traceLabel(trace)} ${family.axis.name}=${c.value}" in source

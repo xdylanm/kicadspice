@@ -523,16 +523,29 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
 .sweep-empty { color: var(--muted); padding: 2px 0 4px; }
 .saxis { border-bottom: 1px solid var(--border); padding: 1px 0; }
 .saxis.dragged { opacity: .4; }
-.saxis.off .saxis-head > :not(.saxis-on):not(.phandle):not(.saxis-remove):not(.saxis-fold), .saxis.off .saxis-edit, .saxis.off .svalues { opacity: .45; }
+.saxis.off .saxis-head > :not(.saxis-on):not(.phandle):not(.saxis-remove), .saxis.off .saxis-edit, .saxis.off .saxis-zrow > :not(.saxis-fold) { opacity: .45; }
 .saxis-head, .saxis-edit, .svrow { display: flex; align-items: center; gap: 2px; min-height: 22px; }
 .saxis-edit { margin: 0 0 2px 38px; }
-.saxis-on { margin: 0 2px; }
+.saxis-on, .saxis-fold { flex: 0 0 18px; width: 18px; margin: 0 1px; }
+.saxis-on { border: 0; background: transparent; padding: 0; color: var(--text); display: inline-flex; align-items: center; justify-content: center; }
+.saxis-on:hover:not(:disabled) { background: transparent; color: var(--accent); }
+.saxis-zrow { display: flex; align-items: flex-start; gap: 2px; margin: 0 0 2px 16px; min-height: 22px; }
+.saxis-zrow .saxis-fold { margin-top: 2px; }
+.saxis-zrow .svalues { flex: 1 1 0; min-width: 0; margin: 0; }
+.saxis-zrow .saxis-summary { flex: 1 1 0; align-self: center; padding-left: 2px; }
+.saxis-label { flex: 1 1 0; min-width: 60px; display: flex; align-items: center; border-radius: 4px; }
+.saxis-col, .svcol { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; min-width: 0; }
+.saxis-col { flex: 1 1 0; display: flex; align-items: center; position: relative; }
+.saxis-coltext { overflow: hidden; text-overflow: ellipsis; }
+.saxis-col.warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 4px; }
+.svtarget { flex-direction: column; align-items: stretch; }
+.svtarget .svcol { font-weight: 400; font-size: 11px; }
 .saxis-num { flex: 0 0 14px; text-align: center; font-weight: 600; color: var(--accent); }
-.saxis-name, .svcell, .slist, .srange { flex: 1 1 0; min-width: 0; display: flex; align-items: center; position: relative; border-radius: 4px; }
+.svcell, .slist, .srange { flex: 1 1 0; min-width: 0; display: flex; align-items: center; position: relative; border-radius: 4px; }
 .saxis-head input:not([type="checkbox"]), .saxis-edit input, .svcell input { width: 100%; min-width: 0; box-sizing: border-box; border-color: transparent; background: transparent;
   padding: 2px 4px; font-size: 12px; color: var(--text); text-overflow: ellipsis; }
 .saxis-head input:not([type="checkbox"]):hover, .saxis-edit input:hover, .svcell input:hover { border-color: var(--border); }
-.saxis-name.warn input, .svcell.warn input, .slist.warn input, .srange.warn input { background: var(--warn-bg); color: var(--warn-text); }
+.svcell.warn input, .slist.warn input, .srange.warn input { background: var(--warn-bg); color: var(--warn-text); }
 .saxis-mode { flex: none; font-size: 12px; padding: 0 2px; color: var(--text); }
 .saxis-edit .saxis-mode, .saxis-edit input { height: 22px; box-sizing: border-box; }
 .saxis-edit .srange { flex: 1 1 0; }
@@ -543,7 +556,6 @@ label.import input { position: absolute; width: 1px; height: 1px; opacity: 0; po
   outline: none; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
 .sweep-editor .warn input:focus { background: var(--warn-bg); }
-.saxis-head .saxis-name { min-width: 80px; }
 .saxis-zip { flex: 1 1 0; min-width: 80px; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
 .saxis-summary { flex: 0 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; font-size: 12px; }
 .saxis-remove, .saxis-fold, .svremove button, .link-target, .svadd-point { border: 0; background: transparent; padding: 0; color: var(--muted); font-size: 12px; line-height: 1.2;
