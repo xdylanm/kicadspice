@@ -120,7 +120,7 @@ The server SHALL return a project's config as parsed JSON together with an ident
 - **THEN** the supplied config replaces the file's contents
 
 ### Requirement: Netlist introspection for pickers
-For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. It SHALL also return each component's value as written on its element line (the `10k` of `R1 a b 10k`, a brace expression keeping its braces), keyed by designator, for the components that have one; components without a value on their line (for example sources, diodes and subcircuit instances) SHALL be left out. The netlist SHALL be the project's `_spice` netlist; a netlist beside the schematic SHALL NOT be read. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request. When it is absent and an old netlist of the same name exists beside the schematic, the reason SHALL name that file and say netlists now live in `_spice/` (export again or move it), as the `netlist-export` capability's "Netlists from before the _spice folder" requires.
+For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the branch-current entries: the current probe entries whose element is a branch, as the `cli-node-voltage` capability's AC current rule defines it (a voltage source, an inductor, or an E or H source), in the same order and spelling as the current probe entries, so that they are a subset of them. Harness sources are not in the netlist and SHALL NOT be listed; the UI SHALL treat a study's harness sources (as `V<name>`) as branch currents too. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. It SHALL also return each component's value as written on its element line (the `10k` of `R1 a b 10k`, a brace expression keeping its braces), keyed by designator, for the components that have one; components without a value on their line (for example sources, diodes and subcircuit instances) SHALL be left out. The netlist SHALL be the project's `_spice` netlist; a netlist beside the schematic SHALL NOT be read. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request. When it is absent and an old netlist of the same name exists beside the schematic, the reason SHALL name that file and say netlists now live in `_spice/` (export again or move it), as the `netlist-export` capability's "Netlists from before the _spice folder" requires.
 
 #### Scenario: Nets and components listed
 - **WHEN** the UI requests the netlist information for `basic_R_divider`
@@ -129,6 +129,14 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 #### Scenario: Transistor terminals listed
 - **WHEN** the UI requests the netlist information for a netlist containing bipolar transistor `Q1` and subcircuit instance `XU1`
 - **THEN** the current probe entries include `Q1:c`, `Q1:b` and `Q1:e`, and no entry for `XU1`
+
+#### Scenario: Branch currents listed
+- **WHEN** the UI requests the netlist information for a netlist containing voltage source `V1`, inductor `L1`, resistor `R1`, capacitor `C1` and bipolar transistor `Q1`
+- **THEN** the branch-current entries are `V1` and `L1`, and include no entry for `R1`, `C1`, `Q1:c`, `Q1:b` or `Q1:e`
+
+#### Scenario: Divider branch currents
+- **WHEN** the UI requests the netlist information for `basic_R_divider`
+- **THEN** the branch-current entries are `V1` only
 
 #### Scenario: Netlist missing
 - **WHEN** the project's `_spice/<name>.cir` does not exist
@@ -174,7 +182,7 @@ For a project whose netlist resolves (by the same convention as `kicadspice run`
 - **THEN** the response gives the component values `{"R1": "{n*R_base}", "R2": "{m*R_base}"}`, and no value for `V1`
 
 ### Requirement: Editing and running op and tran studies
-The UI SHALL let the user add, edit and delete studies of type `op`, `tran` or `ac`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, edited as the settings `dc` and `ac`, the AC with an optional phase (see "AC values on parts and sources")). When adding a study the user SHALL choose its type, `op`, `tran` or `ac`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes, and a new `ac` study SHALL start with `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` and no probes. The type of an existing study SHALL be shown and SHALL NOT be editable.
+The UI SHALL let the user add, edit and delete studies of type `op`, `tran` or `ac`, setting each study's `name`, `description`, `probes` and `parameters` (each entry a `ref` with an optional `value`, an optional set of named `params`, and, for source refs only, an optional `dc` and `ac`, edited as the settings `dc` and `ac`, the AC with an optional phase (see "AC values on parts and sources")). When adding a study the user SHALL choose its type, `op`, `tran` or `ac`; a new `tran` study SHALL start with `"analysis": {"tstep": "1u", "tstop": "1m"}` and no probes, and a new `ac` study SHALL start with `"analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` and no probes. The type of an existing `op`, `tran` or `ac` study SHALL be editable from its Analysis section (see "Changing a study's analysis type"); a study can also be copied (see "Copy a study"). The config panel SHALL NOT show a separate Type field or type badge above the Name field.
 
 A study's `id` SHALL NOT be shown or editable anywhere in the UI. A study added in the UI SHALL get an `id` of 8 characters, each drawn at random from `0`–`9` and `a`–`z` using the browser's cryptographic random source, and drawn again until it differs from every other study `id` in the loaded config. A loaded study's `id` SHALL be kept unchanged, whatever its form. The UI SHALL NOT require study names to be unique and SHALL NOT warn about repeated names.
 
@@ -187,7 +195,7 @@ The editor SHALL show the study's `description` above the probes, as text, not a
 
 The probes editor SHALL show two tables, **Voltage** and **Current** (see "Probe tables"). Voltage probes SHALL be chosen from the netlist's nets when available. Current probes SHALL be chosen from the netlist's current probe entries and the study's harness sources (as `V<name>`) when available. Both tables' cells SHALL also accept any text. A probe entered in a table SHALL be saved in that kind's list of `probes`. Parameter entries SHALL be edited in the parameter grid (see "Parameter grid"). A part entry's `ref` picker SHALL offer the netlist's component designators when available, and any text SHALL also be accepted. On a part entry, the setting names `dc` and `ac` SHALL be suggested only while its `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive), and `[value]` (the part's own `value`) only while it does not. A non-empty `value` already stored on a source entry SHALL still be shown as a setting line, highlighted as a warning, so it can be seen and removed; a `dc` or `ac` (key matched in any case) already stored on an entry whose ref is not a source SHALL likewise still be shown, highlighted as a warning, so no stored value is hidden; saving SHALL NOT drop them. Existing key spellings SHALL be preserved on save, and keys the UI adds SHALL be written lowercase. A `value`, `dc` or `ac` whose text is empty SHALL be omitted from the saved entry. The UI SHALL NOT validate `dc` or `ac` values.
 
-Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op`, `tran` and `ac` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge). Activating it SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
+Each study list entry SHALL show the study's name and a badge with its type, for every study, and SHALL NOT show its `id`. Studies of type `op`, `tran` and `ac` SHALL be runnable from the UI: each one's list entry SHALL show a run control and SHALL be selectable for **Run selected** and included in **Run all**. Studies of any other type SHALL be displayed read-only, shown with their type, and SHALL NOT be runnable from the UI. When such a study is selected, the config panel SHALL show only the note "Read-only: this is a <type> study; only op, tran and ac studies can be edited here.", with the study's type in place of `<type>`, and no Analysis section. Labels, tooltips and confirmation messages that name a study SHALL use its name, not its `id`. The UI SHALL indicate unsaved edits and SHALL show the validation message when a save is rejected. The study configuration panel SHALL NOT contain Run or Delete controls for the selected study; running and deleting a study SHALL be done from that study's entry in the study list. Each study list entry SHALL have a delete button beside its run control (for a study that cannot be run, beside its type badge), and a copy button immediately before the delete button (see "Copy a study"). Activating the delete button SHALL ask the user to confirm deletion of that study, and the study SHALL be removed (as an unsaved edit) only if the user confirms.
 
 #### Scenario: Add an op study
 - **WHEN** the user adds a study of type `op`, gives it a name and probe `/Vout`, then saves
@@ -272,6 +280,14 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 #### Scenario: Other study types are read-only
 - **WHEN** a loaded config contains a study of a type other than `op`, `tran` or `ac`
 - **THEN** the study is listed with its name and type and cannot be edited or run in the UI
+
+#### Scenario: Read-only note names the type
+- **WHEN** a study of type `noise` is selected
+- **THEN** the config panel shows "Read-only: this is a noise study; only op, tran and ac studies can be edited here." and no Analysis section
+
+#### Scenario: No type field above the name
+- **WHEN** a `tran` study is selected
+- **THEN** the config panel shows no Type label or type badge above the Name field, and its type is shown in the Analysis section's Type select
 
 #### Scenario: Panel has no study actions
 - **WHEN** a study is selected for editing
@@ -932,7 +948,7 @@ The UI SHALL save the workspace layout (how the workspace is split into panes an
 - **THEN** the tile is restored with its traces, and once the study's results are restored it shows x `C1` on a log scale and family `R1`
 
 ### Requirement: Transient analysis editing
-For a study of type `tran`, the config panel SHALL show an **Analysis** section with inputs for `tstep`, `tstop` and `tstart` and a checkbox for `uic`. The `tstep`, `tstop` and `tstart` inputs SHALL accept any text and SHALL NOT be restricted to numbers (SPICE values such as `1u` are valid). A value the user did not edit SHALL be saved exactly as loaded (a JSON number stays a number); an edited value SHALL be saved as the text entered. Clearing `tstart` SHALL remove that key; clearing `tstep` or `tstop` SHALL leave the key absent, so the save is rejected by validation with its message. Checking `uic` SHALL save `"uic": true`; unchecking it SHALL save `"uic": false` when the key was present and SHALL NOT add the key otherwise. Fields of `analysis` that the UI does not edit SHALL be preserved on save. These transient fields SHALL NOT be shown for other study types (an `ac` study has its own Analysis section, see "AC analysis editing").
+For a study of type `tran`, the config panel's **Analysis** section SHALL show, below its Type select (see "Changing a study's analysis type"), inputs for `tstep`, `tstop` and `tstart` and a checkbox for `uic`. The `tstep`, `tstop` and `tstart` inputs SHALL accept any text and SHALL NOT be restricted to numbers (SPICE values such as `1u` are valid). A value the user did not edit SHALL be saved exactly as loaded (a JSON number stays a number); an edited value SHALL be saved as the text entered. Clearing `tstart` SHALL remove that key; clearing `tstep` or `tstop` SHALL leave the key absent, so the save is rejected by validation with its message. Checking `uic` SHALL save `"uic": true`; unchecking it SHALL save `"uic": false` when the key was present and SHALL NOT add the key otherwise. Fields of `analysis` that the UI does not edit SHALL be preserved on save. These transient fields SHALL NOT be shown for other study types (an `ac` study has its own fields, see "AC analysis editing", and an `op` study has none).
 
 #### Scenario: Edit timing with SPICE values
 - **WHEN** the user sets a `tran` study's `tstep` to `10u` and `tstop` to `5m` and saves
@@ -958,9 +974,9 @@ For a study of type `tran`, the config panel SHALL show an **Analysis** section 
 - **WHEN** a loaded `tran` study's `analysis` has an extra field the UI does not edit and the user changes `tstep`
 - **THEN** the saved `analysis` still contains the extra field unchanged
 
-#### Scenario: No analysis for op studies
+#### Scenario: No transient fields for op studies
 - **WHEN** an `op` study is selected
-- **THEN** no Analysis section is shown
+- **THEN** the Analysis section shows its Type select and the operating-point note, and no `tstep`, `tstop`, `tstart` or UIC input
 
 #### Scenario: No transient fields for ac studies
 - **WHEN** an `ac` study is selected
@@ -2156,7 +2172,7 @@ Each pane's strip SHALL end with a split menu, an icon-only control with a toolt
 - **THEN** that pane's **Split right** is disabled and its **Split down** is enabled
 
 ### Requirement: AC analysis editing
-For a study of type `ac`, the config panel SHALL show an **Analysis** section with a choice of `variation` (**Decade** `dec`, **Octave** `oct`, **Linear** `lin`) and inputs for `points`, `fstart` and `fstop`. `fstart` and `fstop` SHALL accept any text, including SPICE values such as `1Meg`. `points` SHALL accept any text and SHALL be saved as a JSON integer when the text is a whole number, and as the text entered otherwise, so that validation rejects it with its message. The `points` input SHALL be labelled "points/dec" for `dec`, "points/oct" for `oct` and "points" for `lin`. A value the user did not edit SHALL be saved exactly as loaded. Clearing `points`, `fstart` or `fstop` SHALL leave the key absent, so the save is rejected by validation with its message. Fields of `analysis` that the UI does not edit SHALL be preserved on save. This section SHALL NOT be shown for other study types.
+For a study of type `ac`, the config panel's **Analysis** section SHALL show, below its Type select (see "Changing a study's analysis type"), a choice of `variation` (**Decade** `dec`, **Octave** `oct`, **Linear** `lin`) and inputs for `points`, `fstart` and `fstop`. `fstart` and `fstop` SHALL accept any text, including SPICE values such as `1Meg`. `points` SHALL accept any text and SHALL be saved as a JSON integer when the text is a whole number, and as the text entered otherwise, so that validation rejects it with its message. The `points` input SHALL be labelled "points/dec" for `dec`, "points/oct" for `oct` and "points" for `lin`. A value the user did not edit SHALL be saved exactly as loaded. Clearing `points`, `fstart` or `fstop` SHALL leave the key absent, so the save is rejected by validation with its message. Fields of `analysis` that the UI does not edit SHALL be preserved on save. These AC fields SHALL NOT be shown for other study types.
 
 #### Scenario: Edit the sweep
 - **WHEN** the user sets an `ac` study's variation to Octave, `points` to `12`, `fstart` to `100` and `fstop` to `10Meg` and saves
@@ -2465,7 +2481,7 @@ A clash choice for a copy of sources or parameters SHALL appear in the section b
 - **THEN** the choice is dismissed and the first study is unchanged
 
 ### Requirement: Config panel sections
-For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name and Description fields first, followed by the Sheet field when it applies (see "Study sheet picker"). It SHALL then show these sections, each only when it applies, in this order: **Analysis** (`tran` and `ac` studies only), **Probes**, **Parameters**, **Sweep** and **Test harness sources**.
+For a study of type `op`, `tran` or `ac`, the config panel SHALL show the Name and Description fields first, followed by the Sheet field when it applies (see "Study sheet picker"). It SHALL then show these sections, each only when it applies, in this order: **Analysis** (every `op`, `tran` and `ac` study), **Probes**, **Parameters**, **Sweep** and **Test harness sources**.
 
 Each section SHALL start with a title bar holding, from left to right:
 - an expand/collapse toggle;
@@ -2476,7 +2492,7 @@ Each section SHALL start with a title bar holding, from left to right:
 The only section actions SHALL be the copy-from actions (see "Copy from menu"). A title bar SHALL NOT hold a control that adds an item. When the summary does not fit, it SHALL be cut short with an ellipsis, and its full text SHALL be its tooltip. The title and actions SHALL stay visible.
 
 The summaries SHALL be:
-- **Analysis**: the analysis line the run would use. For `tran` that is `.tran <tstep> <tstop>`, followed by ` <tstart>` when `tstart` is set and ` uic` when `uic` is true, e.g. `.tran 1u 100m`. For `ac` it is `.ac <variation> <points> <fstart> <fstop>`, e.g. `.ac dec 20 10 1Meg`.
+- **Analysis**: the analysis line the run would use. For `op` that is `.op`. For `tran` that is `.tran <tstep> <tstop>`, followed by ` <tstart>` when `tstart` is set and ` uic` when `uic` is true, e.g. `.tran 1u 100m`. For `ac` it is `.ac <variation> <points> <fstart> <fstop>`, e.g. `.ac dec 20 10 1Meg`.
 - **Probes**: `(<n>V, <m>I)`, counting voltage and current probes, e.g. `(4V, 2I)` or `(0V, 0I)`.
 - **Parameters**: `(<n>)`, counting entries that name a `ref`, `model` or `param`, e.g. `(4)` or `(0)`.
 - **Sweep**: the point count (see "Sweep section"), e.g. `3 × 11 × 2 = 66 points`, `11 points`, `off` or `(none)`.
@@ -2494,9 +2510,9 @@ Activating the toggle SHALL collapse an expanded section so that only its title 
 - **WHEN** a `tran` study of a hierarchical project is selected
 - **THEN** the panel shows Name, Description, Sheet, then the Analysis, Probes, Parameters, Sweep and Test harness sources sections in that order
 
-#### Scenario: No Analysis section for op
+#### Scenario: Op sections and summary
 - **WHEN** an `op` study is selected
-- **THEN** the panel shows the Probes, Parameters, Sweep and Test harness sources sections and no Analysis section
+- **THEN** the panel shows the Analysis, Probes, Parameters, Sweep and Test harness sources sections in that order, and the Analysis title bar shows `.op`
 
 #### Scenario: Summaries follow the study
 - **WHEN** a `tran` study has `tstep` `1u` and `tstop` `5m`, voltage probes `/IN` and `/OUT`, current probe `R1`, one parameter entry and no sources
@@ -2540,15 +2556,16 @@ The menu SHALL be operable by keyboard: arrow keys move between entries, Enter c
 - **THEN** Parameters expands and shows the Skip / Overwrite / Cancel choice
 
 ### Requirement: Compact analysis inputs
-The inputs of an Analysis section SHALL be laid out in a single row, each with its caption above it, in this order:
+The Analysis section's first row SHALL hold only the Type select, captioned "Type" (see "Changing a study's analysis type"). Below it, the inputs of the study's type SHALL be laid out in a single row, each with its caption above it, in this order:
 - `tran`: `tstep`, `tstop`, `tstart`, then the UIC checkbox with its label beside it.
 - `ac`: the variation choice captioned "sweep", the points input with its variation-dependent caption, `fstart`, `fstop`.
+- `op`: no inputs; the note "The operating point uses the stimulus value at t = 0." is shown in their place.
 
 When the panel is too narrow for one row, the inputs SHALL wrap onto further rows and SHALL keep their order and captions. Each input SHALL be sized for short SPICE values rather than stretched to the panel's width. The captions, placeholders, accessible names and saving behavior SHALL stay as specified in "Transient analysis editing" and "AC analysis editing".
 
 #### Scenario: Tran inputs in one row
 - **WHEN** a `tran` study is selected and the panel is at its default width
-- **THEN** `tstep`, `tstop`, `tstart` and UIC appear side by side in one row, each caption above its input
+- **THEN** the Type select is on the first row, and `tstep`, `tstop`, `tstart` and UIC appear side by side in one row below it, each caption above its input
 
 #### Scenario: AC inputs wrap when narrow
 - **WHEN** an `ac` study is selected and the panel is narrowed to its minimum width
@@ -3565,7 +3582,7 @@ When the UI opens a project or loads its config, it SHALL request the project's 
 - its waveform tiles SHALL plot the run, or the sweep's selected point;
 - a sweep that is still running SHALL be followed as one started from this page: its progress updates and its Cancel action works.
 
-Restoring SHALL add a tile only where running would. It SHALL NOT change the layout the user has saved, apart from adding the tiles a run adds when the study's tab has none. A result for a study id that is not in the config SHALL be ignored. When the request fails, the UI SHALL show the project without results and SHALL NOT report an error beyond the message area.
+Restoring SHALL add a tile only where running would. It SHALL NOT change the layout the user has saved, apart from adding the tiles a run adds when the study's tab has none. A result for a study id that is not in the config SHALL be ignored, and so SHALL a result whose study, as it ran, has a different type from the study in the loaded config (it ran before the study's type was changed). When the request fails, the UI SHALL show the project without results and SHALL NOT report an error beyond the message area.
 
 #### Scenario: Reload keeps a finished sweep
 - **WHEN** study `s`'s 9-point sweep has finished and the user reloads the page and reopens the project
@@ -3582,6 +3599,10 @@ Restoring SHALL add a tile only where running would. It SHALL NOT change the lay
 #### Scenario: Deleted study ignored
 - **WHEN** study `a` has run, its entry is removed from the config file outside the UI, and the user reopens the project
 - **THEN** no tab or result for `a` is shown and the other studies' results are
+
+#### Scenario: Result of another type ignored
+- **WHEN** `tran` study `s` has run, the user changes its type to `ac` and saves, then reloads the page and reopens the project
+- **THEN** `s` shows that it has not run, no tile is added to its tab, and the other studies' results are restored
 
 ### Requirement: Op sweep plot tiles
 A sweep plot tile SHALL plot probe values of an `op` study's latest sweep against one of its swept axes. It SHALL behave as a waveform tile, as described in "Waveform tile", "Chart traces", "Dragging a trace", "X-groups", "Plot navigation", "Hover crosshair", "X cursors", "Y cursors", "Cursor lines", "Plot grid", "Tile side bar and layout" and "Waveform export", with the x axis (see "Op sweep plot roles") in place of time, except as stated here and in "Op sweep plot roles", "Op sweep plot x scale", "Op sweep plot cursors and readout" and "Op sweep plot export". Where they differ, those requirements govern sweep plot tiles.
@@ -3860,3 +3881,158 @@ No other field SHALL offer these suggestions, including fields that hold names (
 #### Scenario: Nothing in scope
 - **WHEN** a study has no `.param` entries, its netlist defines none, and the user types `{` in a DC input
 - **THEN** no suggestion list is shown
+
+### Requirement: Copy a study
+Each study list entry SHALL have a copy button immediately before its delete button, showing the `content_copy` icon, with the tooltip and accessible name "Copy <study name>". Every study SHALL have one, whatever its type; a copy of a study the UI cannot edit is likewise read-only. The button SHALL stay enabled while studies are running or sweeping, including the copied study, since copying changes no result. Activating it SHALL NOT run the study and SHALL NOT need a confirmation.
+
+Copying SHALL insert a new study directly after the original in the study list and select it. The new study SHALL be a deep copy of the original's config (its type, analysis, description, sheet, probes, parameters, sweep, sources and any fields the UI does not edit), so that editing either study afterwards SHALL NOT change the other, except that:
+- it SHALL get a new `id`, generated as for an added study (see "Editing and running op and tran studies");
+- its `name` SHALL be `<base> (copy)`, or, when a study already has that name, `<base> (copy N)` with the lowest whole number N from 2 up that no study's name uses. `<base>` SHALL be the original's name with a trailing ` (copy)` or ` (copy N)` removed, so that copying `X (copy)` gives `X (copy 2)` (or the next free number) and never `X (copy) (copy)`. A study with no name SHALL use `Untitled` as its base. Names SHALL be compared exactly as written.
+
+The copy SHALL NOT take the original's result, run status, sweep progress or checked state: it SHALL show that it has not run and SHALL be unchecked. Its tab SHALL be added empty, as for a new study, and SHALL NOT copy the original's tiles or layout. Copying SHALL be an unsaved edit.
+
+#### Scenario: Copy a study
+- **WHEN** the list holds studies `A`, `B` and `C`, `B` is a `tran` study with probes, parameters, sources and a sweep, and the user activates "Copy B"
+- **THEN** the list shows `A`, `B`, `B (copy)`, `C`, `B (copy)` is selected and has `B`'s type, analysis, probes, parameters, sources and sweep and a different id, and the UI shows unsaved edits
+
+#### Scenario: Copy is independent
+- **WHEN** the user copies study `B` and then adds a probe to `B (copy)`
+- **THEN** `B`'s probes are unchanged
+
+#### Scenario: Next free copy number
+- **WHEN** studies `B` and `B (copy)` exist and the user copies `B`
+- **THEN** the new study is named `B (copy 2)`, and copying `B` again gives `B (copy 3)`
+
+#### Scenario: Lowest free number
+- **WHEN** studies `B`, `B (copy)` and `B (copy 3)` exist and the user copies `B`
+- **THEN** the new study is named `B (copy 2)`
+
+#### Scenario: Copy of a copy
+- **WHEN** studies `B` and `B (copy)` exist and the user copies `B (copy)`
+- **THEN** the new study is named `B (copy 2)`
+
+#### Scenario: Copy without an existing copy
+- **WHEN** study `B (copy 4)` exists, no study is named `B (copy)`, and the user copies `B (copy 4)`
+- **THEN** the new study is named `B (copy)`
+
+#### Scenario: Results and tiles not copied
+- **WHEN** study `B` has run, its tab holds waveform tiles and it is checked, and the user copies it
+- **THEN** `B (copy)` shows that it has not run, is unchecked, and its tab is empty, while `B` keeps its result, tiles and checked state
+
+#### Scenario: Copy while running
+- **WHEN** study `B`'s sweep is running and the user activates "Copy B"
+- **THEN** `B (copy)` is added and selected, and `B`'s sweep keeps running
+
+#### Scenario: Saved copy runs
+- **WHEN** the user copies an `op` study and saves
+- **THEN** the config on disk holds both studies with different ids, and `kicadspice run` accepts it
+
+### Requirement: Changing a study's analysis type
+For a study of type `op`, `tran` or `ac`, the first row of the Analysis section SHALL be a **Type** select offering `op`, `tran` and `ac`, showing the study's type. The select SHALL be disabled while the study is running or its sweep is running.
+
+**Analysis.** Choosing another type SHALL set the study's `type` to it and replace its `analysis`:
+- with the analysis the study last had with that type during this session, when there is one;
+- otherwise with the new type's defaults: for `tran` `{"tstep": "1u", "tstop": "1m"}`, for `ac` `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`, the same as a new study of that type;
+- for `op`, the study SHALL have no `analysis` key.
+
+Before replacing it, the UI SHALL remember the study's current analysis (as it is, unsaved edits included) under the study and the type it is leaving. This memory SHALL be kept in the page only, per study and per type, and SHALL be lost when the page is reloaded or another project is opened. Only the study's current type's analysis SHALL be saved to the config. The study's name, description, sheet, probes, parameters, sweep and sources SHALL NOT be changed by a type change (apart from removing probes the user chooses to delete, see "Invalid AC current probes after a type change"). A type change SHALL be an unsaved edit.
+
+**Results and tiles.** When the study has a result (from a single run or a sweep, whether it succeeded or failed), choosing another type SHALL first ask the user to confirm, saying that the study's result will be cleared and its tiles removed. If the user cancels, the select SHALL show the study's type again and nothing SHALL change. If the user confirms, or when the study has no result, the UI SHALL clear the study's result and run status (it shows that it has not run) and remove every tile from the study's tab, leaving the tab in place and empty, so that the next run adds the tiles for the new type (see "Values tile", "Waveform tile" and "AC waveform tiles"). Tiles SHALL NOT be converted to the new type. Other studies' results and tiles SHALL NOT change.
+
+Undoing a type change is not provided; the user can choose the previous type again.
+
+#### Scenario: Op to tran
+- **WHEN** an `op` study with probes `/out` and `R1` is selected and the user chooses `tran` in the Type select
+- **THEN** the study's type is `tran`, the Analysis section shows `tstep` `1u` and `tstop` `1m`, its summary reads `.tran 1u 1m`, its probes are unchanged, and the UI shows unsaved edits
+
+#### Scenario: Tran to op removes the analysis
+- **WHEN** the user changes a `tran` study to `op` and saves
+- **THEN** the saved study has `"type": "op"` and no `analysis` key, and the Analysis summary reads `.op`
+
+#### Scenario: Analysis remembered for the session
+- **WHEN** a `tran` study has `tstep` `10u` and `tstop` `5m`, and the user changes it to `ac`, edits `fstop` to `10Meg`, then changes it back to `tran`
+- **THEN** the study's analysis is `{"tstep": "10u", "tstop": "5m"}` again, and changing it to `ac` once more shows `fstop` `10Meg`
+
+#### Scenario: Memory lost on reload
+- **WHEN** the user changes a `tran` study with `tstop` `5m` to `ac`, saves, reloads the page and reopens the project, and changes the study back to `tran`
+- **THEN** the study's analysis is `{"tstep": "1u", "tstop": "1m"}`
+
+#### Scenario: Only the current analysis saved
+- **WHEN** the user changes a `tran` study to `ac` and saves
+- **THEN** the saved study's `analysis` is `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}` with no transient fields
+
+#### Scenario: Confirm clears the result and tiles
+- **WHEN** `tran` study `s` has run and its tab holds two waveform tiles, and the user chooses `ac` and confirms
+- **THEN** `s` shows that it has not run, its tab is still present and holds no tiles, and running it adds the AC waveform tiles for its probes
+
+#### Scenario: Cancel changes nothing
+- **WHEN** `tran` study `s` has run and the user chooses `ac` and cancels the confirmation
+- **THEN** the Type select shows `tran`, the study's analysis, result and tiles are unchanged, and no unsaved edit is added
+
+#### Scenario: No confirmation without a result
+- **WHEN** study `s` has not run and its tab holds a waveform tile the user added, and the user changes its type
+- **THEN** no confirmation is asked, the type changes, and the tab is emptied
+
+#### Scenario: Sweep result cleared
+- **WHEN** `op` study `s`'s sweep has finished and the user changes it to `tran` and confirms
+- **THEN** its values tile and sweep plot tiles are removed and it shows that it has not run
+
+#### Scenario: Disabled while running
+- **WHEN** study `s` or its sweep is running
+- **THEN** its Type select is disabled
+
+#### Scenario: Other studies untouched
+- **WHEN** studies `a` and `b` have both run and the user changes `a`'s type and confirms
+- **THEN** `b`'s result and tiles are unchanged
+
+### Requirement: Invalid AC current probes after a type change
+When the user changes a study's type to `ac` (and the change goes ahead), the UI SHALL check the study's current probes against the netlist information for the study (see "Netlist introspection for pickers" and "Pickers follow the study's sheet"). A current probe SHALL be invalid for AC when it matches, case-insensitively, one of the netlist's current probe entries that is not a branch-current entry, and is not one of the study's harness sources written as `V<name>`. A probe that matches no entry SHALL NOT be reported, and when the netlist information is unavailable no check SHALL be made; such probes are still refused when the study runs (see the `cli-node-voltage` capability's AC current rule).
+
+When at least one probe is invalid, the Analysis section SHALL show a warning banner below the Type row listing the invalid probes as `I(<entry>)`, saying that an AC study can probe only branch currents (a voltage source, a harness source, an inductor, or an E or H source), with two actions:
+- **Delete invalid probes** SHALL remove exactly those entries from the study's current probes, as an unsaved edit, and close the banner.
+- **Dismiss** SHALL close the banner and change nothing.
+
+The check SHALL run only at the moment of the type change; editing probes afterwards SHALL NOT show or update the banner. The banner SHALL also close when the study's type is changed again, when another study is selected, or when another project is opened.
+
+#### Scenario: Device currents reported
+- **WHEN** a `tran` study of a netlist with `V1`, `R1` and `Q1` probes currents `V1`, `R1` and `Q1:c`, and the user changes it to `ac`
+- **THEN** a banner lists `I(R1)` and `I(Q1:c)`, and not `I(V1)`
+
+#### Scenario: Delete invalid probes
+- **WHEN** the banner lists `I(R1)` and `I(Q1:c)` and the user activates **Delete invalid probes**
+- **THEN** the study's current probes are `["V1"]`, the banner closes, and the UI shows unsaved edits
+
+#### Scenario: Dismiss
+- **WHEN** the banner is shown and the user activates **Dismiss**
+- **THEN** the banner closes and the study's probes are unchanged
+
+#### Scenario: Harness source is a branch
+- **WHEN** a study with harness source `in` probes current `Vin` and the user changes it to `ac`
+- **THEN** no banner is shown
+
+#### Scenario: No banner without the netlist
+- **WHEN** the study's netlist is unavailable and it probes current `R1`, and the user changes it to `ac`
+- **THEN** no banner is shown, and running the study reports the AC current error naming `I(R1)`
+
+#### Scenario: No banner for other types
+- **WHEN** an `ac` study probing `V1` is changed to `tran`, or a study probing `R1` is changed to `op`
+- **THEN** no banner is shown
+
+### Requirement: AC source hint after a type change
+When the user changes a study's type to `ac` (and the change goes ahead) and no source in the study has an AC magnitude, the Analysis section SHALL show a note saying that the study sets no AC value on any source, so unless a source in the schematic already has one the AC response will be zero, and that an AC value can be set on a test harness source or as a source part's `ac` setting. The UI cannot see AC values written in the schematic, so the note SHALL be worded as a reminder, not as an error. A source SHALL have an AC magnitude when it is a harness source whose `AC` (key matched in any case) holds a non-empty value, or a parameter entry whose `ref` designates a voltage or current source (begins with `V` or `I`, case-insensitive) and whose `ac` setting (key matched in any case) holds a non-empty magnitude, as text, as a number, or as the `mag` of an object (see "AC values on parts and sources"). The note SHALL NOT block saving or running. It SHALL go away when a source of the study gains an AC magnitude, when the study's type is changed again, when another study is selected, or when another project is opened. It SHALL NOT be shown for a study that was loaded or added as an `ac` study.
+
+#### Scenario: Hint without AC sources
+- **WHEN** a `tran` study whose harness source `in` has no `AC` and whose parameters set no `ac` is changed to `ac`
+- **THEN** the Analysis section shows the note that the study sets no AC value on any source, and the study can be saved and run
+
+#### Scenario: No hint with a harness AC
+- **WHEN** a `tran` study whose harness source `in` has `"AC": "1"` is changed to `ac`
+- **THEN** no note is shown
+
+#### Scenario: No hint with a part AC
+- **WHEN** a study with the parameter entry `{"ref": "V1", "ac": {"mag": "1", "phase": "90"}}` is changed to `ac`
+- **THEN** no note is shown
+
+#### Scenario: Hint goes away
+- **WHEN** the note is shown and the user enters AC `1` on a harness source
+- **THEN** the note is no longer shown
