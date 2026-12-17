@@ -33,7 +33,7 @@
 - [x] 3.6 Export for `op` tiles: PNG with markers, legend and readout, and the three CSV choices via `xyCsv` saved as a Blob with the spec's file names. Verify with a Node test of the file names, and in the browser check (5.1).
 - [x] 3.7 Layout: read and write `sweep.x` and `sweep.scale`, keeping only well-typed values. Verify with a Node layout test: a round trip, bad values dropped, and an old tile without them loading unchanged.
 
-- [x] 3.8 After manual testing: the probe comes before the `x` and scale menus; Add trace stays on in family view and switches the family to `none` before adding; the bar's probe menu lists a `Remove` entry per trace (spec: "Sweep role bar", "Family view"); the x range follows finished points until the user zooms or pans (it stayed at the first point's span when the tile existed before the run). Verify with Node tests and in the browser.
+- [x] 3.8 After manual testing: the probe comes before the `x` and scale menus; Add trace stays on in family view and switches the family to `none` before adding; the bar's probe menu lists a `Remove` entry per trace; X and Y cursors and the crosshair on linear/log axes snap to a point of the measured curve within 6 px, and the ordinal crosshair's vertical line stays on the value (spec: "Sweep role bar", "Family view"); the x range follows finished points until the user zooms or pans (it stayed at the first point's span when the tile existed before the run). Verify with Node tests and in the browser.
 
 ## 4. Docs
 

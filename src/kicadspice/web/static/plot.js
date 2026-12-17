@@ -688,6 +688,10 @@ export function createWaveformPlot(el, handlers, initialTraces = [{ unit: "V", h
     get data() { return data; },
     get xRange() { return ranges.x; },
     yRange(unit) { return ranges[unit] || [0, 1]; },
+    // An x value's position, in CSS pixels from the plotting area's left edge (NaN before the first draw).
+    xToPx(v) { return u ? u.valToPos(v, "x") : NaN; },
+    // A value's position on the unit's axis, in CSS pixels from the plotting area's top (NaN while it has no scale).
+    yToPx(v, unit) { return u && u.scales[unit] && u.scales[unit].min != null ? u.valToPos(v, unit) : NaN; },
     // Draw each side's value axis at least px wide ({ left, right }); the axes are re-measured and the plot re-laid out.
     setAxisMin(next) {
       const left = (next && next.left) || 0;

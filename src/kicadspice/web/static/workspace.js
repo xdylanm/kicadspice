@@ -838,6 +838,23 @@ const runProbe = (result, probe, kind) => {
 const runSpan = (result) => (result.type === "ac" ? [result.f0, result.f1] : [result.t0, result.t1]);
 // An op sweep plot's x span with a little room either side, so the end markers are not on the
 // edges: by ratio on a log axis, half a step on an ordinal one; around a lone value, a span of its own.
+// How close (CSS pixels) a dragged X cursor must come to a point to snap onto it.
+export const SNAP_PX = 6;
+// x moved onto the nearest of xs whose value is a number (every x when values is null), when that
+// one is within SNAP_PX pixels by toPx; otherwise x unchanged.
+export function snapToPoint(x, xs, values, toPx) {
+  const at = toPx(x);
+  if (!Number.isFinite(at)) return x;
+  let best = x;
+  let gap = Infinity;
+  xs.forEach((v, i) => {
+    if (!Number.isFinite(v) || (values && !Number.isFinite(values[i]))) return;
+    const d = Math.abs(toPx(v) - at);
+    if (d <= SNAP_PX && d < gap) { gap = d; best = v; }
+  });
+  return best;
+}
+
 const sameRange = (a, b) => Boolean(a && b) && a[0] === b[0] && a[1] === b[1];
 
 export function xySpan(xy) {
@@ -1101,7 +1118,7 @@ const WaveformPlot = {
       const drawn = s && s.present && !s.hidden && (!this.isAc || s.showMag || s.showPhase);
       const line = this.hovering && drawn ? this.plotted(this.selectedSeries, this.hoverX) : null;
       return {
-        hover: this.runId ? this.view.hover : null,
+        hover: this.runId ? this.hoverX : null,
         hoverValue: line,
         hoverUnit: this.selectedUnit,
         x: this.xCursors ? { x1: this.xCursors.x1, x2: this.xCursors.x2 } : null,
@@ -1109,8 +1126,14 @@ const WaveformPlot = {
         hot: this.view.hot,
       };
     },
-    // Where the crosshair's value is read: the hover x, or on an ordinal axis the nearest value.
-    hoverX() { const t = this.view.hover; return this.ordinal && t !== null && t !== undefined ? snapOrdinal(t, this.xy.x.length) : t; },
+    // Where the crosshair is drawn and its value read: the hover x, or on a sweep plot where an X
+    // cursor dragged there would land (the nearest value on an ordinal axis, a point within SNAP_PX).
+    hoverX() {
+      const t = this.view.hover;
+      if (!this.isOp || t === null || t === undefined) return t;
+      void this.dataVersion;
+      return this.snapX(t);
+    },
     // An op sweep plot's x as text: a number (no unit), or on an ordinal axis the value there.
     xText() { return (x) => (this.ordinal ? shortValue(this.xy.order[snapOrdinal(x, this.xy.x.length)]) : siFormat(x, "")); },
     // The study's name and type: the start of the plot label, before the chips.
@@ -1129,7 +1152,7 @@ const WaveformPlot = {
         return { x: siFormat(this.view.hover, "Hz"), y: formatMag(mag, this.acKind, this.ac), p: formatPhase(phase, this.ac) };
       }
       const v = this.overlay.hoverValue;
-      const x = this.isOp ? this.xText(this.view.hover) : siFormat(this.view.hover, "s");
+      const x = this.isOp ? this.xText(this.hoverX) : siFormat(this.view.hover, "s");
       return { x, y: v === null || v === undefined ? "—" : siFormat(v, this.selectedUnit) };
     },
     // The readout, for the selected trace: { head, row, columns, error }. head holds the cursor
@@ -1184,6 +1207,13 @@ const WaveformPlot = {
     // An op sweep plot's readout: X1, X2 and ΔX (no ΔX on an ordinal axis, no 1/ΔX) and the Y
     // cursors; then the selected trace's (or curve's) values at X1 and X2, exact at a point and
     // interpolated (with ≈) between joined points. No gate statistics.
+    // A sweep plot's values of the selected curve (or the measured trace), one per xy.x, or null.
+    measuredValues() {
+      if (!this.isOp) return null;
+      const trace = this.measured[0] || null;
+      const key = this.family ? (this.selectedCurve >= 0 ? this.curveList[this.selectedCurve].key : null) : trace && trace.key;
+      return key !== null && key !== undefined ? this.xy.curves[key] || null : null;
+    },
     opReadout() {
       const c = this.xCursors && this.runId ? this.xCursors : null;
       const trace = this.measured[0] || null;
@@ -1202,8 +1232,7 @@ const WaveformPlot = {
         );
       }
       if (!head.length) return null;
-      const key = this.family ? (this.selectedCurve >= 0 ? this.curveList[this.selectedCurve].key : null) : trace && trace.key;
-      const values = key !== null ? this.xy.curves[key] : null;
+      const values = this.measuredValues;
       const at = (x) => {
         const got = values ? xyValueAt(x, this.xy.x, values, this.xLog) : null;
         return got ? `${got.exact ? "" : "≈"}${siFormat(got.value, trace.unit)}` : "—";
@@ -1354,8 +1383,8 @@ const WaveformPlot = {
       onHot: (name) => this.$emit("hot", name),
       onCursorDrag: (name, value) => {
         // On an ordinal axis, X cursors sit on the values.
-        if (name[0] === "x") this.$emit("x-cursor", { name, value: this.ordinal ? snapOrdinal(value, this.xy.x.length) : value });
-        else this.$emit("y-cursor", { [name]: value });
+        if (name[0] === "x") this.$emit("x-cursor", { name, value: this.snapX(value) });
+        else this.$emit("y-cursor", { [name]: this.snapY(value) });
       },
       onCursorRelease: (name) => { if (name[0] === "x") this.$emit("x-release"); },
       onAxisWidth: (needs) => this.$emit("axis-width", needs),
@@ -1403,6 +1432,22 @@ const WaveformPlot = {
       this.$emit("x-range", this.isOp ? xySpan(this.xy) : runSpan(this.result));
     },
     fit() { this.y = {}; this.$emit("fit"); this.fitAxes(); this.schedule(); },
+    // Where a dragged X cursor lands on a sweep plot: on an ordinal axis, the nearest value; on a
+    // linear or log axis, a point of the measured curve within SNAP_PX pixels, else where it is.
+    snapX(value) {
+      if (!this.isOp) return value;
+      if (this.ordinal) return snapOrdinal(value, this.xy.x.length);
+      return snapToPoint(value, this.xy.x, this.measuredValues, (v) => (this.plot ? this.plot.xToPx(v) : NaN));
+    },
+    // Where a dragged Y cursor lands on a sweep plot: the value of a point of the measured curve in
+    // the visible x range within SNAP_PX pixels, else where it is.
+    snapY(value) {
+      const values = this.measuredValues;
+      if (!this.isOp || !values || !this.plot) return value;
+      const [lo, hi] = this.plot.xRange || [-Infinity, Infinity];
+      const ys = values.filter((v, i) => Number.isFinite(v) && this.xy.x[i] >= lo && this.xy.x[i] <= hi);
+      return snapToPoint(value, ys, null, (v) => this.plot.yToPx(v, this.yUnit));
+    },
     placeY() {
       if (!this.plot) return;
       const unit = this.selectedUnit;

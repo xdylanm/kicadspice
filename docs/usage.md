@@ -932,8 +932,10 @@ Running the study adds only the values tile, so add the plots you want once.
   no marker and breaks the line.
 - The X and Y cursors work as on other plots. The readout shows the selected
   curve's (or trace's) value at X1 and X2: exact at a point, and marked `≈`
-  between two points, where it is read off the line. On an ordinal axis, the X
-  cursors sit on the values and there is no ΔX.
+  between two points, where it is read off the line. An X cursor dragged within a
+  few pixels of a point snaps onto it, a Y cursor snaps to a nearby point's value,
+  and the hover crosshair snaps to a nearby point the same way. On an ordinal
+  axis, the X cursors and the crosshair sit on the values and there is no ΔX.
 - Tiles in one x-group share their slices. They share zoom and X cursors only
   with the tiles in the group that have the same x axis and scale.
 - **Export** gives the **PNG** as shown, or a **CSV** over the visible range, the

@@ -289,3 +289,25 @@ out.traces = M.exportName(study, ["/out", "I(R1)", "vs", "R1"], "csv");
 """, module="workspace.js")
     assert out["family"] == "bias_op__out_vs_R1_by_C1.csv"
     assert out["traces"] == "bias_op__out_I_R1__vs_R1.csv"
+
+
+def test_x_cursor_snaps_to_nearby_points(tmp_path):
+    out = _node(tmp_path, """
+const px = (v) => v / 10;                          // 10 units per pixel
+const xs = [100, 200, 300, 400];
+const values = [1, 2, null, 4];                    // no point at 300 on this curve
+out.near = M.snapToPoint(205, xs, values, px);     // 0.5 px away
+out.edge = M.snapToPoint(260, xs, values, px);     // 6 px from 200
+out.far = M.snapToPoint(250, xs, values, px);      // 5 px from 200 and 300: 200 (300 has no value)
+out.gap = M.snapToPoint(300, xs, values, px);      // on 300, which has no value; 10 px from the others
+out.away = M.snapToPoint(150, xs, null, px);       // 5 px from 100 and 200: the first wins
+out.none = M.snapToPoint(170, xs, null, () => NaN);
+out.px = M.SNAP_PX;
+""", module="workspace.js")
+    assert out["near"] == 200
+    assert out["edge"] == 200
+    assert out["far"] == 200
+    assert out["gap"] == 300
+    assert out["away"] == 100
+    assert out["none"] == 170
+    assert out["px"] == 6
