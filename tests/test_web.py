@@ -403,7 +403,8 @@ def test_combo_list_is_not_a_tab_stop():
 def _combo_src():
     src = _static("editors.js")
     start = src.index("export const Combo")
-    return src[start:src.index("</span>`", start)]
+    # the list behaviour Combo shares with ExprInput lives in listBehaviour, just above it
+    return src[src.index("const listBehaviour"):src.index("export const Combo")] + src[start:src.index("</span>`", start)]
 
 
 def test_combo_keyboard_highlight_scrolls_into_view():
@@ -2021,3 +2022,12 @@ def test_light_grid_contrast():
     grid_contrast = _contrast(css["plot-grid"], css["plot-bg"])
     assert grid_contrast >= 1.4
     assert grid_contrast < _contrast(css["plot-axis"], css["plot-bg"])
+
+
+def test_expr_list_shifts_left_to_stay_inside_its_clipping_panel():
+    src = _static("editors.js")
+    fit = src[src.index("    fitBox() {"):src.index("    showTip(item)")]
+    assert "if (this.shiftable)" in fit and "left - box.left" in fit and "box.right - 4" in fit
+    expr = src[src.index("export const ExprInput"):src.index("// Autopopulation helpers")]
+    assert "shiftable: true" in expr and "left: shiftX + 'px'" in expr
+    assert "shiftable" not in _combo_src().replace("if (this.shiftable)", "")  # Combo is unchanged

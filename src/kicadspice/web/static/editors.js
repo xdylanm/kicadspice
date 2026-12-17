@@ -5,32 +5,13 @@ import { Icon } from "./icons.js";
 import { stimulusSummary, parsePwlText } from "./stimulus.js";
 import { PROBE_KINDS, editableProbes, probesOf } from "./probes.js";
 import * as sw from "./sweep.js";
+import { exprContext, matchNames, insertName } from "./expr.js";
 
-// Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
-// list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
-// text (Enter, picking an item, and blur when `commitOnBlur`) and, as a second argument, the
-// value the input held when it gained focus (or since the last commit), "" if it never had focus.
-export const Combo = {
-  props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean,
-    // Table cells: a blank commit is meaningful (it removes), and Escape shows the stored value again.
-    commitEmpty: Boolean, revertOnEscape: Boolean,
-    // option -> a muted note shown after it in the list (e.g. its kind); filtering and commits use the option alone.
-    notes: { type: Object, default: null } },
-  emits: ["update:modelValue", "commit"],
-  // `activeBy`: whether the highlighted item was reached by "key" or "mouse". `maxWidth`, `maxHeight`
-  // and `up` (open above the input): the list's fit inside the panel that would clip it. `tip`: the full text of a
-  // highlighted item the list elides, shown over it after a dwell.
-  data() { return { open: false, typed: false, active: -1, activeBy: "key", draft: null, focusValue: "", maxWidth: null, maxHeight: null, up: false, tip: null }; },
-  computed: {
-    // What the input shows: the text being typed, which a one-way bound parent need not echo back.
-    text() { return this.draft ?? this.modelValue; },
-    // Until the user types, show every option (so a filled field can be re-picked).
-    filtered() {
-      const needle = this.typed ? this.text.trim().toLowerCase() : "";
-      return this.options.filter((option) => option.toLowerCase().includes(needle));
-    },
-    shown() { return this.open && this.filtered.length > 0; },
-  },
+// The suggestion list's behaviour shared by Combo and ExprInput: the highlighted item (`active`, reached by
+// "key" or "mouse"), its scrolling, the list's fit inside the panel that would clip it (`maxWidth`, `maxHeight`,
+// `up`: open above the input) and the tip showing the full text of an elided item. The component defines `shown`.
+const listBehaviour = {
+  data() { return { active: -1, activeBy: "key", maxWidth: null, maxHeight: null, up: false, tip: null }; },
   watch: {
     shown(now) { this.hideTip(); if (now) this.$nextTick(this.fitBox); },
     active() {
@@ -68,7 +49,14 @@ export const Combo = {
         box.right = box.left + clip.clientWidth;
         box.bottom = box.top + clip.clientHeight;
       }
-      this.maxWidth = Math.max(box.right - list.getBoundingClientRect().left - 4, this.$el.offsetWidth);
+      let left = list.getBoundingClientRect().left;
+      // A list with a minimum width wider than a narrow field (ExprInput) shifts left to stay inside the box, never past its left edge.
+      if (this.shiftable) {
+        left -= this.shiftX;
+        this.shiftX = -Math.max(Math.min(left + list.getBoundingClientRect().width - (box.right - 4), left - box.left), 0);
+        left += this.shiftX;
+      }
+      this.maxWidth = Math.max(box.right - left - 4, this.$el.offsetWidth);
       const input = this.$el.getBoundingClientRect();
       const below = box.bottom - input.bottom - 6, above = input.top - box.top - 6;
       const tall = Math.min(list.scrollHeight + 2, 220);
@@ -81,6 +69,33 @@ export const Combo = {
     },
     hideTip() { clearTimeout(this.tipTimer); this.tip = null; },
     hover(i) { if (this.active !== i) { this.activeBy = "mouse"; this.active = i; } },
+  },
+};
+
+// Text input with a suggestion list anchored directly beneath it. Any text is accepted; the
+// list only offers `options` that match what was typed. Emits `commit` with the chosen or typed
+// text (Enter, picking an item, and blur when `commitOnBlur`) and, as a second argument, the
+// value the input held when it gained focus (or since the last commit), "" if it never had focus.
+export const Combo = {
+  props: { modelValue: { type: String, default: "" }, options: { type: Array, default: () => [] }, placeholder: String, label: String, commitOnBlur: Boolean,
+    // Table cells: a blank commit is meaningful (it removes), and Escape shows the stored value again.
+    commitEmpty: Boolean, revertOnEscape: Boolean,
+    // option -> a muted note shown after it in the list (e.g. its kind); filtering and commits use the option alone.
+    notes: { type: Object, default: null } },
+  emits: ["update:modelValue", "commit"],
+  data() { return { open: false, typed: false, draft: null, focusValue: "" }; },
+  computed: {
+    // What the input shows: the text being typed, which a one-way bound parent need not echo back.
+    text() { return this.draft ?? this.modelValue; },
+    // Until the user types, show every option (so a filled field can be re-picked).
+    filtered() {
+      const needle = this.typed ? this.text.trim().toLowerCase() : "";
+      return this.options.filter((option) => option.toLowerCase().includes(needle));
+    },
+    shown() { return this.open && this.filtered.length > 0; },
+  },
+  mixins: [listBehaviour],
+  methods: {
     onInput(event) { this.hideTip(); this.typed = true; this.active = -1; this.open = true; this.draft = event.target.value; this.$emit("update:modelValue", event.target.value); },
     onFocus() { this.typed = false; this.open = true; this.focusValue = this.modelValue; },
     commit(text) { const was = this.focusValue; this.focusValue = text; this.$emit("commit", text, was); },
@@ -118,6 +133,85 @@ export const Combo = {
             @mousedown.prevent="pick(option)" @mousemove="hover(i)">{{ option }}<span v-if="notes && notes[option]" class="note">{{ notes[option] }}</span></li>
       </ul>
       <!-- In body so no panel clips it; it lies over its item and lets clicks through to it. -->
+      <Teleport to="body">
+        <div v-if="tip" class="combo-tip" aria-hidden="true"
+             :style="{ left: tip.left + 'px', top: tip.top + 'px', minWidth: tip.minWidth + 'px', maxWidth: 'calc(100vw - ' + (tip.left + 8) + 'px)' }">{{ tip.text }}</div>
+      </Teleport>
+    </span>`,
+};
+
+// A plain text input that offers the study's `.param` names while a name is typed inside braces
+// ({n}, {2*m}). Every attribute and listener (value, @input, @change, class, ...) goes to the inner
+// input, so it replaces a bare <input> unchanged; a picked name is written like typed text, with
+// an `input` event. `names` ({ name, value } items) overrides the injected `exprNames(exclude)`.
+export const ExprInput = {
+  inheritAttrs: false,
+  props: { names: { type: Array, default: null }, exclude: { type: String, default: "" } },
+  inject: { exprNames: { default: null } },
+  data() { return { open: false, ctx: null, focusText: "", seenChange: false, shiftable: true, shiftX: 0 }; },
+  computed: {
+    inScope() { return this.names || (this.exprNames ? this.exprNames(this.exclude) : []); },
+    items() { return this.ctx ? matchNames(this.inScope, this.ctx.prefix) : []; },
+    shown() { return this.open && this.items.length > 0; },
+  },
+  mixins: [listBehaviour],
+  methods: {
+    close() { this.open = false; this.ctx = null; this.active = -1; },
+    onInput() {
+      if (this.picking) return;
+      this.hideTip();
+      const el = this.$refs.input;
+      this.ctx = el.selectionStart === el.selectionEnd ? exprContext(el.value, el.selectionStart) : null;
+      this.active = -1;
+      this.open = !!this.ctx;
+    },
+    onFocus() { this.focusText = this.$refs.input.value; this.seenChange = false; },
+    onBlur() {
+      this.close();
+      const el = this.$refs.input;
+      // A programmatic pick may not raise `change` on blur (the sweep editor commits on it).
+      if (!this.seenChange && el.value !== this.focusText) el.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    onKeyup(event) { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) this.close(); },
+    pick(i) {
+      const item = this.items[i], el = this.$refs.input;
+      if (!item || !el) return;
+      const { text, caret } = insertName(el.value, this.ctx, item.name);
+      this.picking = true;
+      try {
+        el.value = text;
+        el.setSelectionRange(caret, caret);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      } finally { this.picking = false; }
+      this.hideTip();
+      this.close();
+    },
+    onKey(event) {
+      if (!this.shown) return;
+      const count = this.items.length;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        this.activeBy = "key";
+        this.active = (this.active + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        if (this.active >= 0) { event.preventDefault(); this.pick(this.active); }
+        else this.close();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      }
+    },
+  },
+  template: `
+    <span class="combo expr">
+      <input ref="input" v-bind="$attrs" autocomplete="off" role="combobox" aria-autocomplete="list" :aria-expanded="shown"
+             @input="onInput" @focus="onFocus" @blur="onBlur" @keydown="onKey" @keyup="onKeyup" @click="close" @change="seenChange = true">
+      <ul v-if="shown" ref="list" class="combo-list" role="listbox" tabindex="-1" @mousedown.prevent
+          :style="maxWidth ? { maxWidth: maxWidth + 'px', maxHeight: maxHeight + 'px', left: shiftX + 'px' } : null" @scroll="hideTip" @mouseleave="hideTip">
+        <li v-for="(item, i) in items" :key="item.name" role="option" :class="{ active: i === active }"
+            @mousedown.prevent="pick(i)" @mousemove="hover(i)">{{ item.name }}<span v-if="item.value" class="note">{{ item.value }}</span></li>
+      </ul>
       <Teleport to="body">
         <div v-if="tip" class="combo-tip" aria-hidden="true"
              :style="{ left: tip.left + 'px', top: tip.top + 'px', minWidth: tip.minWidth + 'px', maxWidth: 'calc(100vw - ' + (tip.left + 8) + 'px)' }">{{ tip.text }}</div>
@@ -812,7 +906,7 @@ export function createRowDrag(host, opts) {
 }
 
 export const ParameterGrid = {
-  components: { Combo, Icon, MenuButton },
+  components: { Combo, ExprInput, Icon, MenuButton },
   props: { entries: { type: Array, default: () => [] }, editors: { type: Object, required: true } },
   emits: ["edit"],
   // `focused`: the id of the entry holding focus (ids, not entries: data would hand back a proxy).
@@ -1023,15 +1117,15 @@ export const ParameterGrid = {
             <span class="pcell pvalue" :class="{ warn: !!lineWarning(entry, line) }" :title="lineWarning(entry, line)">
               <template v-if="line.slot === 'ac' && kindLetter(entry) === 'E'">
                 <template v-if="acKnown(settingText(entry, line))">
-                  <input class="ac-mag" :value="acPart(settingText(entry, line), 'mag')" @input="setAc(entry, 'mag', $event.target.value)" placeholder="mag" aria-label="AC">
+                  <ExprInput class="ac-mag" :value="acPart(settingText(entry, line), 'mag')" @input="setAc(entry, 'mag', $event.target.value)" placeholder="mag" aria-label="AC" />
                   <span class="angle" aria-hidden="true">&ang;</span>
-                  <input class="ac-phase" :value="acPart(settingText(entry, line), 'phase')" @input="setAc(entry, 'phase', $event.target.value)"
-                         :disabled="!acPart(settingText(entry, line), 'mag')" placeholder="0" aria-label="AC phase" title="AC phase in degrees">
+                  <ExprInput class="ac-phase" :value="acPart(settingText(entry, line), 'phase')" @input="setAc(entry, 'phase', $event.target.value)"
+                         :disabled="!acPart(settingText(entry, line), 'mag')" placeholder="0" aria-label="AC phase" title="AC phase in degrees" />
                 </template>
                 <span v-else class="badge warn" title="This AC value is preserved but not editable here.">AC</span>
               </template>
-              <input v-else :value="text(entry, line)" @input="setText(entry, line, $event.target.value)" placeholder="setting"
-                     :aria-label="'Setting ' + line.name + (label(entry) ? ' of' + label(entry) : '')">
+              <ExprInput v-else :value="text(entry, line)" :exclude="kindLetter(entry) === 'P' ? String(targetOf(entry)) : ''" @input="setText(entry, line, $event.target.value)" placeholder="setting"
+                     :aria-label="'Setting ' + line.name + (label(entry) ? ' of' + label(entry) : '')" />
             </span>
             <span class="pcell paxis">
               <MenuButton :label="axisLabel(entry, line)" :title="axisTitle(entry, line)" :items="axisItems()"
@@ -1512,7 +1606,7 @@ export function useStudyEditors({ config, study, netlist, copyPrompt, functions 
     keyOfLine, axisOfLine, axisChoices, assignAxis, lineSnapshot, syncSweep, sweepUnlinked, linkTarget, netlistNominal,
     fnOf, stimulusKnown, stimulusType, summaryOf, setFunction, stimulusValue, setStimulusParam, positionalParams, namedParams,
     gapWarnings, pointText, setPoint, addPoint, removePoint, importPoints, noticeFor,
-    probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, partValue, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, modelOptions, paramNameOptions, editProbes, isSource,
+    probeOptions, currentOptions, refOptions, editParameters, settingNameOptions, targetOptions, addRowOptions, kindsOf, kindMismatch, partValue, fillParamValue, models, isModelEntry, isParamEntry, paramDefOptions, paramDefs, modelOptions, paramNameOptions, editProbes, isSource,
     autopopulateEntry, resetEntry, canReset, resetIsNoop, clearResetHistory,
     sourceAc, setSourceAc, sourceAcKnown, sourceAcValue, acText, setPoints, pointsLabel,
     analysisValue, setAnalysis, setUic, dcValue, setDc, sourceNets, unknownNet, nameClash, addSource, removeSource,
@@ -1598,7 +1692,7 @@ const MODES = [["lin", "lin"], ["log", "log"], ["step", "step"], ["list", "list"
 const newAxes = new WeakSet();
 export const markNewAxis = (axis) => { if (axis) newAxes.add(toRaw(axis)); };
 export const SweepEditor = {
-  components: { Icon },
+  components: { ExprInput, Icon },
   props: { study: { type: Object, required: true }, editors: { type: Object, required: true } },
   data() { return { drag: null, open: {} }; },
   created() {
@@ -1699,8 +1793,8 @@ export const SweepEditor = {
             <option v-for="[m, text] in MODES()" :key="m" :value="m">{{ text }}</option>
           </select>
           <span v-if="mode(axis) === 'list'" class="slist" :class="{ warn: listBad(axis) }">
-            <input :value="listText(axis)" placeholder="values, separated by commas" :aria-label="'Values of ' + columnName(axis.targets[0])"
-                   title="Values, separated by commas (SPICE numbers such as 10k are fine)" @change="setList(axis, $event)">
+            <ExprInput :value="listText(axis)" placeholder="values, separated by commas" :aria-label="'Values of ' + columnName(axis.targets[0])"
+                   title="Values, separated by commas (SPICE numbers such as 10k are fine)" @change="setList(axis, $event)" />
           </span>
           <template v-else>
             <span v-for="key in (mode(axis) === 'step' ? ['start', 'stop', 'step'] : ['start', 'stop', 'num'])" :key="key"
@@ -1727,7 +1821,7 @@ export const SweepEditor = {
           </div>
           <div v-for="(row, r) in rows(axis)" :key="r" class="svrow">
             <span v-for="(item, t) in row" :key="t" class="svcell" :class="{ warn: shown(item).trim() === '' }">
-              <input :value="shown(item)" :aria-label="'Value ' + (r + 1) + ' of ' + columnName(axis.targets[t] || axis.targets[0])" @change="setItem(axis, r, t, $event)">
+              <ExprInput :value="shown(item)" :aria-label="'Value ' + (r + 1) + ' of ' + columnName(axis.targets[t] || axis.targets[0])" @change="setItem(axis, r, t, $event)" />
             </span>
             <span class="svremove"><button type="button" :title="'Remove row ' + (r + 1)" :aria-label="'Remove row ' + (r + 1)" @click="removeRow(axis, r)"><Icon name="remove"/></button></span>
           </div>
