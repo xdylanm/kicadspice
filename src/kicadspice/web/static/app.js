@@ -1,7 +1,8 @@
-import { createApp, ref, reactive, computed, onMounted, watch, nextTick } from "./vendor/vue.esm-browser.prod.js";
+import { createApp, ref, reactive, computed, onMounted, watch, nextTick, provide } from "./vendor/vue.esm-browser.prod.js";
 import { Icon } from "./icons.js";
-import { Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, useStudyEditors, useSimulatorEditor, withoutBlankParameters, sweptBlankError,
+import { Combo, ExprInput, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, useStudyEditors, useSimulatorEditor, withoutBlankParameters, sweptBlankError,
   analysisSummary, probesSummary, parametersSummary, sourcesSummary, createRowDrag, moveEntry } from "./editors.js";
+import { paramsInScope } from "./expr.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
@@ -74,7 +75,7 @@ const WAVEFORM_TYPES = ["tran", "ac"];
 const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
 
 const App = {
-  components: { Icon, Combo, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, Workspace, StimulusSparkline, StimulusPreview },
+  components: { Icon, Combo, ExprInput, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
     <span class="title">kicadspice</span>
@@ -206,8 +207,8 @@ const App = {
             :collapsed="collapsedSections.has('analysis')" @toggle="toggleSection">
             <div v-if="study.type === 'tran'" class="analysis">
               <label v-for="k in ['tstep', 'tstop', 'tstart']" :key="k" class="src"><span>{{ k }}</span>
-                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
-                  :placeholder="k === 'tstart' ? 'optional' : 'e.g. 1u'" :aria-label="k"></label>
+                <ExprInput :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'tstart' ? 'optional' : 'e.g. 1u'" :aria-label="k" /></label>
               <label class="src uic"><input type="checkbox" :checked="study.analysis && study.analysis.uic === true"
                 @change="setUic(study, $event.target.checked)" aria-label="uic"> UIC</label>
             </div>
@@ -219,8 +220,8 @@ const App = {
               <label class="src points"><span>{{ pointsLabel(study) }}</span>
                 <input :value="analysisValue(study, 'points')" @input="setPoints(study, $event.target.value)" placeholder="e.g. 20" :aria-label="pointsLabel(study)"></label>
               <label v-for="k in ['fstart', 'fstop']" :key="k" class="src"><span>{{ k }}</span>
-                <input :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
-                  :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k"></label>
+                <ExprInput :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
+                  :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k" /></label>
             </div>
           </ConfigSection>
 
@@ -259,12 +260,12 @@ const App = {
                 <Combo v-model="s.nets[0]" :options="sourceNets" placeholder="+ net" :label="'Positive net of ' + (s.name || 'source')" /></span>
               <span class="net net-neg" :class="{ warnwrap: unknownNet(s.nets[1]) }" :title="unknownNet(s.nets[1]) ? 'Net not found in the netlist.' : ''">
                 <Combo v-model="s.nets[1]" :options="sourceNets" placeholder="&minus; net" :label="'Negative net of ' + (s.name || 'source')" /></span>
-              <input :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" :aria-label="'DC of ' + (s.name || 'source')">
+              <ExprInput :value="dcValue(s)" @input="setDc(s, $event.target.value)" placeholder="0" title="DC value, e.g. 12 or 450m" :aria-label="'DC of ' + (s.name || 'source')" />
               <template v-if="sourceAcKnown(s)">
-                <input :value="sourceAc(s, 'mag')" @input="setSourceAc(s, 'mag', $event.target.value)" placeholder="&ndash;"
-                  title="AC magnitude for ac studies, e.g. 1" :aria-label="'AC of ' + (s.name || 'source')">
-                <input :value="sourceAc(s, 'phase')" @input="setSourceAc(s, 'phase', $event.target.value)" :disabled="!sourceAc(s, 'mag')"
-                  placeholder="0" title="AC phase in degrees" :aria-label="'AC phase of ' + (s.name || 'source')">
+                <ExprInput :value="sourceAc(s, 'mag')" @input="setSourceAc(s, 'mag', $event.target.value)" placeholder="&ndash;"
+                  title="AC magnitude for ac studies, e.g. 1" :aria-label="'AC of ' + (s.name || 'source')" />
+                <ExprInput :value="sourceAc(s, 'phase')" @input="setSourceAc(s, 'phase', $event.target.value)" :disabled="!sourceAc(s, 'mag')"
+                  placeholder="0" title="AC phase in degrees" :aria-label="'AC phase of ' + (s.name || 'source')" />
               </template>
               <span v-else class="badge warn ac-span" title="This source's AC value is preserved but not editable here.">AC</span>
               <button class="remove" @click="removeSource(i); focusedSource = null" :aria-label="'Remove source ' + s.name" :title="'Remove source ' + s.name"><Icon name="delete"/></button>
@@ -288,16 +289,16 @@ const App = {
                 <label v-for="p in positionalParams(s)" :key="p.name" :class="{ warn: !!gapWarnings(s)[p.name] }"
                   :title="gapWarnings(s)[p.name] ? 'Set ' + p.name + ': ' + gapWarnings(s)[p.name] + ' is set and ' + p.name + ' has no default it can be filled with.' : p.label">
                   <span class="pname">{{ p.name }}<b v-if="p.required" class="req">*</b></span>
-                  <input :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)"
-                    :placeholder="p.required ? 'required' : p.default" :aria-label="p.label">
+                  <ExprInput :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)"
+                    :placeholder="p.required ? 'required' : p.default" :aria-label="p.label" />
                 </label>
               </div>
               <template v-else>
                 <div class="pwl-points">
                   <div class="pwl-head"><span>time</span><span>value</span><span></span></div>
                   <div v-for="(pt, j) in s.stimulus.points" :key="j" class="pwl-row">
-                    <input :value="pointText(pt, 0)" @input="setPoint(s, j, 0, $event.target.value)" :aria-label="'point ' + (j + 1) + ' time'">
-                    <input :value="pointText(pt, 1)" @input="setPoint(s, j, 1, $event.target.value)" :aria-label="'point ' + (j + 1) + ' value'">
+                    <ExprInput :value="pointText(pt, 0)" @input="setPoint(s, j, 0, $event.target.value)" :aria-label="'point ' + (j + 1) + ' time'" />
+                    <ExprInput :value="pointText(pt, 1)" @input="setPoint(s, j, 1, $event.target.value)" :aria-label="'point ' + (j + 1) + ' value'" />
                     <button @click="removePoint(s, j)" :disabled="s.stimulus.points.length < 2" :aria-label="'Remove point ' + (j + 1)"><Icon name="delete"/></button>
                   </div>
                 </div>
@@ -310,7 +311,7 @@ const App = {
                 <div class="stim-grid">
                   <label v-for="p in namedParams(s)" :key="p.name">
                     <span class="pname">{{ p.name }}</span>
-                    <input :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)" :placeholder="p.default" :aria-label="p.label">
+                    <ExprInput :value="stimulusValue(s, p.name)" @input="setStimulusParam(s, p.name, $event.target.value)" :placeholder="p.default" :aria-label="p.label" />
                   </label>
                 </div>
               </template>
@@ -460,6 +461,8 @@ const App = {
     const statusOf = (id) => statuses[id] || "idle";
 
     const editors = useStudyEditors({ config, study, netlist, copyPrompt, functions: stimulusFunctions });
+    // The .param names expression fields offer (see ExprInput): the study's entries, then the netlist's.
+    provide("exprNames", (exclude) => paramsInScope(study.value, editors.paramDefs(), exclude));
     const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };

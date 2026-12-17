@@ -1069,6 +1069,15 @@ In the UI:
    The **Copy parameters from…** icon merges another study's entries into this one; an
    entry for the same ref, model or `.param` name (any case) clashes, and you
    choose Skip or Overwrite (replaced in place).
+   Value fields that accept a brace expression suggest the study's `.param` names:
+   type `{` and the names appear with their values (the study's `.param` entries,
+   then the netlist's own `.param`s), and typing a name filters them. With params
+   `n` and `m`, typing `{` in a source's DC field and picking `n` (↓ then Enter or
+   Tab, or a click) gives `{n}`, with the caret before the `}` so `*2` can follow.
+   Escape closes the list. The fields are source DC and AC, stimulus parameters and
+   PWL points, parameter grid values, `tran` `tstep`/`tstop`/`tstart`, `ac`
+   `fstart`/`fstop`, and sweep values. A `.param`'s own value field leaves out
+   its own name.
    For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
    SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
    checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or

@@ -260,6 +260,12 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .empty { color: var(--muted); padding: 30px 0; }
 
 .combo { position: relative; display: inline-block; }
+/* ExprInput wraps a bare input: it takes the input's place in each grid or flex container. */
+.combo.expr { display: block; min-width: 0; }
+.pvalue .combo.expr, .svcell .combo.expr, .slist .combo.expr, .stim-grid label .combo.expr { flex: 1 1 0; }
+.stim-grid label .combo.expr input { width: 100%; }
+/* A narrow field's list stays wide enough for a name and its value note on one line. */
+.combo.expr .combo-list { min-width: max(100%, 9rem); }
 .combo-list { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 100%; max-height: 220px; overflow-x: hidden; overflow-y: auto;
   margin: 2px 0 0; padding: 2px 0; list-style: none; background: var(--bg); border: 1px solid var(--border);
   border-radius: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
