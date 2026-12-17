@@ -608,7 +608,7 @@ const App = {
       const step = (undo ? history.undo : history.redo)(json(), captureSide());
       suppress += 1;
       try { applyState(step.state, step.side); baseline = json(); } finally { suppress -= 1; }
-      showUndoMessage(`${undo ? "Undid" : "Redid"}: ${step.label}`);
+      showUndoMessage(`${undo ? "Undone" : "Reapplied"}: ${step.label}`);
       return true;
     }
     function onHistoryKey(event) {

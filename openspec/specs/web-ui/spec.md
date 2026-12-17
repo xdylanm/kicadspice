@@ -2785,7 +2785,7 @@ Moving an entry SHALL change only its position. Its contents SHALL be unaffected
 
 #### Scenario: Keyboard move
 - **WHEN** focus is on `C1`'s handle and the user presses ArrowUp
-- **THEN** the entries are `C1`, `R1`, `XRV1`, and focus stays on `C1`'s handle; pressing Ctrl+Z then gives `R1`, `C1`, `XRV1` and shows "Undid: move entry C1"
+- **THEN** the entries are `C1`, `R1`, `XRV1`, and focus stays on `C1`'s handle; pressing Ctrl+Z then gives `R1`, `C1`, `XRV1` and shows "Undone: move entry C1"
 
 #### Scenario: Order saved
 - **WHEN** the user moves `XRV1` above `R1` and saves
@@ -4080,7 +4080,7 @@ Labels SHALL be kept this simple; they name where the change was, not what it wa
 
 **Selection and open choices.** After an undo or redo, the selected study SHALL stay selected while it exists. When it no longer exists, the study now at its position in the list SHALL be selected, else the last study, else none. An undo or redo SHALL close an open clash choice (see "Copy clash prompt"), the invalid AC current probes banner and the AC source hint. Which row of a table is expanded or holds focus MAY be reset by an undo or redo. The analyses remembered per study and type (see "Changing a study's analysis type") SHALL NOT be changed by an undo or redo.
 
-**Feedback.** After an undo or redo, the top bar SHALL show a short status message, "Undid: <label>" or "Redid: <label>", beside the unsaved changes indicator, announced politely to assistive technology. The message SHALL NOT block other controls, SHALL be replaced by a newer one, and SHALL disappear by itself after about 4 seconds. It SHALL NOT replace or dismiss an error banner.
+**Feedback.** After an undo or redo, the top bar SHALL show a short status message, "Undone: <label>" or "Reapplied: <label>", beside the unsaved changes indicator, announced politely to assistive technology. The message SHALL NOT block other controls, SHALL be replaced by a newer one, and SHALL disappear by itself after about 4 seconds. It SHALL NOT replace or dismiss an error banner.
 
 **Runs.** While a run or batch is in progress, or any study is running or sweeping, the undo and redo keys outside text fields SHALL change nothing and SHALL show the status message "Undo is not available while studies are running." The history SHALL be kept unchanged.
 
@@ -4088,11 +4088,11 @@ Labels SHALL be kept this simple; they name where the change was, not what it wa
 
 #### Scenario: Undo a probe removal
 - **WHEN** a study's current probes are `R1` and `Q1:c`, the user removes `R1`, and presses Ctrl+Z with focus outside any text input
-- **THEN** the current probes are `R1` and `Q1:c` again, in that order, and the top bar shows "Undid: remove probe I(R1)"
+- **THEN** the current probes are `R1` and `Q1:c` again, in that order, and the top bar shows "Undone: remove probe I(R1)"
 
 #### Scenario: Redo
 - **WHEN** the user removes source `p12`, presses Ctrl+Z, then presses Ctrl+Shift+Z
-- **THEN** `p12` is back after the undo and removed again after the redo, and the top bar shows "Redid: remove source p12"
+- **THEN** `p12` is back after the undo and removed again after the redo, and the top bar shows "Reapplied: remove source p12"
 
 #### Scenario: Ctrl+Y redoes
 - **WHEN** the user removes a sweep axis, presses Ctrl+Z, then presses Ctrl+Y
@@ -4124,7 +4124,7 @@ Labels SHALL be kept this simple; they name where the change was, not what it wa
 
 #### Scenario: Undo an Overwrite copy
 - **WHEN** the current study has parameter entry `R1` with `value` `1k`, the user copies parameters from a study whose `R1` has `value` `47k` and chooses Overwrite, then presses Ctrl+Z
-- **THEN** `R1` has `value` `1k` again, and the top bar shows "Undid: copy parameters from <that study's name>"
+- **THEN** `R1` has `value` `1k` again, and the top bar shows "Undone: copy parameters from <that study's name>"
 
 #### Scenario: Undo Keep both
 - **WHEN** the user copies sources and chooses Keep both, adding `p12_copy1`, then presses Ctrl+Z
@@ -4140,23 +4140,23 @@ Labels SHALL be kept this simple; they name where the change was, not what it wa
 
 #### Scenario: Edits and actions undone in order
 - **WHEN** the user removes probe `R1`, then changes the study's `tstop` from `1m` to `5m` and leaves the input, then presses Ctrl+Z outside any text input
-- **THEN** `tstop` is `1m`, `R1` is still removed, and the top bar shows "Undid: edit tstop"; a second Ctrl+Z brings `R1` back and shows "Undid: remove probe I(R1)"
+- **THEN** `tstop` is `1m`, `R1` is still removed, and the top bar shows "Undone: edit tstop"; a second Ctrl+Z brings `R1` back and shows "Undone: remove probe I(R1)"
 
 #### Scenario: Typing coalesced into one step
 - **WHEN** the user types `150k` into a parameter setting, character by character, leaves the input, and presses Ctrl+Z
-- **THEN** the setting returns to its value before the typing in one press, and the message reads "Undid: edit <study name>"
+- **THEN** the setting returns to its value before the typing in one press, and the message reads "Undone: edit <study name>"
 
 #### Scenario: Name edit label
 - **WHEN** the user renames study `A` to `Bias`, leaves the input and presses Ctrl+Z
-- **THEN** the study is named `A` and the message reads "Undid: edit name"
+- **THEN** the study is named `A` and the message reads "Undone: edit name"
 
 #### Scenario: Simulator settings edit
 - **WHEN** the user changes a simulator option's value, leaves the input and presses Ctrl+Z
-- **THEN** the option has its previous value and the message reads "Undid: edit settings"
+- **THEN** the option has its previous value and the message reads "Undone: edit settings"
 
 #### Scenario: Move is a step
 - **WHEN** a study's sources are `p12`, `n12`, and the user drags `n12` above `p12`, then presses Ctrl+Z
-- **THEN** the sources are `p12`, `n12` and the message reads "Undid: move source n12"
+- **THEN** the sources are `p12`, `n12` and the message reads "Undone: move source n12"
 
 #### Scenario: New step clears redo
 - **WHEN** the user removes source `p12`, presses Ctrl+Z, removes source `n12`, then presses Ctrl+Shift+Z
@@ -4187,7 +4187,7 @@ Labels SHALL be kept this simple; they name where the change was, not what it wa
 - **THEN** the config does not change, the top bar shows "Undo is not available while studies are running.", and once the run ends Ctrl+Z undoes the most recent step
 
 #### Scenario: Message goes away
-- **WHEN** the top bar shows "Undid: remove source p12"
+- **WHEN** the top bar shows "Undone: remove source p12"
 - **THEN** the message disappears by itself after about 4 seconds, and other controls stay usable meanwhile
 
 #### Scenario: Selection kept

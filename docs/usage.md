@@ -1238,7 +1238,7 @@ In the UI:
    one at a time, and each shows a short message in the top bar:
 
    ```
-   Undid: remove probe I(R1)      Undid: edit tstop      Redid: delete study B
+   Undone: remove probe I(R1)      Undone: edit tstop      Reapplied: delete study B
    ```
 
    Removing or replacing something is a named step: deleting or copying a
