@@ -76,7 +76,7 @@ const BAR_GRIP = 20;
 const BAR_STATUS = 20;
 const BAR_CONTROL = 24;
 // Each tile kind's side bar controls, top to bottom.
-const BAR = { waveform: ["group", "fit", "x", "y", "export", "add", "settings", "up", "down", "close"], values: ["up", "down", "close"],
+const BAR = { waveform: ["group", "fit", "x", "y", "export", "traces", "settings", "up", "down", "close"], values: ["up", "down", "close"],
   sweepValues: ["download", "up", "down", "close"] };
 // A sweep's data files, as `kicadspice run --sweep` writes them; CSV only for an op study.
 const SWEEP_FILES = [["parquet", "Parquet"], ["sidecar", "Sidecar (.sweep.json)"], ["csv", "CSV"]];
@@ -347,6 +347,7 @@ function readTile(tile) {
   const selected = traces.some((t) => traceKey(t) === tile.selected) ? tile.selected : traceKey(traces[0]);
   const read = { id: tile.id, kind: "waveform", study: tile.study, group: tile.group, traces, selected };
   if (tile.grid === false) read.grid = false;
+  if (tile.tracesPanel === true) read.tracesPanel = true;
   const ac = readAc(tile.ac);
   if (ac) read.ac = ac;
   const sweep = readSweepView(tile.sweep);
@@ -576,6 +577,43 @@ export function removeTrace(tile, index) {
 
 // The study's probes ({ probe, kind }, voltages first) that the tile does not show yet.
 export const missingTraces = (tile, items) => items.filter(({ probe, kind }) => !tileHasTrace(tile, probe, kind));
+
+// The traces list of a waveform tile: `{ key, label, checked, disabled }` for each probe it can hold,
+// the tile's traces first (in trace order, checked), then the study's other probes (voltages, then
+// currents, in the study's order). An AC tile lists only probes of its traces' kind. `filter`
+// keeps entries whose label contains it, ignoring case. A tile's only trace is disabled, so the list
+// never empties it. Given `order` (keys, as a list showed them before), entries keep that order and
+// keys not in it follow in the usual order, so toggling an entry does not move it.
+export function traceChoices(tile, study, filter = "", order = null) {
+  const kind = isAcStudy(study) && tile.traces.length ? tile.traces[0].kind : null;
+  const entry = (probe, kindOf, checked) => ({ key: traceKey({ probe, kind: kindOf }), label: probeLabel(probe, kindOf), checked,
+    disabled: checked && tile.traces.length === 1 });
+  let entries = [
+    ...tile.traces.map((t) => entry(t.probe, t.kind, true)),
+    ...(study ? missingTraces(tile, probeItems(study)) : []).filter((item) => !kind || item.kind === kind).map((item) => entry(item.probe, item.kind, false)),
+  ];
+  const needle = String(filter || "").trim().toLowerCase();
+  if (needle) entries = entries.filter((e) => e.label.toLowerCase().includes(needle));
+  if (order) {
+    const at = new Map(order.map((key, i) => [key, i]));
+    entries = entries.map((e, i) => [at.has(e.key) ? at.get(e.key) : order.length + i, e]).sort((a, b) => a[0] - b[0]).map(([, e]) => e);
+  }
+  return entries;
+}
+
+// Add or remove the trace `key` ("<kind>:<probe>") of a waveform tile: an absent one is added at the
+// end, shown, without changing the selection; a present one is removed as its chip's remove button
+// does. Returns "added", "removed", or false when nothing changed (the key cannot be read, or it is
+// the tile's only trace, which the list never removes).
+export function toggleTraceKey(tile, key) {
+  const [kind, probe] = String(key).split(/:(.*)/s);
+  if (!probe || !PROBE_KINDS.includes(kind)) return false;
+  const index = tile.traces.findIndex((t) => sameTrace(t, probe, kind));
+  if (index < 0) return addTrace(tile, probe, kind) ? "added" : false;
+  if (tile.traces.length === 1) return false;
+  removeTrace(tile, index);
+  return "removed";
+}
 
 // Move a tile into x-group `group`, or into a new group of its own when `group` is null.
 export function setTileGroup(tile, group) { tile.group = group || newId(); }
@@ -880,6 +918,20 @@ const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
 // to the right of the button, flips upward where it would pass the bottom of the workspace and
 // leftward where it would pass the window's right edge.
 // Arrow keys move, Home and End jump, Escape or a click outside closes.
+// Where a fixed-position popup (a menu list) opens beside its trigger: to the trigger's right, or to
+// its left when it would pass the window's right edge (a pane strip's split menu); level with the
+// trigger's top, or ending at its bottom when it would pass the bottom of the workspace (or window).
+function placePopup(trigger, popup) {
+  const at = trigger.getBoundingClientRect();
+  const room = trigger.closest(".workspace");
+  const bottom = Math.min(room ? room.getBoundingClientRect().bottom : window.innerHeight, window.innerHeight);
+  const height = popup.offsetHeight;
+  const top = at.top + height > bottom ? Math.max(0, at.bottom - height) : at.top;
+  const width = popup.offsetWidth;
+  const left = at.right + 2 + width > window.innerWidth ? Math.max(0, at.left - 2 - width) : at.right + 2;
+  return { left, top };
+}
+
 const Menu = {
   components: { Icon },
   props: { icon: String, text: String, items: Array, selected: String, title: String, label: String, disabled: Boolean },
@@ -894,17 +946,9 @@ const Menu = {
       this.open = true;
       this.attach();
       await nextTick();
-      const trigger = this.$refs.trigger.getBoundingClientRect();
       const list = this.$refs.list;
       if (!list) return;
-      const room = this.$el.closest(".workspace");
-      const bottom = Math.min(room ? room.getBoundingClientRect().bottom : window.innerHeight, window.innerHeight);
-      const height = list.offsetHeight;
-      const top = trigger.top + height > bottom ? Math.max(0, trigger.bottom - height) : trigger.top;
-      // Opened at the window's right edge (a pane strip's split menu), the list opens to the left.
-      const width = list.offsetWidth;
-      const left = trigger.right + 2 + width > window.innerWidth ? Math.max(0, trigger.left - 2 - width) : trigger.right + 2;
-      this.pos = { left, top };
+      this.pos = placePopup(this.$refs.trigger, list);
       const entries = this.entries();
       this.focusItem(Math.max(0, entries.findIndex((el) => el.classList.contains("current"))));
     },
@@ -955,6 +999,133 @@ const Menu = {
                   :class="{ current: value === selected, checked: opts && opts.checked }" @click="pick(value)">{{ name }}</button>
         </li>
       </ul>
+    </span>`,
+};
+
+// A waveform tile's traces list (see traceChoices): a filter field over a checklist of the study's
+// probes, the tile's traces first. Toggling an entry emits toggle (its key); the entries keep the
+// order they had when the list was shown or the filter last changed, so an entry does not move when
+// it is toggled. In a menu (mode "menu") the entries are menu checkboxes reached with the arrow keys
+// from the field; in the panel (mode "panel") they are checkboxes in the tab order. The `head` slot
+// is placed after the field.
+const TraceList = {
+  props: { tile: Object, study: Object, label: String, mode: { type: String, default: "menu" }, autofocus: Boolean },
+  emits: ["toggle"],
+  data() { return { filter: "", order: null, before: new Set() }; },
+  computed: {
+    entries() { return traceChoices(this.tile, this.study, this.filter, this.order); },
+    menu() { return this.mode === "menu"; },
+  },
+  watch: { filter() { this.snapshot(); } },
+  created() { this.snapshot(); },
+  mounted() { if (this.autofocus) this.$refs.filter.focus(); },
+  methods: {
+    // Take the current order (checked first) as the order to keep.
+    snapshot() {
+      const fresh = traceChoices(this.tile, this.study, this.filter);
+      this.order = fresh.map((e) => e.key);
+      this.before = new Set(fresh.filter((e) => e.checked).map((e) => e.key));
+    },
+    // A separator between the entries that were checked when the order was taken and the others.
+    sep(i) { return i > 0 && this.before.has(this.entries[i - 1].key) && !this.before.has(this.entries[i].key); },
+    buttons() { return Array.from(this.$refs.list ? this.$refs.list.querySelectorAll("button:not(:disabled)") : []); },
+    focusAt(i) {
+      const all = this.buttons();
+      if (!all.length) return;
+      all[Math.min(Math.max(i, 0), all.length - 1)].focus();
+    },
+    onFilterKey(event) {
+      if (event.key === "ArrowDown") { event.preventDefault(); this.focusAt(0); }
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        const first = this.entries.find((e) => !e.disabled);
+        if (first) this.$emit("toggle", first.key);
+      }
+    },
+    onListKey(event) {
+      const all = this.buttons();
+      const at = all.indexOf(document.activeElement);
+      if (at < 0) return;
+      if (event.key === "ArrowDown") { event.preventDefault(); this.focusAt(at + 1); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); if (at === 0) this.$refs.filter.focus(); else this.focusAt(at - 1); }
+      else if (event.key === "Home") { event.preventDefault(); this.focusAt(0); }
+      else if (event.key === "End") { event.preventDefault(); this.focusAt(all.length - 1); }
+    },
+  },
+  template: `
+    <div class="trace-list" :class="mode">
+      <div class="tl-head">
+        <input ref="filter" type="search" v-model="filter" placeholder="Filter" spellcheck="false" autocomplete="off"
+               :aria-label="'Filter the traces of ' + label" @keydown="onFilterKey">
+        <slot name="head"></slot>
+      </div>
+      <ul ref="list" class="tl-items" :role="menu ? 'menu' : 'group'" :aria-label="'Traces of ' + label" @keydown="onListKey">
+        <li v-for="(e, i) in entries" :key="e.key" role="none" :class="{ sep: sep(i) }">
+          <button type="button" :role="menu ? 'menuitemcheckbox' : 'checkbox'" :aria-checked="String(e.checked)" :tabindex="menu ? -1 : 0"
+                  :class="{ checked: e.checked }" :disabled="e.disabled" :title="e.disabled ? e.label + ' is the only trace of this tile' : (e.checked ? 'Remove ' : 'Add ') + e.label"
+                  @click="$emit('toggle', e.key)">{{ e.label }}</button>
+        </li>
+        <li v-if="!entries.length" role="none" class="tl-empty muted">No probe matches.</li>
+      </ul>
+    </div>`,
+};
+
+// The Traces button of a waveform tile's side bar: opens the traces list as a menu that stays open
+// while entries are toggled, with an expand button that turns it into the tile's traces panel. While
+// the panel is open, the button shows as on and closes the panel. Emits toggle (key), expand and close-panel.
+const TracesMenu = {
+  components: { Icon, TraceList },
+  props: { tile: Object, study: Object, label: String, panelOpen: Boolean, disabled: Boolean },
+  emits: ["toggle", "expand", "close-panel"],
+  data() { return { open: false, pos: { left: 0, top: 0 } }; },
+  beforeUnmount() { this.detach(); },
+  methods: {
+    outside(event) { if (!this.$el.contains(event.target)) this.close(false); },
+    attach() { document.addEventListener("pointerdown", this.outside, true); window.addEventListener("resize", this.onResize); },
+    detach() { document.removeEventListener("pointerdown", this.outside, true); window.removeEventListener("resize", this.onResize); },
+    onResize() { this.close(false); },
+    press() {
+      if (this.panelOpen) this.$emit("close-panel");
+      else if (this.open) this.close();
+      else this.show();
+    },
+    async show() {
+      this.open = true;
+      this.attach();
+      await nextTick();
+      if (this.$refs.pop) this.pos = placePopup(this.$refs.trigger, this.$refs.pop);
+    },
+    close(refocus = true) {
+      if (!this.open) return;
+      this.open = false;
+      this.detach();
+      if (refocus && this.$refs.trigger) this.$refs.trigger.focus();
+    },
+    expand() { this.close(false); this.$emit("expand"); },
+    onKey(event) {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.close(); }
+      else if (event.key === "Tab") {
+        // Tab past the first or last control leaves the menu, closing it.
+        const focusables = Array.from(this.$refs.pop.querySelectorAll("input, button:not(:disabled)"));
+        const at = focusables.indexOf(document.activeElement);
+        if ((event.shiftKey && at === 0) || (!event.shiftKey && at === focusables.length - 1)) this.close(false);
+      }
+    },
+  },
+  template: `
+    <span class="menu">
+      <button type="button" ref="trigger" class="menu-trigger toggle" :class="{ on: panelOpen }" :disabled="disabled"
+              :title="panelOpen ? 'Close the traces panel' : 'Traces: the probes this tile plots'" :aria-label="(panelOpen ? 'Close traces panel of ' : 'Traces of ') + label"
+              :aria-haspopup="panelOpen ? null : 'menu'" :aria-expanded="panelOpen ? null : String(open)" :aria-pressed="panelOpen ? 'true' : null" @click="press">
+        <Icon name="vital_signs"/>
+      </button>
+      <div v-if="open" ref="pop" class="menu-list traces-pop" :style="{ left: pos.left + 'px', top: pos.top + 'px' }" @keydown="onKey">
+        <TraceList :tile="tile" :study="study" :label="label" mode="menu" autofocus @toggle="$emit('toggle', $event)">
+          <template #head>
+            <button type="button" class="tl-icon" @click="expand" title="Open as a panel in the tile" :aria-label="'Open traces panel of ' + label"><Icon name="left_panel_open"/></button>
+          </template>
+        </TraceList>
+      </div>
     </span>`,
 };
 
@@ -1769,7 +1940,7 @@ const WaveformPlot = {
 // slice: its axis menu (offering the family axis, to swap) and a stepper. axes, roles: see
 // family.js; family: Workspace.familyOf, or null; traces: [{ i, label, kind, colour, selected,
 // showMag, showPhase }]. Emits family (key, "" for none), slice-axis (slice key, chosen key), step
-// (key, ±1), subset, select-trace (index), remove-trace (index) and toggle-part (index, "mag" | "phase").
+// (key, ±1), subset, select-trace (index) and toggle-part (index, "mag" | "phase").
 const SweepRoleBar = {
   components: { AngleSign },
   // A sweep plot tile's bar also has xAxes (every axis; `axes` is then every axis but x), its x
@@ -1777,7 +1948,7 @@ const SweepRoleBar = {
   // x (key) and scale (lin, log or ordinal).
   props: { axes: Array, roles: Object, family: Object, subset: Object, label: String, traces: { type: Array, default: () => [] }, isAc: Boolean,
     xAxes: { type: Array, default: null }, scale: { type: String, default: "" }, scales: { type: Array, default: () => [] } },
-  emits: ["family", "slice-axis", "step", "subset", "select-trace", "remove-trace", "toggle-part", "x", "scale"],
+  emits: ["family", "slice-axis", "step", "subset", "select-trace", "toggle-part", "x", "scale"],
   computed: {
     slices() { return this.axes.filter((a) => a.key in this.roles.slices); },
     mode() { return (this.subset && this.subset.mode) || "all"; },
@@ -1809,14 +1980,6 @@ const SweepRoleBar = {
     },
     setN(text) { const n = Math.floor(Number(text)); if (n >= 2) this.$emit("subset", { mode: "nth", n }); },
     setRange(end, value) { this.$emit("subset", { mode: "range", from: this.from, to: this.to, [end]: value }); },
-    // The probe menu: a trace selects it; a "Remove" entry removes that trace (the menu keeps showing the selected one).
-    pickProbe(event) {
-      const value = event.target.value;
-      if (value.startsWith("rm:")) {
-        event.target.value = String(this.trace.i);
-        this.$emit("remove-trace", Number(value.slice(3)));
-      } else this.$emit("select-trace", Number(value));
-    },
     togglePick(value, on) {
       const set = new Set(this.picked);
       if (on) set.add(value); else set.delete(value);
@@ -1826,12 +1989,9 @@ const SweepRoleBar = {
   template: `
     <div class="role-bar" role="toolbar" :aria-label="'Sweep roles of ' + label">
       <span v-if="family && trace" class="rb-group rb-probe">
-        <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="pickProbe($event)"
-                :aria-label="'Probe of ' + label" title="The probe whose curves are plotted; or remove a trace from the tile">
+        <select v-if="traces.length > 1" :class="'tc' + trace.colour" :value="trace.i" @change="$emit('select-trace', Number($event.target.value))"
+                :aria-label="'Probe of ' + label" title="The probe whose curves are plotted">
           <option v-for="t in traces" :key="t.i" :value="t.i">{{ t.label }}</option>
-          <optgroup label="Remove">
-            <option v-for="t in traces" :key="'rm' + t.i" :value="'rm:' + t.i">&#x2715; {{ t.label }}</option>
-          </optgroup>
         </select>
         <span v-else class="rb-trace" :class="'tc' + trace.colour">{{ trace.label }}</span>
         <template v-if="isAc">
@@ -1981,7 +2141,7 @@ const PaneView = {
 PaneView.components.PaneView = PaneView;
 
 export const Workspace = {
-  components: { WaveformPlot, SweepRoleBar, Icon, Menu, SplitView, PaneView },
+  components: { WaveformPlot, SweepRoleBar, Icon, Menu, TraceList, TracesMenu, SplitView, PaneView },
   props: {
     layout: { type: Object, required: true },
     studies: { type: Array, required: true },
@@ -2030,6 +2190,8 @@ export const Workspace = {
       theme: window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
       // The tile whose settings are open, or null: { tileId, left, top, ohms (the impedance as typed), bad (it is not a positive number) }.
       settings: null,
+      // The tile whose traces panel was just opened by the user: its filter field takes focus.
+      focusPanel: null,
     };
   },
   computed: {
@@ -2504,21 +2666,16 @@ export const Workspace = {
     },
     isAcStudy(study) { return isAcStudy(study); },
     removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(tile, area, areaIndex); },
-    // The study's probes the tile does not show yet, as menu items: [["<kind>:<probe>", label], ...].
-    // An AC tile offers only probes of its own kind (its magnitude axis has one unit).
-    // Offered in a family view too: adding a trace there switches the family to none.
-    addChoices(tile) {
-      const study = this.studyOf(tile);
-      if (!study) return [];
-      const items = missingTraces(tile, probeItems(study)).filter(({ kind }) => !isAcStudy(study) || kind === tile.traces[0].kind);
-      return items.map(({ probe, kind }) => [`${kind}:${probe}`, probeLabel(probe, kind)]);
+    // Toggle a trace from the tile's traces list (see toggleTraceKey). Adding one to a family view
+    // first sets the family to none, as choosing none does; removing one never changes the family.
+    toggleTraceOf(tile, key) {
+      const [kind, probe] = String(key).split(/:(.*)/s);
+      if (!probe) return;
+      if (!tileHasTrace(tile, probe, kind) && this.familyOf(tile)) this.chooseFamily(tile, "");
+      toggleTraceKey(tile, key);
     },
-    addTraceTo(tile, value) {
-      const [kind, probe] = String(value).split(/:(.*)/s);
-      if (probe === undefined || probe === "") return;
-      if (this.familyOf(tile)) this.chooseFamily(tile, "");
-      addTrace(tile, probe, kind === "current" ? "current" : "voltage");
-    },
+    openPanel(tile) { tile.tracesPanel = true; this.focusPanel = tile.id; },
+    closePanel(tile) { delete tile.tracesPanel; if (this.focusPanel === tile.id) this.focusPanel = null; },
     setX(key, range) { if (this.views[key]) this.views[key].x = range; },
     pressFit(tile) { this.fits[tile.id] = (this.fits[tile.id] || 0) + 1; },
     // Fit: the union of the time ranges of the runs the group's tiles plot.
@@ -2802,11 +2959,7 @@ export const Workspace = {
         y: () => [["y", "Y cursors", { checked: this.yShown(tile), disabled: !ok }]],
         export: () => this.exportChoices(tile).map(([kind, label, opts], j) => [`export:${kind}`, `Export ${label}`, { disabled: !this.canExport(tile) || Boolean(opts && opts.disabled), sep: j === 0 }]),
         download: () => this.sweepFiles(tile).map(([kind, label], j) => [`download:${kind}`, `Download ${label}`, { disabled: !this.canDownload(tile), sep: j === 0 }]),
-        add: () => {
-          const choices = this.addChoices(tile);
-          if (!choices.length) return [["add:", "Add trace", { disabled: true, sep: true }]];
-          return choices.map(([value, label], j) => [`add:${value}`, `Add ${label}`, { sep: j === 0 }]);
-        },
+        traces: () => [["traces", "Traces\u2026", { disabled: !this.studyOf(tile), sep: true }]],
         settings: () => [["settings", "Tile settings", { sep: true }]],
         up: () => [["up", "Move up", { disabled: i === 0, sep: true }]],
         down: () => [["down", "Move down", { disabled: i === area.tiles.length - 1 }]],
@@ -2825,7 +2978,7 @@ export const Workspace = {
       else if (action === "y") this.toggleY(tile);
       else if (action === "export") this.exportTile(tile, arg);
       else if (action === "download") this.downloadSweep(tile, arg);
-      else if (action === "add") this.addTraceTo(tile, arg);
+      else if (action === "traces") this.openPanel(tile);
       else if (action === "up") this.move(area, i, -1);
       else if (action === "down") this.move(area, i, 1);
       else if (action === "close") this.close(tile, area, i);
@@ -3340,8 +3493,8 @@ export const Workspace = {
                   <Menu v-if="shows(tile, 'download')" icon="download" :items="sweepFiles(tile)" :disabled="!canDownload(tile)" title="Download the sweep's data files"
                         :label="'Download ' + tileName(tile)" @select="downloadSweep(tile, $event)" />
                   <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
-                  <Menu v-if="shows(tile, 'add')" icon="vital_signs" :items="addChoices(tile)" :disabled="!addChoices(tile).length" title="Add trace: another probe of this study"
-                        :label="'Add trace to ' + tileName(tile)" @select="addTraceTo(tile, $event)" />
+                  <TracesMenu v-if="shows(tile, 'traces')" :tile="tile" :study="studyOf(tile)" :label="tileName(tile)" :panel-open="Boolean(tile.tracesPanel)" :disabled="!studyOf(tile)"
+                              @toggle="toggleTraceOf(tile, $event)" @expand="openPanel(tile)" @close-panel="closePanel(tile)" />
                   <button v-if="shows(tile, 'settings')" class="settings-trigger toggle" :class="{ on: settings && settings.tileId === tile.id }" @click="openSettings(tile, $event)"
                           :aria-expanded="String(Boolean(settings && settings.tileId === tile.id))" :title="isAcTile(tile) ? 'Tile settings: units, frequency axis and grid' : 'Tile settings: grid'"
                           :aria-label="'Settings of ' + tileName(tile)"><Icon name="tune"/></button>
@@ -3395,7 +3548,14 @@ export const Workspace = {
                                 @x="chooseX(tile, $event)" @scale="chooseScale(tile, $event)"
                                 :label="tileName(tile)" :traces="roleTraces(tile)" :is-ac="isAcStudy(studyOf(tile))" @family="chooseFamily(tile, $event)" @slice-axis="(key, to) => chooseSliceAxis(tile, key, to)"
                                 @step="(key, delta) => stepSlice(tile, key, delta)" @subset="setSubset(tile, $event)"
-                                @select-trace="selectTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
+                                @select-trace="selectTrace(tile, $event)" @toggle-part="(i, part) => togglePart(tile, i, part)" />
+                  <div class="wave-row">
+                  <aside v-if="tile.tracesPanel" class="traces-panel" :aria-label="'Traces panel of ' + tileName(tile)">
+                    <div class="tp-head"><span>Traces</span>
+                      <button type="button" class="tl-icon" @click="closePanel(tile)" title="Close the traces panel" :aria-label="'Close traces panel of ' + tileName(tile)"><Icon name="close"/></button>
+                    </div>
+                    <TraceList :tile="tile" :study="studyOf(tile)" :label="tileName(tile)" mode="panel" :autofocus="focusPanel === tile.id" @toggle="toggleTraceOf(tile, $event)" />
+                  </aside>
                   <div class="wave-inner">
                   <WaveformPlot v-if="views[viewKey(tile)]" :key="viewKey(tile)" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)" :xy="opView(tile)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"
@@ -3412,6 +3572,7 @@ export const Workspace = {
                   <div v-else-if="waveState(tile) === 'idle'" class="state muted">Not run yet.</div>
                   <div v-else-if="waveState(tile) === 'error'" class="state errtext">{{ resultOf(tile).error }}</div>
                   <div v-else-if="waveState(tile) === 'absent'" class="state muted">{{ tileLabel(tile) }} {{ tile.traces.length > 1 ? 'are' : 'is' }} not in the latest run of {{ tileTitle(tile) }}.</div>
+                  </div>
                   </div>
                 </div>
               </template>

@@ -280,8 +280,35 @@ table.results td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* Waveform tiles */
 .tile-body.wave { min-width: 0; padding: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
 .wave .plot { flex: 1; min-height: 0; }
+/* Under the role bar: the traces panel, while open, then the plot. Below the panel's width plus the
+   plot's smallest useful width (180 + 200 px), the panel is drawn over the plot's left part instead. */
+.wave .wave-row { flex: 1; min-height: 0; display: flex; position: relative; container: wave-row / inline-size; }
 /* The plot, its labels, readout and state, under a sweep tile's role bar; the labels are placed within it. */
-.wave .wave-inner { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.wave .wave-inner { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+.traces-panel { flex: none; width: 180px; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--border); background: var(--bg); font-size: 12px; }
+@container wave-row (max-width: 380px) {
+  .traces-panel { position: absolute; z-index: 6; left: 0; top: 0; bottom: 0; box-shadow: 4px 0 12px rgb(0 0 0 / 25%); }
+}
+.traces-panel .tp-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 2px 8px; color: var(--muted); }
+/* The traces list (Traces menu and panel): a filter field, then the checklist. */
+.trace-list { display: flex; flex-direction: column; min-height: 0; }
+.trace-list .tl-head { display: flex; align-items: center; gap: 4px; padding: 2px 6px 4px; }
+.trace-list .tl-head input { flex: 1; min-width: 0; font-size: 12px; padding: 2px 6px; }
+.trace-list .tl-icon, .traces-panel .tl-icon { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.trace-list .tl-icon:hover, .traces-panel .tl-icon:hover { color: var(--text); }
+.trace-list .tl-items { margin: 0; padding: 0; list-style: none; overflow: auto; min-height: 0; flex: 1; }
+.trace-list .tl-items li.sep { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 3px; }
+.trace-list .tl-items button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 3px 12px 3px 24px;
+  position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); cursor: pointer; }
+.trace-list .tl-items button:hover:not(:disabled), .trace-list .tl-items button:focus-visible { background: var(--row-hover); }
+.trace-list .tl-items button:disabled { color: var(--muted); cursor: default; }
+.trace-list .tl-items button.checked::before { content: "\2713"; position: absolute; left: 8px; }
+.trace-list .tl-empty { padding: 3px 12px; }
+.traces-panel .trace-list { flex: 1; }
+/* The Traces menu: the list in a popup, scrolling when the study has many probes. */
+.menu-list.traces-pop { display: flex; flex-direction: column; width: 200px; max-height: min(60vh, 420px); padding-top: 4px; }
+.menu-list.traces-pop .trace-list { flex: 1; }
 /* A sweep tile's role bar: family, subset and slices. */
 .role-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 2px 8px; border-bottom: 1px solid var(--border);
   font: 11px ui-monospace, monospace; }

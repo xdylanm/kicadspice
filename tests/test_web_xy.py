@@ -208,9 +208,10 @@ out.scale = [view.scale, view.scales];
 out.state = ws.waveState(tile);
 out.label = ws.pointLabel(tile);
 out.key = ws.viewKey(tile).split("|").slice(1);
-out.addTrace = ws.addChoices(tile);
+const unchecked = (t) => M.traceChoices(t, ws.studyOf(t)).filter((e) => !e.checked).map((e) => e.label);
+out.addTrace = unchecked(tile);
 ws.chooseFamily(tile, "");
-out.none = [ws.familyOf(tile), ws.pointLabel(tile), ws.addChoices(tile).map(([, label]) => label)];
+out.none = [ws.familyOf(tile), ws.pointLabel(tile), unchecked(tile)];
 ws.chooseX(tile, "C1");
 out.swapped = [ws.rolesOf(tile), ws.xScaleOf(tile)];
 ws.chooseScale(tile, "log");
@@ -226,7 +227,7 @@ out.exports = ws.exportChoices(tile).map(([kind]) => kind);
     assert out["state"] == "ok"
     assert out["label"] == "V1=1"
     assert out["key"] == ["R1", "lin"]
-    assert [label for _, label in out["addTrace"]] == ["/in", "I(R1)"]
+    assert out["addTrace"] == ["/in", "I(R1)"]
     assert out["none"][0] is None and out["none"][1] == "C1=1n, V1=1"
     assert out["none"][2] == ["/in", "I(R1)"]
     assert out["swapped"] == [{"x": "C1", "family": None, "slices": {"R1": "2k", "V1": "1"}}, "lin"]
@@ -239,12 +240,19 @@ def test_adding_a_trace_to_a_family_switches_to_none(tmp_path):
 M.addWaveformTiles(layout, "b", [{ probe: "/out", kind: "voltage" }]);
 const tile = ws.tiles.find((t) => t.kind === "waveform");
 out.before = ws.rolesOf(tile).family;
-ws.addTraceTo(tile, "current:R1");
+ws.toggleTraceOf(tile, "current:R1");
 out.after = [ws.rolesOf(tile), tile.traces.map((t) => t.kind + ":" + t.probe), tile.selected];
+ws.chooseFamily(tile, "C1");                      // back to a family view, plotting /out
+ws.toggleTraceOf(tile, "voltage:/out");           // unchecking the plotted trace keeps the family
+out.removed = [ws.rolesOf(tile).family, tile.traces.map((t) => t.kind + ":" + t.probe), tile.selected];
+ws.toggleTraceOf(tile, "current:R1");             // the only trace is never removed
+out.kept = tile.traces.length;
 """, module="workspace.js")
     assert out["before"] == "C1"
     assert out["after"] == [{"x": "R1", "family": None, "slices": {"C1": "1n", "V1": "1"}},
                             ["voltage:/out", "current:R1"], "voltage:/out"]
+    assert out["removed"] == ["C1", ["current:R1"], "current:R1"]
+    assert out["kept"] == 1
 
 
 def test_op_tile_states(tmp_path):

@@ -335,14 +335,14 @@ c.group = "g1";
 ws.regroup(c, "g1");                              // joining takes the group's slice values
 out.joined = ws.rolesOf(c).slices.C1;
 out.label = ws.pointLabel(a);
-out.addTrace = ws.addChoices(a);
+out.addTrace = M.traceChoices(a, ws.studyOf(a)).filter((e) => !e.checked).map((e) => e.label);
 """, module="workspace.js")
     assert out["afterStep"] == ["10n", "10n", "1n"]
     assert out["atEnd"] == "10n"
     assert out["notShared"] == ["1n", "C1"]
     assert out["joined"] == "1n"
     assert out["label"] == "C1=1n"
-    assert out["addTrace"] == [["voltage:/out", "/out"]]  # offered in a family view too
+    assert out["addTrace"] == ["/out"]  # offered in a family view too
 
 
 def test_short_values(tmp_path):

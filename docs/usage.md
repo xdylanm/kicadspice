@@ -858,8 +858,8 @@ above its plot:
 
 - The bar starts with the probe whose curves are drawn: the tile's selected
   trace. When the tile has several traces, it is a list: choose another to plot
-  its family, or choose one under **Remove** to take it off the tile without
-  leaving family view. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
+  its family. To take a trace off the tile, untick it under **Traces** in the side
+  bar; the family stays as it is. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
   curves, e.g. to see just the magnitudes.
 
 - **family** is the axis whose values become the curves: the tile draws its
@@ -883,8 +883,8 @@ that it draws every nth value and says `showing 13 of 25`. Other subsets draw up
 to 200.
 
 In family view, the tile draws only its selected trace; its other traces are kept
-and come back with family `none`. **Add trace** switches the family to `none`
-first, then adds the trace, so you see all the traces at the slice values. Curves appear as
+and come back with family `none`. Ticking another probe under **Traces** switches
+the family to `none` first, then adds the trace, so you see all the traces at the slice values. Curves appear as
 their points finish while the sweep runs. A point that failed draws no line, and
 its legend entry is struck through, with the error in its tooltip.
 
@@ -927,7 +927,7 @@ Running the study adds only the values tile, so add the plots you want once.
   positive) or **ordinal**, which spaces the values evenly and labels each one. A
   zipped or text axis is always ordinal.
 - **family** and **slice** work as above. With family `none`, the tile draws each
-  of its traces (add more with **Add trace**) as one curve at the slice values.
+  of its traces (add more under **Traces**) as one curve at the slice values.
 - Points are joined by straight lines, with a marker at each. A failed point has
   no marker and breaks the line.
 - The X and Y cursors work as on other plots. The readout shows the selected
@@ -1209,7 +1209,7 @@ In the UI:
    or a **New group**. Groups are numbered within each tab. Switching tabs
    keeps each tab's zoom, cursors and plots; a hidden tab fetches nothing
    until it is shown. Each tile's value axes are its own. The side bar also holds the
-   run status, **Fit**, the cursor toggles, **Export**, **Add trace**, **Tile settings**
+   run status, **Fit**, the cursor toggles, **Export**, **Traces**, **Tile settings**
    (the sliders icon), and move up, move down and close. Tile settings turns
    the tile's grid off or on; for an `ac` tile it also holds the units (see
    below). The label at the top left of the plot shows the study, as
@@ -1217,9 +1217,27 @@ In the UI:
    chips are stacked one per row at the top right, like a legend.
 
    **Traces.** A run adds one trace per tile; a chart can hold more, all from
-   its study, each in its own colour. **Add trace** in the side bar lists the
-   study's probes the chart doesn't show yet. Each chip names its probe in the
-   trace's colour:
+   its study, each in its own colour. **Traces** in the side bar (the pulse icon)
+   opens a checklist of the study's probes: the chart's traces first, ticked, then
+   the others. Click an entry to add or remove that trace; the list stays open
+   and entries stay where they are until you reopen it, so you can change several.
+   Type in **Filter** to narrow the list (e.g. `out` for `/out` and `/out2`);
+   Enter toggles the first match. The chart's last trace can't be unticked.
+
+   ```
+   [Filter      ] [<]       <- open as a panel
+   ✓ /out
+   ─────────────
+     /in
+     I(L1)
+   ```
+
+   The panel button docks the list in the tile, left of the plot, which narrows
+   to make room (on a narrow tile the panel sits over the plot instead). Close it
+   with its × or with **Traces**, which shows as on while the panel is open. The
+   panel stays open across reloads. When the side bar is too short for
+   **Traces**, the **…** menu has **Traces…**, which opens the panel. Hiding a
+   trace stays on its chip. Each chip names its probe in the trace's colour:
 
    | On a chip | Effect |
    |---|---|
@@ -1304,7 +1322,7 @@ In the UI:
      or show the magnitude or the phase of the trace; a hidden part's button is
      dimmed.
    * All traces in an AC tile are of one kind (all voltages or all currents), so
-     **Add trace** and trace drags offer only that kind.
+     **Traces** and trace drags offer only that kind.
    * The crosshair label shows frequency, magnitude and phase, e.g.
      `1kHz, -3.01dBV, -45°`.
    * The readout's first line shows X1, X2, their ratio, and the decades
