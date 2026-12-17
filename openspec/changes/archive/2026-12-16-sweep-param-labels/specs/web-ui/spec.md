@@ -443,6 +443,10 @@ Where a display name differs from the column name, the element's tooltip SHALL a
 - **WHEN** a sweep ran with `{"ref": "R1", "field": "value", "label": "Load"}`, and the user then changes that target's label to `Rload` in the Sweep section, without saving or running the sweep again
 - **THEN** the existing tiles' role bar, legend, readout and head label, and the points table header, name the axis `Rload` at once, and the tiles' roles, slices and CSV headers are unchanged
 
+#### Scenario: Label edit does not mark results stale
+- **WHEN** a sweep has finished, and the user changes, sets or clears only a sweep target's `label`
+- **THEN** the "These results are from an earlier version of this study." notice is not shown, while any other edit to the study (a target's `name`, a value, a range) still shows it
+
 #### Scenario: Label cleared after the run
 - **WHEN** a sweep ran with `"label": "Load"` on `R1`, and the user clears that label
 - **THEN** the tiles name the axis `R1`

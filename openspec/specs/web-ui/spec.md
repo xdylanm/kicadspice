@@ -1530,6 +1530,8 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Workspace pane strip: split menu | `splitscreen_right` |
 | Study run status: running / ok / error (idle shows nothing) | `progress_activity` (spinning) / `check_circle` / `error` |
 | Parameter entry: reset | `restore_page` |
+| Sweep section axis: enable toggle | `check_box` while enabled, `check_box_outline_blank` while disabled |
+| Sweep section zipped axis: fold toggle | `expand_content` while folded, `collapse_content` while open |
 
 Text-labelled buttons (for example **Save**, **Run selected**, **Export netlist**) SHALL keep their text. The X-group badge in a waveform tile's side bar is text-labelled and SHALL show its group's label as text. The rail SHALL keep showing its panel's name next to the icon, and the Simulator settings entry SHALL keep its label and summary.
 
@@ -1616,6 +1618,10 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 #### Scenario: Traces menu and panel icons
 - **WHEN** the user opens a tile's Traces menu and expands it to the traces panel
 - **THEN** the menu's expand button showed `left_panel_open`, and the panel's close button shows `close`, each with a tooltip and an accessible name
+
+#### Scenario: Sweep enable toggle icons
+- **WHEN** a study's sweep has axis 1 enabled and axis 2 disabled
+- **THEN** axis 1's enable toggle shows `check_box` and axis 2's shows `check_box_outline_blank`, and no native checkbox is shown in the Sweep section
 
 ### Requirement: Tile side bar and layout
 No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Traces (see "Chart traces"); tile settings (see "Plot grid" and "AC tile settings"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
@@ -2896,7 +2902,7 @@ Each setting line of the parameter grid SHALL *match* at most one sweep target, 
 
 A line is *swept* when a target of one of the study's sweep axes matches it. The axes SHALL be numbered from 1 in their order in `sweep`. A swept line's axis cell SHALL show its axis number, dimmed when that axis is disabled. A line that is not swept SHALL show an empty axis cell, meaning the setting is fixed at its value. An empty axis cell SHALL still be visible, drawn with a solid grey border and a light grey fill.
 
-The axis cell SHALL be a button with the accessible name "Sweep axis of <target> <setting>" that opens a menu offering each axis, as "Axis <n>" followed by its targets' column names, then "New axis", then "Fixed". The menu SHALL be operable by keyboard as the copy-from menu is. Choosing:
+The axis cell SHALL be a button with the accessible name "Sweep axis of <target> <setting>" that opens a menu offering each axis, as "Axis <n>" followed by its targets' display names (see "Sweep axis display names"), then "New axis", then "Fixed". The menu SHALL be operable by keyboard as the copy-from menu is. Choosing:
 - **New axis** SHALL append an enabled axis whose only target matches the line, with `values` holding the line's value as its only item, saved as a list item the user has edited is (see "Sweep section");
 - **Axis <n>** SHALL add a target matching the line to that axis (see "Sweep section" for how its values change);
 - **Fixed** SHALL remove the line's target from its axis.
@@ -2905,7 +2911,7 @@ A line moved from one axis to another SHALL leave its old axis. When a line leav
 
 When a line is put on an axis and its value is empty, its value SHALL be filled from the netlist information when that has a value for the setting. A swept line whose value is empty SHALL be highlighted as missing a setting, and saving SHALL fail with an error that names the entry and the setting and says that a swept setting needs a nominal value.
 
-Changing a swept line's entry kind, target or setting name SHALL change its sweep target to match the line again, keeping the target's `name`. Removing a swept line with its "Remove setting" button, or removing its entry, SHALL remove its target from its axis. Any other change that leaves a target matching no line (for example a copy that overwrites an entry) SHALL leave the target in the sweep, unlinked (see "Unlinked sweep targets"). Copying parameters from another study SHALL NOT change the current study's sweep.
+Changing a swept line's entry kind, target or setting name SHALL change its sweep target to match the line again, keeping the target's `name` and `label`. Removing a swept line with its "Remove setting" button, or removing its entry, SHALL remove its target from its axis. Any other change that leaves a target matching no line (for example a copy that overwrites an entry) SHALL leave the target in the sweep, unlinked (see "Unlinked sweep targets"). Copying parameters from another study SHALL NOT change the current study's sweep.
 
 #### Scenario: Put a line on a new axis
 - **WHEN** a study with no sweep has `P vin = 1`, and the user opens the line's axis cell and chooses New axis
@@ -2942,22 +2948,24 @@ Changing a swept line's entry kind, target or setting name SHALL change its swee
 ### Requirement: Sweep section
 The Sweep section SHALL be shown for `op`, `tran` and `ac` studies. When the study has no sweep, it SHALL show only the hint "Choose an axis in a parameter's axis cell to sweep it." Otherwise it SHALL list the axes in order, one block per axis. An axis block's first row SHALL hold:
 - a drag handle, reordering axes with the same pointer and keyboard behaviour as parameter entries (see "Reordering parameter entries");
-- an enabled checkbox with the accessible name "Enable axis <n>";
+- an enable toggle (see "Enable toggle");
 - the axis number;
-- for an axis with one target, the target's column name input; for an axis with several targets, their column names;
-- while the axis is folded, a one-line summary of its values (see below);
-- a fold toggle, icon only, with the accessible name "Edit axis <n>" while folded and "Fold axis <n>" while open, reporting its state through `aria-expanded`;
+- for an axis with one target, the target's label input followed by its column name as read-only text (see "Labels and column names"); for an axis with several targets, each target's display name, joined with `, `, as read-only text;
 - a remove button showing `delete`, with the accessible name and tooltip "Remove axis <n>", which removes the axis, leaving its lines fixed.
 
-The first row SHALL NOT show a separate point count. The column name input SHALL keep a usable width when the panel is narrow; the summary SHALL shrink first, ending in an ellipsis.
+The first row SHALL NOT show a separate point count. The label input SHALL keep a usable width when the panel is narrow; the column name text SHALL shrink first, ending in an ellipsis, with the full name in its tooltip.
 
-**Folding.** An axis SHALL start folded when a config is loaded. An axis made with "New axis" SHALL start open. Toggling SHALL show or hide the axis's value editing, below the first row; it SHALL NOT change the study, and SHALL NOT be remembered across reloads. The summary SHALL read `<mode>: <start>..<stop> <n>pts` for `lin` and `log` (e.g. `lin: 100m..2 7pts`), `step: <start>..<stop> by <step> <n>pts` for `step`, and `list: <v1>, <v2>, <v3>[, …] <n>pts` for a one-target list, showing at most its first 3 values. An axis with several targets SHALL show `<n>pts`. One point SHALL read `1pt`, and a count that cannot be worked out `?pts`.
+**Enable toggle.** The toggle SHALL be icon only, showing `check_box` while the axis is enabled and `check_box_outline_blank` while it is disabled, styled like the section's other icon controls. It SHALL be reachable with Tab, SHALL toggle on a click, Space or Enter, and SHALL expose the checkbox role with its state as checked or unchecked, the accessible name "Enable axis <n>", and a tooltip saying what toggling it does. The section SHALL NOT show a native checkbox.
 
-A disabled axis SHALL be shown dimmed, keep its targets, values and position, and be saved with `"enabled": false`. Enabling it SHALL save it without `enabled` or with `"enabled": true`. Every edit in the section SHALL be an unsaved edit.
+**Second row.** An axis with one target (`lin`, `log`, `step` or `list`) SHALL always show its value editing on its second row, aligned under the label input, and SHALL have no fold toggle. An axis with several targets (a zipped axis) SHALL have a fold toggle at the start of its second row, under the enable toggle. The fold toggle SHALL be icon only, with the accessible name "Edit axis <n>" while folded and "Fold axis <n>" while open, and SHALL report its state through `aria-expanded`. While a zipped axis is folded, its second row SHALL show a one-line summary of its table after the fold toggle. While it is open, its table SHALL follow the toggle.
 
-**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the second row of an open axis. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, headed by the target's column name input, and one row per point, with a "+ point" row at its end. Each table row SHALL have a remove button.
+**Folding.** A zipped axis SHALL start folded when a config is loaded. An axis that becomes zipped during the session, when a line is put on it, SHALL start open. Toggling SHALL NOT change the study, and SHALL NOT be remembered across reloads. A zipped axis's summary SHALL read `list: (<a1>, <b1>, …), (<a2>, <b2>, …), (<a3>, <b3>, …)[, …] <n>pts`. That is its first 3 rows, each holding one value per target in target order, followed by `, …` when there are more rows. It SHALL shrink first when the panel is narrow, ending in an ellipsis, with the full summary in its tooltip. One point SHALL read `1pt`, and a count that cannot be worked out `?pts`.
 
-On an open axis's second row, the mode picker SHALL be as tall as the inputs, and the range inputs SHALL share the row's width so that the rightmost ends where a list input would. A focused input or picker in the section SHALL be marked inside its own box, as in the dense tables (see the parameter grid), with no outer focus ring.
+A disabled axis SHALL be shown dimmed, except for its drag handle, enable toggle, fold toggle and remove button. It SHALL keep its targets, values and position, and be saved with `"enabled": false`. Enabling it SHALL save it without `enabled` or with `"enabled": true`. Every edit in the section SHALL be an unsaved edit.
+
+**Values.** An axis with one target SHALL offer the modes `lin`, `log`, `step` and `list`. `lin` and `log` SHALL show `start`, `stop` and `num` inputs, and save as `start`, `stop`, `num` and, for `log`, `"scale": "log"`. `step` SHALL show `start`, `stop` and `step` inputs. The mode picker and these inputs SHALL be on the axis's second row. `list` SHALL show the values on that row as one text input of comma-separated values, after the mode picker; committing it SHALL drop empty items. An axis with several targets SHALL always use a list, shown when open as a table with one column per target, and one row per point, with a "+ point" row at its end. Each column SHALL be headed by the target's label input above its column name as read-only text. Each table row SHALL have a remove button.
+
+On an axis's second row, the mode picker SHALL be as tall as the inputs, and the range inputs SHALL share the row's width so that the rightmost ends where a list input would. A focused input or picker in the section SHALL be marked inside its own box, as in the dense tables (see the parameter grid), with no outer focus ring.
 
 A range input SHALL be highlighted as an error once committed when it cannot be used: a `start`, `stop` or `step` that does not read as a SPICE number, or a `num` that is not a whole number of at least 2. An empty list SHALL be highlighted the same way.
 
@@ -2967,19 +2975,39 @@ A list item the user has not edited SHALL be saved as it was loaded; in a comma-
 
 **Changing mode.** Changing a range (`lin`, `log` or `step`) to `list` SHALL write out the range's values as the list. Changing between range modes SHALL keep `start` and `stop`. Changing `list` to a range mode SHALL keep the first and last values as `start` and `stop` when they read as SPICE numbers, and leave the inputs empty otherwise.
 
-**Adding a target.** When a line is put on an existing axis (see "Sweep axis assignment"), a range axis SHALL first become a list of its values. The new target's column SHALL then be filled with the line's value on every row. When an axis is left with one target, its table SHALL become that target's list.
+**Adding a target.** When a line is put on an existing axis (see "Sweep axis assignment"), a range axis SHALL first become a list of its values. The new target's column SHALL then be filled with the line's value on every row. When an axis is left with one target, its table SHALL become that target's list, shown on its second row.
 
-**Column names.** Each target's column name input SHALL show the generated column name (see "Sweep targets") as its placeholder while the target has no `name`. Typing a name SHALL set the target's `name`; clearing it SHALL remove `name`. A column name that equals another target's column name in any axis, `point`, `time`, `frequency`, or a probe's column SHALL be highlighted as an error, with a tooltip saying what it clashes with.
+**Labels and column names.** Each target's label input SHALL show its `label`, with the placeholder `label` while it has none. The input's accessible name SHALL be "Label of <column name>". Committing text SHALL save it, with leading and trailing whitespace removed, as the target's `label`. Committing empty or whitespace-only text SHALL remove `label`. The target's column name (its `name` when it has one, otherwise the generated name, see "Sweep targets") SHALL be shown next to the label input as read-only text that cannot be focused for editing. The section SHALL NOT edit a target's `name`. A `name` loaded from the config SHALL be shown as the column name and saved unchanged. When a target has a `name`, the column name's tooltip SHALL also give the generated name. A column name that equals another target's column name in any axis, `point`, `time`, `frequency`, or a probe's column SHALL be highlighted as an error, with a tooltip saying what it clashes with and that the target's `name` can be changed in the config file.
 
 **Point count.** The section summary SHALL be the point count of the enabled axes: `<n> points` for one enabled axis (e.g. `11 points`, or `1 point`), and `<n1> × <n2> × … = <N> points` for several. An axis whose count cannot be worked out from its inputs SHALL count as `?`, and the total SHALL then be `?`. With no axes the summary SHALL be `(none)`, and with every axis disabled it SHALL be `off`. When the total is more than 100, the summary SHALL be highlighted as a warning, with a tooltip saying that a sweep of more than 100 points needs `--force-sweep` to run.
 
 #### Scenario: Axis blocks in order
-- **WHEN** a study's sweep has an axis on `vin` with `"values": [-5, 0, 5]` and an axis on `__RV1.position` with `"start": 0, "stop": 1, "num": 11`
-- **THEN** the section shows axis 1 folded as `vin` `list: -5, 0, 5 3pts`, then axis 2 folded as `__RV1.position` `lin: 0..1 11pts`, and the summary is `3 × 11 = 33 points`
+- **WHEN** a study's sweep has an axis on `vin` with `"values": [-5, 0, 5]` and an axis on `__RV1.position` with `"start": 0, "stop": 1, "num": 11`, and the config has just loaded
+- **THEN** the section shows axis 1 as an empty label input and `vin`, with the mode `list` and the values `-5, 0, 5` on its second row. Axis 2 shows an empty label input and `__RV1.position`, with the mode `lin`, start `0`, stop `1` and num `11` on its second row. Neither axis has a fold toggle, and the summary is `3 × 11 = 33 points`
+
+#### Scenario: Set a label
+- **WHEN** the user types `  Gain pot ` in the label input of the axis on `{"model": "__RV8", "param": "position"}` and commits it
+- **THEN** the target is saved as `{"model": "__RV8", "param": "position", "label": "Gain pot"}`, and `__RV8.position` is still shown, read-only, next to the input
+
+#### Scenario: Clear a label
+- **WHEN** a target has `"label": "Gain pot"` and the user clears its label input and commits it
+- **THEN** the target is saved without `label`
+
+#### Scenario: Column name is not editable
+- **WHEN** a sweep has the target `{"param": "vin", "name": "Vin"}`
+- **THEN** the section shows `Vin` as read-only text with a tooltip that also gives `vin`, offers no input for it, and saving keeps `"name": "Vin"`
+
+#### Scenario: Zipped axis folded on load
+- **WHEN** a config loads with an axis on `R5` and `R6` with `"values": [[1000, "10k"], [2000, "10k"], [3000, "10k"], [4000, "10k"]]`
+- **THEN** axis 1's first row shows `R5, R6`, and its second row shows the "Edit axis 1" toggle under the enable toggle, followed by `list: (1000, 10k), (2000, 10k), (3000, 10k), … 4pts`
 
 #### Scenario: Open an axis
-- **WHEN** the user activates "Edit axis 2" on that study
-- **THEN** axis 2's summary is hidden and its second row shows the mode `lin` with start `0`, stop `1` and num `11`
+- **WHEN** the user activates "Edit axis 1" on that study
+- **THEN** the summary is hidden, the toggle becomes "Fold axis 1" with `aria-expanded` true, and the table shows columns headed by a label input over `R5` and a label input over `R6`, with 4 rows and a "+ point" row
+
+#### Scenario: Enable toggle by keyboard
+- **WHEN** the user tabs to "Enable axis 1", which shows `check_box` and is announced as checked, and presses Space
+- **THEN** it shows `check_box_outline_blank`, is announced as unchecked, and axis 1 is dimmed
 
 #### Scenario: Comma-separated list
 - **WHEN** axis 1 is a `list` and the user types `1, 2.2, 4.7k` in its values input and commits it
@@ -2994,7 +3022,7 @@ A list item the user has not edited SHALL be saved as it was loaded; in a comma-
 - **THEN** its saved `values` are `[0.0001, 0.0002, 0.0003]` and its values input shows `1e-4, 2e-4, 3e-4`
 
 #### Scenario: Disable an axis
-- **WHEN** the user unchecks "Enable axis 1" on that study and saves
+- **WHEN** the user turns off "Enable axis 1" on that study and saves
 - **THEN** axis 1 is dimmed, its values and position are kept, the summary is `11 points`, and the saved axis has `"enabled": false`
 
 #### Scenario: Reorder axes
@@ -3007,15 +3035,15 @@ A list item the user has not edited SHALL be saved as it was loaded; in a comma-
 
 #### Scenario: Zipping turns a range into a table
 - **WHEN** axis 1 is on `R5` with `step` start `1k`, stop `3k`, step `1k`, and the user puts the line `E R6 [value] = 10k` on axis 1
-- **THEN** axis 1 shows a table with columns `R5` and `R6` and rows (`1000`, `10k`), (`2000`, `10k`), (`3000`, `10k`)
+- **THEN** axis 1 is open, with a fold toggle, and shows a table with columns `R5` and `R6` and rows (`1000`, `10k`), (`2000`, `10k`), (`3000`, `10k`)
 
 #### Scenario: Unedited values keep their type
-- **WHEN** a sweep loaded with `"values": [0, "10k"]` is saved after the user edits only its column name
+- **WHEN** a sweep loaded with `"values": [0, "10k"]` is saved after the user edits only its label
 - **THEN** the saved `values` are `[0, "10k"]`
 
 #### Scenario: Column name clash
-- **WHEN** a sweep has `{"model": "__RV1", "param": "position", "name": "pos"}` and the user types `pos` as the name of `{"model": "__RV2", "param": "position"}`
-- **THEN** both name inputs are highlighted as errors with a tooltip saying `pos` is used twice
+- **WHEN** a config has a sweep with `{"model": "__RV1", "param": "position", "name": "pos"}` and `{"model": "__RV2", "param": "position", "name": "pos"}`
+- **THEN** both column names are highlighted as errors with a tooltip saying `pos` is used twice and that `name` can be changed in the config file
 
 #### Scenario: Large sweep warned
 - **WHEN** the enabled axes have 11 and 11 points
@@ -3119,7 +3147,7 @@ Before running a study whose enabled axes have more than 100 points, the UI SHAL
 
 ### Requirement: Sweep points table
 A swept study's values tile SHALL show a points table with one row per finished point, in point order:
-- **Columns:** `point`, one column per swept target headed by its column name, and a status column showing `ok` or the point's error.
+- **Columns:** `point`, one column per swept target headed by its display name (see "Sweep axis display names"), with its column name in the header's tooltip, and a status column showing `ok` or the point's error.
 - **`op` study:** the table SHALL also have one column per probe, labelled as in "Results display" (`<net>` in volts, `I(<entry>)` in amperes), filled for each `ok` point.
 - **`tran` or `ac` study:** the table SHALL have no probe columns. Its rows SHALL NOT be selectable: clicking a row or pressing a key on it SHALL NOT change what any waveform tile plots (see "Sweep role bar").
 
@@ -3140,6 +3168,10 @@ A failed point's row SHALL be highlighted as an error, with the error message in
 #### Scenario: Rows do not pick a point
 - **WHEN** a `tran` sweep has finished and the user clicks the row of point 2
 - **THEN** no waveform tile of the study changes what it plots, and no row is shown as selected
+
+#### Scenario: Labelled column header
+- **WHEN** an `op` sweep ran with the target `{"param": "vin", "label": "Input"}`
+- **THEN** that column's header reads `Input`, with the tooltip `vin`
 
 ### Requirement: Sweep curves resource
 The server SHALL provide `POST /api/sweeps/<sweep_id>/curves`, which returns one probe's curves for several points of a `tran` or `ac` sweep, resampled onto one x array that every curve shares, for a plot of a given pixel width.
@@ -3235,7 +3267,7 @@ An unknown sweep or probe SHALL be answered "not found". Exporting SHALL write n
 A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at least one finished point SHALL show a role bar above its plot.
 
 **Axes.** The bar SHALL offer the sweep's enabled axes as it ran.
-- Each axis SHALL be named by its target's column name. A zipped axis is one axis, named by its columns joined with `, `.
+- Each axis SHALL be named by its display name (see "Sweep axis display names"). A zipped axis is one axis, named by its targets' display names joined with `, `.
 - An axis's values SHALL be those that appear in the sweep's finished points, in point order.
 - A zipped axis's values are tuples, shown joined with `, `. Values SHALL be shown as in the points table.
 
@@ -3294,6 +3326,10 @@ A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at
 #### Scenario: Zipped axis
 - **WHEN** a sweep zips `R1` and `C1` over `(1k, 1n)` and `(2k, 2n)` and also sweeps `V1`, and the tile's family is `V1`
 - **THEN** the bar has one slice named `R1, C1` whose stepper walks `1k, 1n` then `2k, 2n`
+
+#### Scenario: Labelled axes in the bar
+- **WHEN** a finished `tran` sweep has axes on `{"model": "__RV8", "param": "position", "label": "Gain pot"}` and `{"ref": "C1", "field": "value"}`
+- **THEN** the family menu offers `none`, `Gain pot` and `C1`, the slice for `C1` is named `C1`, and with family `C1` the slice stepper's buttons are named "Previous Gain pot value" and "Next Gain pot value"
 
 #### Scenario: Remove a trace from the probe menu
 - **WHEN** a family tile has traces `/in`, `/out` and `I(R1)`, with `/out` selected, and the user opens the bar's probe menu
@@ -3685,7 +3721,7 @@ A sweep plot tile that is plotting a sweep SHALL offer an export menu, as in "Wa
 - **CSV:** the menu SHALL offer **CSV (visible range)**, **CSV (whole sweep)** and, while X1 and X2 are shown, **CSV (X1–X2)**.
 
 **CSV content.** The file SHALL be built in the browser, writing nothing on the server or under the root.
-- Its header SHALL hold one column per target of the x axis, named by its column name, then one column per drawn curve: with family `none`, each visible trace in trace order, named by its probe (`<net>` or `I(<entry>)`); with a family axis, each shown family value in family order, named `<probe> <family>=<value>`, with the family axis's name and the full value.
+- Its header SHALL hold one column per target of the x axis, named by its column name, then one column per drawn curve: with family `none`, each visible trace in trace order, named by its probe (`<net>` or `I(<entry>)`); with a family axis, each shown family value in family order, named `<probe> <family>=<value>`, with the family axis's column names joined with `, ` (not its labels) and the full value.
 - It SHALL have one row per x value in the chosen range that has at least one point at the slice values, in x order (axis order on an ordinal scale). Each x column SHALL hold the point's value text for its target, as in the points table.
 - Each curve's cell SHALL hold its value at that point, at full precision in volts or amperes without a unit, or be empty when that point failed or has not finished.
 - Values SHALL NOT be interpolated.
@@ -3701,3 +3737,50 @@ A sweep plot tile that is plotting a sweep SHALL offer an export menu, as in "Wa
 #### Scenario: Failed point left empty
 - **WHEN** the point with `R1` = `2k` and `C1` = `10n` failed
 - **THEN** the `2k` row's `/out C1=10n` cell is empty
+
+#### Scenario: CSV keeps column names when labelled
+- **WHEN** that tile's sweep ran with `{"ref": "C1", "field": "value", "label": "Comp cap"}` as the family axis
+- **THEN** the CSV header is still `R1,/out C1=1n,/out C1=10n`, and the PNG title names `Comp cap`
+
+### Requirement: Sweep axis display names
+Wherever the web UI names a swept target or axis for people, it SHALL use the target's display name (see "Sweep targets"): its `label` with leading and trailing whitespace removed, or its column name when it has no `label`. A zipped axis's name SHALL be its targets' display names joined with `, `. Labels are presentation only, so a display name SHALL be resolved by column name each time it is shown:
+1. when the study in the config the UI currently holds, including unsaved edits, has a sweep target with that column name, use that target's current `label`, or the column name when it has none;
+2. otherwise use the `label` recorded with the run (the study as it ran, which matches the sidecar's `columns[].label`);
+3. otherwise use the column name.
+
+A label edit SHALL therefore show at once on existing tiles and tables, without running the sweep again or saving. Which axes exist, their values, their roles and their keys SHALL still come from the sweep as it ran. This SHALL apply to:
+- the sweep role bar's family, slice and `x` menus, the slice steppers' accessible names and tooltips, and the head label (e.g. `Gain pot=0.5`, `point 4: Gain pot=0.5, C1=10n`);
+- the family legend's chips and colour bar label, the readout, and curve tooltips;
+- PNG export titles of family and sweep plot tiles;
+- the sweep points table's target column headers;
+- the parameter grid's axis menu, which uses the current config's labels.
+
+Where a display name differs from the column name, the element's tooltip SHALL also give the column name. Data SHALL stay keyed by column names. Display names SHALL NOT appear in CSV headers, download file names, the sweep CSV resources' `column` parameters or headers, stored tile roles, or the sweep's data files. Values SHALL still be matched to axes by column name. A sweep without labels SHALL look exactly as before.
+
+#### Scenario: Labelled family legend
+- **WHEN** a finished `tran` sweep of `{"ref": "R1", "field": "value", "label": "Load"}` over 12 values is shown as a gradient family
+- **THEN** the colour bar is labelled `Load`, the readout names `Load=<value>`, and the family export's file name ends `_by_R1.png`
+
+#### Scenario: Zipped labels
+- **WHEN** an axis zips `{"ref": "R1", "field": "value", "label": "Rload"}` and `{"ref": "C1", "field": "value"}`
+- **THEN** the role bar names the axis `Rload, C1`
+
+#### Scenario: Label edited after the run
+- **WHEN** a sweep ran with `{"ref": "R1", "field": "value", "label": "Load"}`, and the user then changes that target's label to `Rload` in the Sweep section, without saving or running the sweep again
+- **THEN** the existing tiles' role bar, legend, readout and head label, and the points table header, name the axis `Rload` at once, and the tiles' roles, slices and CSV headers are unchanged
+
+#### Scenario: Label edit does not mark results stale
+- **WHEN** a sweep has finished, and the user changes, sets or clears only a sweep target's `label`
+- **THEN** the "These results are from an earlier version of this study." notice is not shown, while any other edit to the study (a target's `name`, a value, a range) still shows it
+
+#### Scenario: Label cleared after the run
+- **WHEN** a sweep ran with `"label": "Load"` on `R1`, and the user clears that label
+- **THEN** the tiles name the axis `R1`
+
+#### Scenario: Column no longer in the config
+- **WHEN** a sweep ran with `{"ref": "R1", "field": "value", "label": "Load"}`, and the user then sets that line to Fixed, so that no target in the current config has the column name `R1`
+- **THEN** the existing tiles still name the axis `Load`, the label recorded with the run, and when the run recorded no label they name it `R1`
+
+#### Scenario: Saved roles survive a label change
+- **WHEN** a tile's family is the axis on `R1`, and the user adds `"label": "Load"` to that target and runs the sweep again
+- **THEN** the tile's family is still that axis, now named `Load`
