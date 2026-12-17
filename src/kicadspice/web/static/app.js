@@ -137,7 +137,7 @@ const App = {
             <button v-else-if="isSwept(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run sweep ' + studyName(s)" :aria-label="'Run sweep ' + studyName(s)"><Icon name="playlist_play"/></button>
             <button class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id], { nominal: true })" :title="isSwept(s) ? 'Run ' + studyName(s) + ' once' : 'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
           </template>
-          <button class="copy-one" @click.stop="copyStudy(s)" :title="'Copy ' + studyName(s)" :aria-label="'Copy ' + studyName(s)"><Icon name="content_copy"/></button>
+          <button class="copy-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="copyStudy(s)" :title="'Copy ' + studyName(s)" :aria-label="'Copy ' + studyName(s)"><Icon name="content_copy"/></button>
           <button class="delete-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
         </li>
       </ul>
@@ -205,7 +205,7 @@ const App = {
           <ConfigSection id="analysis" title="Analysis" :summary="analysisSummary(study)"
             :collapsed="collapsedSections.has('analysis')" @toggle="toggleSection">
             <div class="analysis">
-              <label class="src"><span>Type</span>
+              <label class="src type-row"><span>Type</span>
                 <select :value="study.type" :disabled="statusOf(study.id) === 'running'" @change="changeType(study, $event)" aria-label="Type">
                   <option v-for="t in EDITABLE_TYPES" :key="t" :value="t">{{ t }}</option>
                 </select></label>
@@ -235,7 +235,7 @@ const App = {
                 <ExprInput :value="analysisValue(study, k)" @input="setAnalysis(study, k, $event.target.value)"
                   :placeholder="k === 'fstart' ? 'e.g. 10' : 'e.g. 1Meg'" :aria-label="k" /></label>
             </div>
-            <div v-else class="muted note">The operating point uses the stimulus value at t = 0.</div>
+            <div v-else class="op-note"><Icon name="info"/><span>The operating point uses the stimulus value at t = 0.</span></div>
           </ConfigSection>
 
           <ConfigSection id="probes" title="Probes" :summary="probesSummary(study)" :collapsed="collapsedSections.has('probes')" @toggle="toggleSection">
