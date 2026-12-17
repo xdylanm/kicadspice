@@ -8,7 +8,8 @@ import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
 import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
-import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical } from "./workspace.js";
+import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical, tabPlacement, restoreTab } from "./workspace.js";
+import { createHistory, createEdits } from "./history.js";
 
 async function api(method, url, body) {
   const options = { method, headers: {} };
@@ -87,6 +88,7 @@ const App = {
     <button v-if="current" class="export" :class="{ attention: needsExport }" :disabled="!cliAvailable || exporting" @click="exportNetlist"
       :title="exportTitle">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
     <span class="spacer"></span>
+    <span class="undo-message" role="status" aria-live="polite">{{ undoMessage }}</span>
     <span v-if="dirty" class="dirty">unsaved changes</span>
     <button class="primary" :disabled="!config || !dirty" @click="save()">Save</button>
   </div>
@@ -403,8 +405,11 @@ const App = {
       rows: () => [...sourceTable.value.querySelectorAll(":scope > .srow")],
       count: () => (study.value.sources || []).length,
       move: (from, to) => {
-        const moved = moveEntry(study.value.sources, from, to);
-        if (moved) focusedSource.value = null;
+        let moved = false;
+        undoable(() => `move source ${study.value.sources[from].name || from + 1}`, () => {
+          moved = moveEntry(study.value.sources, from, to);
+          if (moved) focusedSource.value = null;
+        });
         return moved;
       },
     });
@@ -481,10 +486,148 @@ const App = {
     const checkedRunnable = computed(() => runnable.value.filter((id) => checked.has(id)));
     const statusOf = (id) => statuses[id] || "idle";
 
-    const editors = useStudyEditors({ config, study, netlist, copyPrompt, functions: stimulusFunctions });
+    // --- Undo and redo: one history of config snapshots (see history.js) ---
+    // Every committed change is a step. Labelled actions are wrapped in `undoable`; every other change is
+    // caught by the config watcher below and recorded as an edit. `baseline` is the config's JSON as of the
+    // last recorded step (or load); a change is recorded only when the JSON differs from it, so writes that
+    // change nothing, and the restore itself, record nothing.
+    const history = createHistory({ cap: 100 });
+    const edits = createEdits();
+    const undoMessage = ref("");
+    let undoMessageTimer = null;
+    let editTimer = null;
+    let baseline = "";
+    let suppress = 0;
+    const EDIT_QUIET_MS = 500;
+    const UNDO_MESSAGE_MS = 4000;
+    const json = () => (config.value ? JSON.stringify(config.value) : "");
+    const cloneTree = (tree) => (tree ? JSON.parse(JSON.stringify(tree)) : null);
+    function showUndoMessage(text) {
+      undoMessage.value = text;
+      clearTimeout(undoMessageTimer);
+      undoMessageTimer = setTimeout(() => { undoMessage.value = ""; }, UNDO_MESSAGE_MS);
+    }
+    // Forget all steps and any pending edit: a config was loaded, or a project opened.
+    function resetUndo() {
+      history.clear(); edits.drop();
+      clearTimeout(editTimer); editTimer = null;
+      clearTimeout(undoMessageTimer); undoMessage.value = "";
+      baseline = json();
+    }
+    // The text fields (text-like inputs, text areas, editable text) keep the browser's own undo.
+    const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "button", "range", "color", "file", "submit", "reset", "image"]);
+    function isTextField(el) {
+      if (!el || !el.tagName) return false;
+      if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+      return el.tagName === "INPUT" && !NON_TEXT_INPUTS.has((el.type || "text").toLowerCase());
+    }
+    // Page state a step needs to bring back what an action threw away, per study id.
+    function captureSide() {
+      const studies = {};
+      for (const s of (config.value ? config.value.studies : [])) {
+        studies[s.id] = { result: results[s.id], status: statuses[s.id], checked: checked.has(s.id),
+          placement: tabPlacement(layout.value, s.id), tree: cloneTree(layout.value.trees[s.id]) };
+      }
+      return { studies };
+    }
+    // Notice the config's changes since the last step: they open or extend the pending edit, or finish the
+    // previous one when another item changed. With focus in a text field the edit waits for that field's
+    // change or focusout; otherwise it is committed after a quiet period.
+    function observe() {
+      if (!config.value || suppress) return;
+      const flushed = edits.observe(baseline, json(), { field: isTextField(document.activeElement), side: captureSide });
+      if (flushed) { history.record(flushed); baseline = flushed.after; }
+      clearTimeout(editTimer); editTimer = null;
+      const pending = edits.pending();
+      if (pending && !pending.field) editTimer = setTimeout(commitPending, EDIT_QUIET_MS);
+    }
+    function commitPending() {
+      if (!config.value) { edits.drop(); return; }
+      observe();
+      clearTimeout(editTimer); editTimer = null;
+      const edit = edits.take();
+      if (edit) { history.record(edit); baseline = edit.after; }
+    }
+    // One labelled step around an action: commits any pending edit, runs `fn`, and records the config as it
+    // was before only when `fn` changed it. `label` may be a function, evaluated before `fn` runs.
+    function undoable(label, fn) {
+      if (!config.value || suppress) return fn();
+      commitPending();
+      suppress += 1;
+      try {
+        const before = json();
+        const side = captureSide();
+        const text = typeof label === "function" ? label() : label;
+        const result = fn();
+        const after = json();
+        if (after !== before) history.record({ label: text, before, side });
+        baseline = after;
+        return result;
+      } finally { suppress -= 1; }
+    }
+    provide("undoable", undoable);
+    // Put the config in `state` (a JSON string), with the page state `side` it was recorded with: studies
+    // that come back get their result, status, checked state and tab; studies that go lose them as a delete
+    // does; a study whose type differs gets the result, status and tiles of that state.
+    function applyState(state, side) {
+      const studiesNow = new Map(config.value.studies.map((s) => [s.id, s]));
+      const oldIndex = config.value.studies.findIndex((s) => s.id === selectedId.value);
+      const target = JSON.parse(state);
+      if (!Array.isArray(target.studies)) target.studies = [];
+      const saved = (side && side.studies) || {};
+      config.value = target;
+      const targetIds = new Set(target.studies.map((s) => s.id));
+      for (const s of target.studies) {
+        const was = studiesNow.get(s.id);
+        const kept = saved[s.id];
+        if (was && was.type === s.type) continue;
+        if (kept && kept.result) results[s.id] = kept.result; else delete results[s.id];
+        if (kept && kept.status) statuses[s.id] = kept.status; else delete statuses[s.id];
+        if (!was) {
+          if (kept && kept.checked) checked.add(s.id);
+          restoreTab(layout.value, s.id, kept && kept.placement, cloneTree(kept && kept.tree));
+        } else layout.value.trees[s.id] = cloneTree(kept && kept.tree);
+      }
+      for (const id of studiesNow.keys()) {
+        if (targetIds.has(id)) continue;
+        checked.delete(id); delete statuses[id]; delete results[id];
+      }
+      if (selectedId.value !== null && !targetIds.has(selectedId.value)) {
+        const next = target.studies[Math.min(Math.max(oldIndex, 0), target.studies.length - 1)];
+        selectedId.value = next ? next.id : null;
+      }
+      copyPrompt.value = null; closeTypeNotices(); expandedSource.value = null; focusedSource.value = null;
+      sourceRowDrag.end(); cancelDescription();
+    }
+    const anyRunning = () => running.value || Object.values(statuses).includes("running");
+    function stepHistory(kind) {
+      const undo = kind === "undo";
+      commitPending();
+      if (!(undo ? history.canUndo() : history.canRedo())) return false;
+      if (anyRunning()) { showUndoMessage("Undo is not available while studies are running."); return true; }
+      const step = (undo ? history.undo : history.redo)(json(), captureSide());
+      suppress += 1;
+      try { applyState(step.state, step.side); baseline = json(); } finally { suppress -= 1; }
+      showUndoMessage(`${undo ? "Undid" : "Redid"}: ${step.label}`);
+      return true;
+    }
+    function onHistoryKey(event) {
+      if (!config.value || !(event.ctrlKey || event.metaKey) || event.altKey || isTextField(event.target)) return;
+      const key = event.key.toLowerCase();
+      const kind = key === "z" ? (event.shiftKey ? "redo" : "undo")
+        : key === "y" && event.ctrlKey && !event.metaKey && !event.shiftKey ? "redo" : null;
+      if (kind && stepHistory(kind)) event.preventDefault();
+    }
+    document.addEventListener("keydown", onHistoryKey);
+    // A text field's change or focusout commits what was typed there (and anything else pending).
+    const onFieldDone = (event) => { if (isTextField(event.target)) commitPending(); };
+    document.addEventListener("change", onFieldDone);
+    document.addEventListener("focusout", onFieldDone);
+
+    const editors = useStudyEditors({ config, study, netlist, copyPrompt, functions: stimulusFunctions, undoable });
     // The .param names expression fields offer (see ExprInput): the study's entries, then the netlist's.
     provide("exprNames", (exclude) => paramsInScope(study.value, editors.paramDefs(), exclude));
-    const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices });
+    const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices, undoable });
 
     const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
     // A run batch belongs to the project and config it started with: opening a project or loading a
@@ -505,10 +648,10 @@ const App = {
 
     async function loadConfig() {
       const loaded = await api("GET", "/api/projects/config" + query(selectedPath.value));
-      editors.clearResetHistory();
       analysisMemory = {}; closeTypeNotices();
       config.value = loaded.config;
       if (!Array.isArray(config.value.studies)) config.value.studies = [];
+      resetUndo();  // after the normalising above: loading is not a step
       version.value = loaded.version;
       snapshot.value = JSON.stringify(loaded.config);
       conflict.value = false;
@@ -588,9 +731,9 @@ const App = {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
       cancelRuns();
-      editors.clearResetHistory();
       analysisMemory = {}; closeTypeNotices();
-      config.value = null; netlist.value = null; netlistStatus.value = null; sheets.value = []; statusError.value = ""; message.value = ""; conflict.value = false;
+      config.value = null;
+      resetUndo(); netlist.value = null; netlistStatus.value = null; sheets.value = []; statusError.value = ""; message.value = ""; conflict.value = false;
       checkNetlist();
       loadSheets();
       layoutKey.value = ""; layout.value = emptyLayout();
@@ -612,6 +755,7 @@ const App = {
     }
 
     async function save(overwrite = false) {
+      commitPending();
       const blank = sweptBlankError(config.value);
       if (blank) { message.value = blank; return false; }
       try {
@@ -641,12 +785,14 @@ const App = {
     // A deep copy of the study's config, after it, selected. Its new id gives it no result, status, checked
     // state or tiles; syncTabs adds its empty tab.
     function copyStudy(target) {
-      const studies = config.value.studies;
-      const copy = JSON.parse(JSON.stringify(target));
-      copy.id = newStudyId(new Set(studies.map((s) => s.id)));
-      copy.name = copyName(target.name, studies.map((s) => s.name));
-      studies.splice(studies.indexOf(target) + 1, 0, copy);
-      selectedId.value = copy.id;
+      undoable(`copy study ${studyName(target)}`, () => {
+        const studies = config.value.studies;
+        const copy = JSON.parse(JSON.stringify(target));
+        copy.id = newStudyId(new Set(studies.map((s) => s.id)));
+        copy.name = copyName(target.name, studies.map((s) => s.name));
+        studies.splice(studies.indexOf(target) + 1, 0, copy);
+        selectedId.value = copy.id;
+      });
     }
     // The Type select: replaces the study's analysis (see withAnalysisForType). A study with a result asks
     // first, since its result and tiles do not fit the new type; both are cleared and the tab is emptied.
@@ -657,22 +803,26 @@ const App = {
         event.target.value = target.type;
         return;
       }
-      delete results[target.id]; delete statuses[target.id];
-      clearTab(layout.value, target.id);
-      closeTypeNotices();
-      withAnalysisForType(target, type, analysisMemory);
-      if (type !== "ac") return;
-      const invalid = invalidAcCurrents(target, netlist.value);
-      if (invalid.length) invalidAcBanner.value = { studyId: target.id, probes: invalid };
-      acHint.value = { studyId: target.id };
+      undoable(`change ${studyName(target)} to ${type}`, () => {
+        delete results[target.id]; delete statuses[target.id];
+        clearTab(layout.value, target.id);
+        closeTypeNotices();
+        withAnalysisForType(target, type, analysisMemory);
+        if (type !== "ac") return;
+        const invalid = invalidAcCurrents(target, netlist.value);
+        if (invalid.length) invalidAcBanner.value = { studyId: target.id, probes: invalid };
+        acHint.value = { studyId: target.id };
+      });
     }
     function deleteInvalidAcProbes() {
       const banner = invalidAcBanner.value;
       if (!banner || !study.value || study.value.id !== banner.studyId) return;
       const drop = new Set(banner.probes.map((p) => String(p).toLowerCase()));
-      const list = editableProbes(study.value, "current");
-      for (let i = list.length - 1; i >= 0; i--) if (drop.has(String(list[i]).toLowerCase())) list.splice(i, 1);
-      invalidAcBanner.value = null;
+      undoable("delete invalid probes", () => {
+        const list = editableProbes(study.value, "current");
+        for (let i = list.length - 1; i >= 0; i--) if (drop.has(String(list[i]).toLowerCase())) list.splice(i, 1);
+        invalidAcBanner.value = null;
+      });
     }
     function addStudyFrom(event) {
       const type = event.target.value;
@@ -706,13 +856,15 @@ const App = {
     // Deleting a study removes its tab and tiles (through syncTabs, once the config has changed).
     function deleteStudy(target) {
       if (!confirm(`Delete study '${studyName(target)}'?`)) return;
-      const index = config.value.studies.indexOf(target);
-      config.value.studies.splice(index, 1);
-      checked.delete(target.id); delete statuses[target.id]; delete results[target.id];
-      if (selectedId.value === target.id) {
-        const next = config.value.studies[Math.min(index, config.value.studies.length - 1)];
-        selectedId.value = next ? next.id : null;
-      }
+      undoable(`delete study ${studyName(target)}`, () => {
+        const index = config.value.studies.indexOf(target);
+        config.value.studies.splice(index, 1);
+        checked.delete(target.id); delete statuses[target.id]; delete results[target.id];
+        if (selectedId.value === target.id) {
+          const next = config.value.studies[Math.min(index, config.value.studies.length - 1)];
+          selectedId.value = next ? next.id : null;
+        }
+      });
     }
     function toggleChecked(id) { if (!checked.delete(id)) checked.add(id); }
 
@@ -852,6 +1004,7 @@ const App = {
       window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
     }
 
+    watch(config, observe, { deep: true });
     watch(panels, (value) => saveJSON(PANELS_KEY, value), { deep: true });
     watch(() => [...collapsedSections], (value) => saveJSON(SECTIONS_KEY, value));
     watch(layout, (value) => { if (layoutKey.value) saveJSON(layoutKey.value, value); }, { deep: true });
@@ -877,7 +1030,7 @@ const App = {
 
     return {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary, sweepSummary: (st) => pointSummary(st.sweep), POINT_LIMIT,
-      projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
+      undoMessage, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,

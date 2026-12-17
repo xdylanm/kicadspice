@@ -35,6 +35,8 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
 .topbar { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
 .topbar .title { font-weight: 600; margin-right: 6px; }
 .dirty { color: var(--warn-text); background: var(--warn-bg); border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.undo-message { color: var(--muted); font-size: 12px; }
+.undo-message:empty { display: none; }
 /* Export netlist: highlighted while the netlist is missing or older than the schematic. */
 .topbar button.export.attention { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-text); font-weight: 600; }
 .topbar button.export:disabled { opacity: .55; cursor: not-allowed; }

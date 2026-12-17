@@ -452,11 +452,13 @@ def test_combo_list_fits_inside_its_clipping_panel():
     assert ".combo-list.up { top: auto; bottom: 100%;" in _static("app.css")
 
 
-def test_param_entry_reset_and_undo_use_value():
+def test_param_entry_reset_is_an_undo_step_on_value():
     src = _static("editors.js")
     assert "paramDefValue(parameter.param) !== null" in src  # canReset
     assert "parameter.value === paramDefValue(parameter.param)" in src  # resetIsNoop
-    assert "before: parameter.value" in src and "if (isParamEntry(entry)) entry.value = step.before;" in src
+    assert "undoable(`reset ${targetOf(parameter)}`, () => { parameter.value = value; });" in src
+    for old in ("resetHistory", "undoReset", "clearResetHistory"):
+        assert old not in src
 
 
 def _parameter_grid_template():
