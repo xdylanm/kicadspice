@@ -41,11 +41,11 @@ def test_localize_fails_when_library_not_included():
 
 def test_localized_project_copies_and_leaves_source_unchanged(tmp_path):
     source = Path(__file__).parent / "assets" / "clk_pulse"
-    before = (source / "clk_pulse.cir").read_bytes()
+    before = (source / "_spice" / "clk_pulse.cir").read_bytes()
     schematic = support.localized_project(source, tmp_path / "copy", "clk_pulse", LIB)
     assert schematic == tmp_path / "copy" / "clk_pulse.kicad_sch"
-    assert f'.include "{LIB}"' in schematic.with_suffix(".cir").read_text()
-    assert (source / "clk_pulse.cir").read_bytes() == before
+    assert f'.include "{LIB}"' in (schematic.parent / "_spice" / "clk_pulse.cir").read_text()
+    assert (source / "_spice" / "clk_pulse.cir").read_bytes() == before
 
 
 def test_library_path_prefers_env_override(tmp_path, monkeypatch):

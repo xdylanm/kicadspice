@@ -18,7 +18,7 @@ from tests.support import needs_sim
 
 RC_DIR = Path(__file__).parent / "assets" / "rc_lowpass"
 RC_SCHEMATIC = RC_DIR / "rc_lowpass.kicad_sch"
-RC_NETLIST = RC_DIR / "rc_lowpass.cir"
+RC_NETLIST = RC_DIR / "_spice" / "rc_lowpass.cir"
 DIVIDER_SCHEMATIC = Path(__file__).parent / "assets" / "basic_R_divider" / "basic_R_divider.kicad_sch"
 
 SOURCE_IN = {"name": "in", "type": "V", "nets": ["/in", "GND"], "DC": 0, "AC": 1}

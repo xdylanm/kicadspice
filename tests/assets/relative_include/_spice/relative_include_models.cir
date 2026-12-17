@@ -1,5 +1,5 @@
 .title relative include in a subdirectory
-.include "models/local.lib"
+.include "lib/models/local.lib"
 V1 in 0 DC 5
 XR1 in out loadres
 R2 out 0 1k

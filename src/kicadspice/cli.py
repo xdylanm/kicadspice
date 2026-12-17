@@ -14,7 +14,15 @@ from netlistmod import Dialect, Netlist, SpiceNetlistError
 from kicadspice import __version__
 from kicadspice import currents as current_probes
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
-from kicadspice.kicad import KicadCliError, NetlistExportError, canonical_sheet_path, export_netlist, sheet_netlist_path
+from kicadspice.kicad import (
+    SPICE_DIR,
+    KicadCliError,
+    NetlistExportError,
+    canonical_sheet_path,
+    export_netlist,
+    missing_netlist_message,
+    sheet_netlist_path,
+)
 from kicadspice.ngspice import run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
@@ -671,10 +679,16 @@ def resolve_schematic(config_path: Path, project: str) -> Path:
 
 
 def resolve_netlist(config_path: Path, project: str, must_exist: bool = True, sheet: str | None = None) -> Path:
-    """Resolve a config's 'project' schematic path to its sibling .cir netlist, or to the netlist of ``sheet``."""
-    netlist_path = sheet_netlist_path(resolve_schematic(config_path, project), sheet)
+    """Resolve a config's 'project' schematic path to its ``_spice/`` .cir netlist, or to the netlist of ``sheet``.
+
+    A netlist beside the schematic is never used; when the ``_spice/`` one is missing the error names it.
+    """
+    schematic = resolve_schematic(config_path, project)
+    netlist_path = sheet_netlist_path(schematic, sheet)
     if must_exist and not netlist_path.is_file():
-        raise ConfigError(f"Cannot resolve netlist for project {project!r}: {netlist_path} does not exist.")
+        raise ConfigError(
+            f"Cannot resolve netlist for project {project!r}: {missing_netlist_message(netlist_path, schematic, sheet)}"
+        )
     return netlist_path
 
 
@@ -847,7 +861,7 @@ def plan_netlists(config_path: Path, project: str, studies: list[dict[str, Any]]
 
 
 def report_export(schematic: str, sheet: str | None = None) -> int:
-    """`kicadspice export-netlist`: export the schematic's SPICE netlist (or one sheet's) beside it."""
+    """`kicadspice export-netlist`: export the schematic's SPICE netlist (or one sheet's) into its _spice folder."""
     try:
         written = export_netlist(Path(schematic), sheet=sheet)
     except EXPORT_ERRORS as error:
@@ -885,18 +899,25 @@ def report_run(
                 except EXPORT_ERRORS as error:
                     raise ConfigError(f"Netlist export failed, so no study was run: {error}") from error
                 print(f"Exported {target}", file=sys.stderr)
-        missing = [target for target in netlists.values() if not target.is_file()]
+        schematic = resolve_schematic(config_path, data["project"])
+        missing = [(sheet, target) for sheet, target in netlists.items() if not target.is_file()]
         if missing:
             raise ConfigError(
                 "\n".join(
-                    f"Cannot resolve netlist for project {data['project']!r}: {target} does not exist." for target in missing
+                    f"Cannot resolve netlist for project {data['project']!r}: "
+                    + missing_netlist_message(target, schematic, None if sheet == "/" else sheet)
+                    for sheet, target in missing
                 )
             )
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1
 
-    effective_output_dir = Path(output_dir) if output_dir else config_path.parent
+    effective_output_dir = (
+        Path(output_dir)
+        if output_dir
+        else resolve_schematic(config_path, data["project"]).parent / SPICE_DIR / "data"
+    )
     effective_output_dir.mkdir(parents=True, exist_ok=True)
 
     simulator = data.get("simulator")
@@ -1012,7 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument(
         "--output-dir",
         dest="output_dir",
-        help="directory to write study output artifacts to; defaults to the config file's directory",
+        help="directory to write study output artifacts to; defaults to _spice/data/ in the project schematic's directory",
     )
     run_parser.add_argument(
         "--export-netlist",
@@ -1040,12 +1061,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     export_parser = subparsers.add_parser(
         "export-netlist",
-        help="export a schematic's SPICE netlist (<name>.cir beside it) with kicad-cli",
+        help="export a schematic's SPICE netlist (_spice/<name>.cir beside it) with kicad-cli",
     )
     export_parser.add_argument("schematic", help="path to a .kicad_sch file")
     export_parser.add_argument(
         "--sheet",
-        help="hierarchical path of one sheet to export as the root, e.g. /dut/ (written as <name>.<sheet>.cir)",
+        help="hierarchical path of one sheet to export as the root, e.g. /dut/ (written as _spice/<name>.<sheet>.cir)",
     )
     serve_parser = subparsers.add_parser(
         "serve",

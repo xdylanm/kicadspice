@@ -126,6 +126,6 @@ def test_missing_include_message(monkeypatch, tmp_path, netlist):
         run_ngspice(netlist, "op", search_dir=tmp_path)
     message = str(info.value)
     assert "library file(s): a.lib, b.lib." in message
-    assert str(tmp_path) in message and "absolute path" in message
+    assert str(tmp_path) in message and "lib" in message and "absolute path" in message
     assert message.index("a.lib") < message.index("Simulator output:")
     assert "Could not find include file" in message.split("Simulator output:")[1]

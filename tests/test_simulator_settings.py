@@ -170,7 +170,8 @@ def test_cli_run_applies_mode_to_every_study_and_ignores_project_init(tmp_path, 
     monkeypatch.setenv("HOME", str(home))
     project = tmp_path / "proj"
     project.mkdir()
-    (project / "p.cir").write_text(DIODE)
+    (project / "_spice").mkdir()
+    (project / "_spice" / "p.cir").write_text(DIODE)
     (project / ".spiceinit").write_text("set ngbehavior=hs\n")
     studies = [
         {"id": "op", "name": "OP", "type": "op", "probes": ["d"]},
@@ -184,7 +185,8 @@ def test_cli_run_applies_mode_to_every_study_and_ignores_project_init(tmp_path, 
     assert main(["run", "--output-dir", str(tmp_path / "out"), str(config)]) == 0
     assert _modes(logs[-1]) == ""  # neither the project's nor the home .spiceinit is read
     assert (project / ".spiceinit").read_text() == "set ngbehavior=hs\n"
-    assert sorted(p.name for p in project.iterdir()) == [".spiceinit", "p.cir", "p.json"]
+    assert sorted(p.name for p in project.iterdir()) == [".spiceinit", "_spice", "p.json"]
+    assert sorted(p.name for p in (project / "_spice").iterdir()) == ["p.cir"]
 
 
 @needs_sim
@@ -195,7 +197,8 @@ def test_ac_run_ignores_home_init_file(tmp_path, logs, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     project = tmp_path / "proj"
     project.mkdir()
-    (project / "p.cir").write_text(DIODE)
+    (project / "_spice").mkdir()
+    (project / "_spice" / "p.cir").write_text(DIODE)
     study = {
         "id": "ac", "name": "AC", "type": "ac", "probes": ["d"],
         "analysis": {"variation": "dec", "points": 2, "fstart": "10", "fstop": "1k"},

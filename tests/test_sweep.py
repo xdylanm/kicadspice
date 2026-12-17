@@ -476,7 +476,8 @@ def fake_points(monkeypatch):
 
 
 def _fake_config(tmp_path, studies):
-    (tmp_path / "x.cir").write_text(".title x\nR1 /out 0 1k\n.end\n")
+    (tmp_path / "_spice").mkdir(exist_ok=True)
+    (tmp_path / "_spice" / "x.cir").write_text(".title x\nR1 /out 0 1k\n.end\n")
     config = tmp_path / "c.json"
     config.write_text(json.dumps({"project": "x.kicad_sch", "studies": studies}))
     return config

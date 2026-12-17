@@ -52,8 +52,10 @@ def _failure(message: str, log_path: Path, fallback: str = "", *, search_dir: Pa
         message = (
             f"ngspice could not find the library file(s): {', '.join(missing)}. "
             f"Relative .include/.lib paths are resolved against {search_dir}. "
-            "Put the file(s) there, or reference them by an absolute path or a KiCad project variable "
-            "(e.g. ${KIPRJMOD}) in the symbol's Sim.Library field and re-export the netlist."
+            f"Put the file(s) there or in its lib/ sub-folder (e.g. {search_dir / 'lib'}) and reference them "
+            "relative to the netlist (e.g. lib/<file>), or reference them by an absolute path or a KiCad path "
+            "variable (e.g. ${KIPRJMOD}, or a user path variable) in the symbol's Sim.Library field "
+            "and re-export the netlist."
         )
     tail = _log_tail(log_path, fallback)
     if tail:

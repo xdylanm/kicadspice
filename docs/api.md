@@ -12,12 +12,12 @@ invalid or failing stimulus preview (or a `width` out of range).
 | Request | Response |
 |---|---|
 | `GET /api/info` | `{"root"}`: the resolved `--root` (the UI keys its stored layouts by it) |
-| `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]`: each `.kicad_sch` with a sibling `<name>.kicad_pro` or `<name>.json` (sub-sheet files and autosave copies are left out, but the other endpoints still accept their paths) |
+| `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]` (`has_netlist` is true when `_spice/<name>.cir` exists; a netlist beside the schematic does not count): each `.kicad_sch` with a sibling `<name>.kicad_pro` or `<name>.json` (sub-sheet files and autosave copies are left out, but the other endpoints still accept their paths) |
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one `op` study, which starts with one `{"param", "value"}` entry per top-level netlist `.param` when the netlist can be read (no `parameters` otherwise) |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
 | `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
-| `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?}` (below) |
+| `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?, "legacy"?}` (below) |
 | `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
 | `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running |
 | `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "state"?}}}`: each study's latest result the server still holds (below) |
@@ -39,13 +39,13 @@ invalid or failing stimulus preview (or a `width` out of range).
 `stale` means the schematic, or a sub-sheet it references, is newer than the
 netlist. The project's schematic is the config's `project` when the config names
 one, otherwise `path`; a schematic outside the root is refused. `netlist` is
-the netlist's path relative to the root. `kicad_cli` is re-checked at most once
-a minute. `netlist/export` replaces the netlist atomically (a failure leaves it
+the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). `legacy` is present only when `status` is `missing` and an old netlist of the same name exists beside the schematic: its path relative to the root (netlists used to live there; kicadspice never reads it). `kicad_cli` is re-checked at most once
+a minute. `netlist/export` creates `_spice/` when missing, replaces the netlist atomically (a failure leaves it
 unchanged) and returns the new status.
 
 `sheet` (optional on `netlist`, `netlist/status` and `netlist/export`) is a
 hierarchical path such as `/amp/`: the call then works on that sheet's netlist
-(`<root>.amp.cir`) instead of the whole design's. For a sheet, `stale` means the
+(`_spice/<root>.amp.cir`) instead of the whole design's. For a sheet, `stale` means the
 sheet's file or a sheet inside it is newer than the netlist. When the path
 doesn't resolve, `status` is `missing` (or `stale` if the netlist exists) and
 `problem` says why; exporting it fails with `422`.

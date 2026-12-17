@@ -91,14 +91,16 @@ def localize_library(netlist_text: str, library: Path) -> str:
 
 
 def localized_project(source_dir: Path, destination: Path, name: str, library: Path) -> Path:
-    """Copy <name>.kicad_sch and <name>.cir into destination with library includes rewritten.
+    """Copy <name>.kicad_sch and _spice/<name>.cir into destination with library includes rewritten.
 
-    Returns the schematic path. The files in source_dir are not modified.
+    The localized netlist is written to ``destination/_spice/<name>.cir``. Returns the schematic path.
+    The files in source_dir are not modified.
     """
     destination.mkdir(parents=True, exist_ok=True)
     shutil.copy(source_dir / f"{name}.kicad_sch", destination / f"{name}.kicad_sch")
-    netlist = (source_dir / f"{name}.cir").read_text()
-    (destination / f"{name}.cir").write_text(localize_library(netlist, library))
+    netlist = (source_dir / "_spice" / f"{name}.cir").read_text()
+    (destination / "_spice").mkdir(exist_ok=True)
+    (destination / "_spice" / f"{name}.cir").write_text(localize_library(netlist, library))
     return destination / f"{name}.kicad_sch"
 
 

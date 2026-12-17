@@ -102,10 +102,10 @@ const App = {
     <button @click="message = ''">Dismiss</button>
   </div>
   <div v-if="needsExport" class="banner error netlist-status">
-    <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.</span>
+    <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.<template v-if="netlistStatus.legacy"> Found {{ netlistStatus.legacy }} beside the schematic: netlists now live in the _spice folder. Export the netlist again, or move that file into _spice/.</template></span>
     <span v-else>The schematic was saved after the netlist was exported, so studies would run on the old circuit.</span>
     <span v-if="netlistStatus.problem">{{ netlistStatus.problem }}</span>
-    <span v-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE): {{ netlistStatus.kicad_cli.reason }}</span>
+    <span v-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE) and save it as {{ netlistStatus.netlist }}: {{ netlistStatus.kicad_cli.reason }}</span>
     <span class="spacer"></span>
     <button v-if="cliAvailable" class="primary" :disabled="exporting" @click="exportNetlist">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
   </div>
