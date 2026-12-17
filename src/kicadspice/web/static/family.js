@@ -1,7 +1,7 @@
 // Family-of-curves plots of a tran or ac sweep: the sweep's axes as it ran, each tile's roles (one
 // family axis or none, every other axis a slice at one value), the family subset and its thinning,
 // and the curves' colours. Pure functions on plain objects; no Vue.
-import { activeAxes, columnName, displayName, spiceNumber } from "./sweep.js";
+import { activeAxes, columnName, displayName, spiceNumber, splitTopLevel } from "./sweep.js";
 
 export const SOFT_LIMIT = 20; // curves "All" shows before it is thinned
 export const CURVE_CAP = 200; // curves one request may ask for
@@ -18,11 +18,13 @@ const SCHEMES = ["gradient", "categorical"];
 const PLAIN = /^[-+]?(\d+\.\d*|\.\d+)$/;
 export function shortValue(text) {
   if (text === null || text === undefined) return text;
-  return String(text).split(", ").map((part) => {
-    if (!PLAIN.test(part) || part.split(".")[1].length <= 3) return part;
+  // Split at top-level commas only, so a number inside an expression (`{max(a, 0.12345)}`) is left as is.
+  return splitTopLevel(text).map((raw) => {
+    const lead = raw.match(/^\s*/)[0], part = raw.slice(lead.length);
+    if (!PLAIN.test(part) || part.split(".")[1].length <= 3) return raw;
     const v = Number(part);
-    return String(Number(Math.abs(v) < 0.1 ? v.toPrecision(3) : v.toFixed(3)));
-  }).join(", ");
+    return lead + String(Number(Math.abs(v) < 0.1 ? v.toPrecision(3) : v.toFixed(3)));
+  }).join(",");
 }
 
 export function valueText(axis, point) {
