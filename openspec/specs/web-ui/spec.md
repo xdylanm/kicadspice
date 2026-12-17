@@ -846,7 +846,7 @@ A tile SHALL belong to its study's tab and SHALL keep referring to that study; r
 - **THEN** `a`'s tab and its tiles are unchanged
 
 ### Requirement: Workspace layout persistence
-The UI SHALL save the workspace layout (how the workspace is split into panes and the sizes of those splits, which pane is active, each pane's tabs in their order and its active tab, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile and sweep plot tile (each trace's probe, its kind (voltage or current) and whether it is hidden, and for an AC tile whether its magnitude and its phase are shown), its selected trace, its x-group, whether it shows its grid, for an AC tile its settings (see "AC tile settings"), and for a tile of a swept study its sweep view (its family axis, its slice values, its subset and its curve colour scheme, and for a sweep plot tile its x axis and x scale; see "Sweep role bar", "Family view", "Family colours and legend", "Op sweep plot roles" and "Op sweep plot x scale"), their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before tiles had a grid setting or AC settings SHALL load with the grid shown and, for an AC tile, the default settings. A layout saved before tiles had a sweep view, or whose sweep view names axes the sweep does not have, SHALL load with the default roles (see "Sweep role bar"), and a sweep plot tile whose saved x axis or x scale the sweep does not have SHALL load with the default x axis or x scale (see "Op sweep plot roles" and "Op sweep plot x scale"). A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A layout saved before panes existed SHALL load as a single pane holding its tabs in their saved order, with its active tab. A study that the saved layout does not mention SHALL get an empty tab at the end of the active pane's strip, and saved tabs of studies not in the loaded config SHALL be dropped, along with any pane left with no tabs. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
+The UI SHALL save the workspace layout (how the workspace is split into panes and the sizes of those splits, which pane is active, each pane's tabs in their order and its active tab, and for each tab how it is split into areas and the sizes of those splits, which tiles each area holds, the traces of each waveform tile and sweep plot tile (each trace's probe, its kind (voltage or current) and whether it is hidden, and for an AC tile whether its magnitude and its phase are shown), its selected trace, its x-group, whether its traces panel is open (see "Chart traces"), whether it shows its grid, for an AC tile its settings (see "AC tile settings"), and for a tile of a swept study its sweep view (its family axis, its slice values, its subset and its curve colour scheme, and for a sweep plot tile its x axis and x scale; see "Sweep role bar", "Family view", "Family colours and legend", "Op sweep plot roles" and "Op sweep plot x scale"), their order and heights) in browser storage, keyed by the project root and the project path, whenever it changes. Opening a project SHALL restore that project's saved layout; opening another project SHALL show that project's own layout. Result values and waveform data SHALL NOT be saved, and neither SHALL time ranges, zoom, cursor positions or whether cursors are shown: a restored tile SHALL show that its study has not run yet, with its cursors off. A layout saved before waveform tiles existed SHALL still load, and so SHALL a layout saved before current probes existed. In such a layout, every waveform tile SHALL be a voltage tile. A layout saved before tiles had a grid setting or AC settings SHALL load with the grid shown and, for an AC tile, the default settings. A layout saved before tiles had a traces panel SHALL load with every panel closed. A layout saved before tiles had a sweep view, or whose sweep view names axes the sweep does not have, SHALL load with the default roles (see "Sweep role bar"), and a sweep plot tile whose saved x axis or x scale the sweep does not have SHALL load with the default x axis or x scale (see "Op sweep plot roles" and "Op sweep plot x scale"). A layout saved before waveform tiles held several traces SHALL load with each waveform tile's probe as its only trace, shown and selected. A layout saved before split areas existed SHALL load as a single area holding its tiles in their saved order and heights. A layout saved before study tabs existed SHALL load with one tab per study in the loaded config, in the config's order: each study's tab SHALL hold that study's tiles in the arrangement they had, with the other studies' tiles taken out and the areas left empty removed, and a study with no tiles SHALL get an empty tab. In such a layout, an x-group that held tiles of several studies SHALL become one group per study. A layout saved before panes existed SHALL load as a single pane holding its tabs in their saved order, with its active tab. A study that the saved layout does not mention SHALL get an empty tab at the end of the active pane's strip, and saved tabs of studies not in the loaded config SHALL be dropped, along with any pane left with no tabs. The layout SHALL NOT be written to the project config or to any file under the project root. When browser storage is unavailable or the saved layout cannot be read, the UI SHALL start with an empty tab for each study and SHALL still work.
 
 #### Scenario: Layout restored after reload
 - **WHEN** study `s`'s tab has tiles `a` then `b`, the tabs are in the order `t`, `s`, `s` is active, and the user reloads the page and reopens the project
@@ -887,6 +887,10 @@ The UI SHALL save the workspace layout (how the workspace is split into panes an
 #### Scenario: Traces restored
 - **WHEN** a waveform tile in `tr`'s tab has traces `/in`, `/out` and `I(L1)`, with `/out` hidden and `I(L1)` selected, and the user reloads the page and reopens the project
 - **THEN** the tile has the same three traces in the same order, `/out` still hidden and `I(L1)` still selected
+
+#### Scenario: Traces panel restored
+- **WHEN** a waveform tile's traces panel is open and the user reloads the page and reopens the project
+- **THEN** the tile is restored with its traces panel open, and a tile whose panel was closed is restored with it closed
 
 #### Scenario: Single-probe tiles migrated
 - **WHEN** the browser holds a layout for the project saved before waveform tiles held several traces, with a waveform tile for `tr` probe `/out`
@@ -1516,7 +1520,9 @@ Every icon-only control in the web UI SHALL show a Material Symbols (Outlined) i
 | Values tile side bar: sweep data download menu | `download` |
 | Tile side bar: overflow menu of folded controls | `more_horiz` |
 | Tile side bar: drag grip | `drag_indicator` |
-| Waveform tile side bar: Add trace | `vital_signs` |
+| Waveform tile side bar: Traces | `vital_signs` |
+| Traces menu: expand to the traces panel | `left_panel_open` |
+| Traces panel: close | `close` |
 | Waveform tile side bar: tile settings | `tune` |
 | Trace chip: show or hide the trace | `visibility` while shown, `visibility_off` while hidden |
 | Trace chip: remove the trace | `close` |
@@ -1573,7 +1579,7 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 
 #### Scenario: Trace chip icons
 - **WHEN** a waveform tile has traces `/in`, shown, and `/out`, hidden
-- **THEN** the `/in` chip's toggle shows `visibility`, the `/out` chip's toggle shows `visibility_off`, each chip's remove button shows `close`, and the side bar's Add trace button shows `vital_signs`, each with a tooltip and an accessible name
+- **THEN** the `/in` chip's toggle shows `visibility`, the `/out` chip's toggle shows `visibility_off`, each chip's remove button shows `close`, and the side bar's Traces button shows `vital_signs`, each with a tooltip and an accessible name
 
 #### Scenario: Run status icons
 - **WHEN** a study is running, then finishes successfully
@@ -1607,14 +1613,18 @@ The panel collapse control in the Studies and Config panel headers SHALL show on
 - **WHEN** study `a`'s sweep is running
 - **THEN** its study list entry shows a `stop_circle` button named "Cancel a" in place of the `playlist_play` Run sweep button, and its Run button is disabled
 
+#### Scenario: Traces menu and panel icons
+- **WHEN** the user opens a tile's Traces menu and expands it to the traces panel
+- **THEN** the menu's expand button showed `left_panel_open`, and the panel's close button shows `close`, each with a tooltip and an accessible name
+
 ### Requirement: Tile side bar and layout
-No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Add trace (see "Chart traces"); tile settings (see "Plot grid" and "AC tile settings"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
+No tile SHALL have a header row. Every tile SHALL have a narrow side bar along its left edge, holding a drag grip at the top (see "Dragging a tile"), then the study's run status, then the tile's controls. A waveform tile's side bar SHALL hold, top to bottom: the tile's x-group badge; Fit; the X-cursor and Y-cursor toggles; the export menu button; Traces (see "Chart traces"); tile settings (see "Plot grid" and "AC tile settings"); and move up, move down and close. A values tile's side bar SHALL hold move up, move down and close, and the tile SHALL show the study's name and type as a title above its table. The x-group badge SHALL show the group's label and, when activated, SHALL open a menu to move the tile into another existing x-group or into a new one. Every side bar control SHALL be reachable by keyboard.
 
-When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group, export and Add trace choices are listed directly; tile settings opens the same settings as its button. As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The grip and the status SHALL always stay in the bar.
+When a tile is too short for all of its side bar controls, the controls that do not fit SHALL be hidden from the bottom of the bar upward, and an overflow button SHALL take the last place in the bar. The overflow button SHALL open a menu that lists every hidden control in the bar's order, each doing what its button does: a toggle shows whether it is on, a control that is unavailable is shown disabled, and the x-group and export choices are listed directly; tile settings opens the same settings as its button, and Traces is listed as a single entry, **Traces…**, which opens the tile's traces panel (see "Chart traces"). As the tile grows, hidden controls SHALL return to the bar, and the overflow button SHALL disappear once every control fits. The grip and the status SHALL always stay in the bar.
 
-A waveform tile's plot SHALL fill the tile apart from the side bar and, while it has entries, the readout along the tile's bottom edge. Each plot SHALL keep its own time axis tick labels.
+A waveform tile's plot SHALL fill the tile apart from the side bar, the traces panel while it is open (see "Chart traces"), and, while it has entries, the readout along the tile's bottom edge. Each plot SHALL keep its own time axis tick labels.
 
-Each of a plot's value axes SHALL be wide enough to show its longest tick label in full, and SHALL grow or shrink as its labels change (for example when the value axis is zoomed into a small range). All waveform tiles in the same area SHALL draw their left value axes at the same width, the widest that any of them needs, and likewise their right value axes, so that their plotting areas line up on both sides; while any tile in the area has a right axis, a tile without one SHALL leave that width empty on its right. Tiles in other areas SHALL NOT change those widths.
+Each of a plot's value axes SHALL be wide enough to show its longest tick label in full, and SHALL grow or shrink as its labels change (for example when the value axis is zoomed into a small range). All waveform tiles in the same area SHALL draw their left value axes at the same width, the widest that any of them needs, and likewise their right value axes, so that their plotting areas line up on both sides; while any tile in the area has a right axis, a tile without one SHALL leave that width empty on its right. Tiles in other areas SHALL NOT change those widths. A tile whose traces panel is open SHALL use the same axis widths, and its plotting area SHALL start further right by the panel's width.
 
 The plot label SHALL be drawn in two parts, each on a translucent background so the trace stays visible beneath it. The plot SHALL keep a band above its plotting area for the first part, which SHALL be aligned with the plotting area's left edge and SHALL show the study's name and type, then the position field: a `trip_origin` ring in the selected trace's colour, then the hover time and the selected trace's value (see "Hover crosshair"), each in a fixed width so the label does not shift as the pointer moves. The second part SHALL start at the plotting area's top-right corner and SHALL show a chip for each of the tile's traces (see "Chart traces") as a legend: one chip per row, in trace order from the top, each right-aligned to the plotting area's right edge, whether or not the chips would fit side by side. The first part SHALL stay on one line, and when the plot is narrow it SHALL be drawn over the legend rather than wrap; the position field SHALL NOT wrap, and only the study's name SHALL be shortened when the first part is wider than the tile. The legend SHALL NOT capture pointer input outside its chips: pressing, dragging or turning the wheel over it there SHALL act on the plot beneath. The band above the plotting area SHALL NOT pan or zoom the plot.
 
@@ -1626,7 +1636,7 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 
 #### Scenario: Side bar controls
 - **WHEN** a waveform tile is plotting a run
-- **THEN** its side bar shows the grip, its status, its x-group badge, Fit, the X and Y cursor toggles, the export menu button, Add trace, tile settings, and move up, move down and close
+- **THEN** its side bar shows the grip, its status, its x-group badge, Fit, the X and Y cursor toggles, the export menu button, Traces, tile settings, and move up, move down and close
 
 #### Scenario: Group badge moves the tile
 - **WHEN** a tile is in x-group `X2` and the user opens its badge and chooses `X1`
@@ -1666,7 +1676,7 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 
 #### Scenario: Controls fold into the overflow menu
 - **WHEN** a waveform tile is made so short that only its status, x-group badge and Fit fit in its side bar
-- **THEN** the bar shows the grip, the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, each Add trace choice, Tile settings, Move up, Move down and Close
+- **THEN** the bar shows the grip, the status, the x-group badge, Fit and the overflow button, and the overflow menu lists X cursors, Y cursors, each export choice, Traces…, Tile settings, Move up, Move down and Close
 
 #### Scenario: Overflow toggle shows its state
 - **WHEN** the X cursors toggle is folded into the overflow menu and the X cursors are shown
@@ -1683,6 +1693,10 @@ The readout (see "X cursors", "Y cursors" and "Gate measurements") SHALL run alo
 #### Scenario: Right axes line up
 - **WHEN** an area holds a tile with traces `/out` and `I(L1)` and a tile with only `/in`
 - **THEN** both tiles' plotting areas start and end at the same horizontal positions, the second leaving the right axis's width empty
+
+#### Scenario: Traces from the overflow menu
+- **WHEN** Traces is folded into a tile's overflow menu and the user chooses Traces…
+- **THEN** the tile's traces panel opens
 
 ### Requirement: Cursor lines
 A shown cursor (X1, X2, Y1 or Y2) SHALL be grabbed by pressing within a few pixels of its line, anywhere along it within the plotting area, or on its label. While the pointer rests within that distance of a cursor's line or on its label, that cursor SHALL be drawn highlighted (brighter and thicker) and the pointer SHALL show a resize cursor along the cursor's axis; every other shown cursor SHALL be drawn dimmed. The highlight SHALL stay on the dragged cursor until it is released. When the pointer is within reach of more than one cursor, the nearest line SHALL be grabbed; where an X cursor and a Y cursor are equally near, the X cursor SHALL be grabbed; where X1 and X2 (or Y1 and Y2) coincide, the one moved most recently SHALL be grabbed. Labels SHALL be drawn in the cursor's colour.
@@ -1857,14 +1871,18 @@ The show/hide toggle SHALL hide or show its trace. A hidden trace SHALL draw no 
 
 The remove button SHALL remove its trace from the tile. When the selected trace is removed, the next trace SHALL be selected, or the previous one when it was last. Removing a tile's last trace SHALL close the tile.
 
-The side bar's Add trace button SHALL open a menu of the study's probes that the tile does not show, voltage probes first and then current probes, each kind in the study's order, named as their chips would be. In an AC tile the menu SHALL list only probes of the kind its traces already have (see "AC waveform tiles"). Choosing one SHALL add it as a shown trace at the end of the tile's traces, without changing the selection. While the tile shows every probe the menu could list, or the study is not in the config, Add trace SHALL be disabled.
+The side bar's **Traces** button SHALL open the tile's traces menu: a checklist of the study's probes that the tile can hold. At its top, a filter field SHALL take focus when the menu opens; typing SHALL narrow the list to probes whose names, as their chips would show them, contain the typed text, ignoring case. The down arrow SHALL move from the filter field into the list, and Enter in the filter field SHALL toggle the first entry listed. The list SHALL show the tile's traces first, checked, in trace order; then a separator; then the study's other probes, unchecked, voltage probes first and then current probes, each kind in the study's order. Entries SHALL be named as their chips would be. In an AC tile the list SHALL hold only probes of the kind its traces already have (see "AC waveform tiles").
+
+Checking an entry SHALL add its probe as a shown trace at the end of the tile's traces, without changing the selection. Unchecking an entry SHALL remove that trace as its chip's remove button does, except that the entry of a tile's only trace SHALL be shown checked and disabled, so the menu never empties the tile. The menu SHALL stay open after an entry is toggled, and SHALL keep each entry where it was until the menu is reopened or the filter changes, so that toggling an entry does not move the list under the pointer. Escape or a press outside the menu SHALL close it. The traces menu SHALL only change which traces the tile holds: showing and hiding a trace SHALL stay on its chip. While the study is not in the config, Traces SHALL be disabled.
+
+The menu's header SHALL hold, after the filter field, an expand button that turns the menu into the tile's **traces panel**: the same filter field and checklist, docked inside the tile between the side bar and the plot, at a fixed width. While the panel is open the plot SHALL narrow to make room for it; when the tile is too narrow for both the panel and the plot's smallest width, the panel SHALL be drawn over the plot's left part instead. The panel SHALL have a close button in its header, which SHALL close the panel; it SHALL NOT return to a floating menu. While the panel is open, the Traces button SHALL show as on, and activating it SHALL close the panel. Every control in the menu and in the panel SHALL be reachable by keyboard.
 
 #### Scenario: Traces in their own colours
 - **WHEN** a tile has traces `/in` and `/out`
 - **THEN** `/in` and `/out` are drawn in different colours, and each chip shows its probe in its trace's colour
 
 #### Scenario: First trace selected
-- **WHEN** a tile is added for `/in` and the user adds trace `/out`
+- **WHEN** a tile is added for `/in` and the user checks `/out` in its traces menu
 - **THEN** `/in` stays selected and `/out` is added after it
 
 #### Scenario: Select a trace
@@ -1887,13 +1905,45 @@ The side bar's Add trace button SHALL open a menu of the study's probes that the
 - **WHEN** a tile has only the trace `/in` and the user removes it
 - **THEN** the tile is closed
 
+#### Scenario: Traces menu lists the tile's traces first
+- **WHEN** study `tr` probes `/in`, `/out` and current `L1`, a tile shows `/out`, and the user opens Traces
+- **THEN** the menu lists `/out`, checked, then a separator, then `/in` and `I(L1)`, unchecked
+
 #### Scenario: Add a trace from the menu
-- **WHEN** study `tr` probes `/in`, `/out` and current `L1`, a tile shows `/in`, and the user opens Add trace
-- **THEN** the menu lists `/out` and `I(L1)`, and choosing `I(L1)` adds it at the end of the tile's traces, plotted against an ampere axis on the right
+- **WHEN** the user checks `I(L1)` in that menu
+- **THEN** `I(L1)` is added at the end of the tile's traces, plotted against an ampere axis on the right, `/out` stays selected, the menu stays open, and `I(L1)` stays where it was in the list, now checked
+
+#### Scenario: Remove a trace from the menu
+- **WHEN** a tile has traces `/in`, `/out` and `I(L1)` with `/out` selected, and the user unchecks `/out` in its traces menu
+- **THEN** the tile has `/in` and `I(L1)`, `I(L1)` is selected, and the menu stays open
+
+#### Scenario: Last trace cannot be unchecked
+- **WHEN** a tile has only the trace `/in` and the user opens Traces
+- **THEN** `/in` is shown checked and disabled, and the tile cannot be emptied from the menu
+
+#### Scenario: Filter the list
+- **WHEN** study `tr` probes `/in`, `/out` and `/out2`, and the user opens Traces and types `OUT`
+- **THEN** the list shows only `/out` and `/out2`, and pressing Enter toggles `/out`
+
+#### Scenario: Hiding stays on the chip
+- **WHEN** a tile has traces `/in` and `/out`, `/out` hidden, and the user opens Traces
+- **THEN** both are listed checked, and `/out` stays hidden
+
+#### Scenario: Expand to the traces panel
+- **WHEN** the user opens Traces and activates its expand button
+- **THEN** the menu closes, the traces panel opens between the side bar and the plot with the same filter and list, and the plot narrows
+
+#### Scenario: Close the traces panel
+- **WHEN** the traces panel is open and the user activates its close button
+- **THEN** the panel closes, no menu opens, and the plot takes the tile's full width again
+
+#### Scenario: Panel over a narrow plot
+- **WHEN** the traces panel is open on a tile too narrow for both the panel and the plot
+- **THEN** the panel is drawn over the left part of the plot and the plot keeps its width
 
 #### Scenario: Nothing left to add
-- **WHEN** a tile shows every probe of its study
-- **THEN** its Add trace button is disabled
+- **WHEN** a tile shows every probe of its study and the user opens Traces
+- **THEN** every entry is checked and no separator or unchecked entry is shown
 
 ### Requirement: Dragging a trace
 The user SHALL be able to copy a trace into another waveform tile by dragging its chip, starting anywhere on the chip outside its buttons. A press on a chip that is released without moving SHALL select the trace and SHALL NOT start a drag.
@@ -3185,7 +3235,7 @@ A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at
 
 **Menus.** The bar's menus (probe, family, subset and slice axis) SHALL be drop-down lists styled like the UI's other drop-down lists.
 
-**Probe.** While the family is an axis, the bar SHALL begin with the probe the family plots: the tile's selected trace, named and coloured as its chip. When the tile has more than one trace, it SHALL be a menu of the tile's traces, and choosing one SHALL make it the selected trace. The menu SHALL also list, under a `Remove` heading, an entry for each of the tile's traces; choosing one SHALL remove that trace from the tile without changing the family, and the menu SHALL keep showing the selected trace (the next trace when the selected one was removed). With one trace left, the probe SHALL be shown as its name, not a menu. In an AC tile it SHALL be followed by the trace's magnitude and phase toggles (see "AC waveform tiles").
+**Probe.** While the family is an axis, the bar SHALL begin with the probe the family plots: the tile's selected trace, named and coloured as its chip. When the tile has more than one trace, it SHALL be a menu of the tile's traces, and choosing one SHALL make it the selected trace. Traces SHALL be added and removed through the tile's traces menu or panel (see "Chart traces" and "Family view"), not through this menu. With one trace left, the probe SHALL be shown as its name, not a menu. In an AC tile it SHALL be followed by the trace's magnitude and phase toggles (see "AC waveform tiles").
 
 **Roles.** Every axis SHALL have one role:
 - **Family:** at most one axis. The bar's `family` menu SHALL offer `none` and each axis.
@@ -3238,13 +3288,13 @@ A waveform tile of a `tran` or `ac` study whose latest result is a sweep with at
 - **THEN** the bar has one slice named `R1, C1` whose stepper walks `1k, 1n` then `2k, 2n`
 
 #### Scenario: Remove a trace from the probe menu
-- **WHEN** a family tile has traces `/in`, `/out` and `I(R1)`, with `/out` selected, and the user chooses `I(R1)` under `Remove` in the bar's probe menu
-- **THEN** the tile's traces are `/in` and `/out`, its family is unchanged, and the menu still shows `/out`
+- **WHEN** a family tile has traces `/in`, `/out` and `I(R1)`, with `/out` selected, and the user opens the bar's probe menu
+- **THEN** the menu lists `/in`, `/out` and `I(R1)` with no `Remove` entries, choosing `I(R1)` makes it the plotted probe, and traces are removed from the tile's traces menu instead
 
 ### Requirement: Family view
 While a tile's family is an axis, the tile SHALL plot one curve for each family value in its subset, at its slice values. Each curve SHALL be the tile's selected trace's probe and kind at the point whose values match. The data SHALL come from the sweep curves resource, for the tile's x range and plot width.
 
-**Traces.** The tile's other traces SHALL be kept but not drawn. Its trace chips SHALL be replaced by the family legend (see "Family colours and legend"). Choosing family `none` SHALL show the tile's traces again. Add trace SHALL stay available, offering the probes as in "Chart traces"; choosing one SHALL first set the family to `none` (as choosing `none` in the family menu does), then add the trace.
+**Traces.** The tile's other traces SHALL be kept but not drawn. Its trace chips SHALL be replaced by the family legend (see "Family colours and legend"). Choosing family `none` SHALL show the tile's traces again. The traces menu and panel SHALL stay available, as in "Chart traces". Checking a probe SHALL first set the family to `none` (as choosing `none` in the family menu does), then add the trace. Unchecking a trace SHALL remove it without changing the family; when it was the selected trace, the next trace SHALL become the plotted probe, as in "Chart traces".
 
 **AC.** In an AC tile, each curve SHALL show magnitude and phase in the tile's units. The selected trace's magnitude and phase toggles SHALL apply to every curve.
 
@@ -3276,8 +3326,12 @@ While a tile's family is an axis, the tile SHALL plot one curve for each family 
 - **THEN** only `/out` curves are drawn
 
 #### Scenario: Add trace off
-- **WHEN** a tile with trace `/out` shows family `R1` with slice `C1=1n`, and the user adds `/in` from Add trace
+- **WHEN** a tile with trace `/out` shows family `R1` with slice `C1=1n`, and the user checks `/in` in its traces menu
 - **THEN** the family view is turned off: the tile's family is `none`, `R1` becomes a slice at the selected curve's value, and the tile draws `/out` and `/in` at that point
+
+#### Scenario: Remove a trace in a family view
+- **WHEN** a tile with traces `/in`, `/out` and `I(R1)`, `/out` selected, shows family `R1`, and the user unchecks `/out` in its traces panel
+- **THEN** the family is still `R1`, and the tile plots `I(R1)` curves with `I(R1)` as the bar's probe
 
 #### Scenario: Failed point leaves a gap
 - **WHEN** the point with `R1` = `2k` failed
@@ -3471,7 +3525,7 @@ A sweep plot tile SHALL plot probe values of an `op` study's latest sweep agains
 
 **Adding.** A sweep plot tile SHALL be added only from the tab's **+ Add tile…** (see "Workspace tiles"), starting with the chosen probe as its only trace, in a new x-group of its own, at the end of the tab's bottom-right area. Running an `op` study SHALL NOT add sweep plot tiles, and SHALL update the tab's sweep plot tiles in place.
 
-**Traces.** A sweep plot tile's traces SHALL be probes of its study, voltages in volts and currents in amperes, on value axes as in "Waveform tile". Add trace SHALL offer the study's probes that the tile does not show.
+**Traces.** A sweep plot tile's traces SHALL be probes of its study, voltages in volts and currents in amperes, on value axes as in "Waveform tile". The traces menu and panel (see "Chart traces") SHALL list the study's probes, voltages and currents together.
 
 **Data.** The tile SHALL take each curve's values from the probe values of the sweep's finished points, with no further request to the server. While the sweep runs, the tile SHALL add each point's value as the point finishes.
 
