@@ -608,10 +608,10 @@ def test_serve_missing_root_fails(tmp_path, capsys):
 def test_serve_binds_loopback_only(root, monkeypatch, capsys):
     import uvicorn
 
-    calls = {}
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.update(kwargs))
+    configs = []
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: configs.append(self.config))
     assert cli.main(["serve", "--root", str(root), "--port", "8123"]) == 0
-    assert calls["host"] == "127.0.0.1" and calls["port"] == 8123
+    assert configs[0].host == "127.0.0.1" and configs[0].port == 8123
     assert "http://127.0.0.1:8123/" in capsys.readouterr().out
 
 

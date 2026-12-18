@@ -1,6 +1,7 @@
 """FastAPI app: a thin JSON API over the project operations, plus the static browser UI."""
 
 import atexit
+import hmac
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -148,8 +149,12 @@ def _ac_window(run: runs.AcRun, f0: float | None, f1: float | None, log: bool) -
     return start, stop
 
 
-def create_app(root: Path) -> FastAPI:
-    """Build the app serving projects under ``root``; every API path is confined to it."""
+def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
+    """Build the app serving projects under ``root``; every API path is confined to it.
+
+    ``stop_token`` enables ``POST /api/shutdown`` for a request carrying it; without one the
+    endpoint always refuses. ``serve`` puts its uvicorn server in ``app.state.server``.
+    """
     root = Path(root)
     # Run working files live in a private scratch directory outside the root, removed on shutdown
     # (atexit covers a process that exits without running the lifespan's shutdown).
@@ -184,6 +189,17 @@ def create_app(root: Path) -> FastAPI:
     def info() -> dict[str, str]:
         # The UI keys its browser-stored layouts by root, since one port can serve different roots over time.
         return {"root": str(root.resolve())}
+
+    @app.post("/api/shutdown")
+    def shutdown(request: Request) -> Any:
+        given = request.headers.get("x-kicadspice-token", "")
+        if not stop_token or not hmac.compare_digest(given.encode(), stop_token.encode()):
+            return JSONResponse({"error": "A valid stop token is required."}, status_code=403)
+        server = getattr(app.state, "server", None)
+        if server is None:
+            return JSONResponse({"error": "This app is not running under `kicadspice serve`."}, status_code=409)
+        server.should_exit = True
+        return {"status": "stopping"}
 
     @app.get("/api/projects")
     def list_projects() -> list[dict[str, Any]]:

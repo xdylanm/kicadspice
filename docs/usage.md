@@ -1503,3 +1503,59 @@ other types are shown read-only, with a note naming the type
 (the project-level `description`, extra `analysis` keys, ...), are kept unchanged when the config
 is saved. Saving rewrites
 the file with 4-space indentation.
+
+## Opening the UI for a project (`kicadspice ui`)
+
+`kicadspice ui` starts the web UI in the background (if it is not already
+running) and opens your browser on a project, so there is no terminal to keep
+open:
+
+```bash
+kicadspice ui                               # the project in the current folder
+kicadspice ui boards/amp/amp.kicad_pro      # or a .kicad_pro / .kicad_sch file
+kicadspice ui boards/amp                    # or a folder
+kicadspice ui --no-browser boards/amp       # print the URL only
+kicadspice ui --list                        # running servers: root<TAB>URL
+kicadspice ui --stop boards/amp             # stop the server for that folder
+kicadspice ui --stop --all                  # stop every server
+```
+
+* The server's root is the project file's folder (or the folder you name), and
+  the page opens at `http://127.0.0.1:<port>/?project=amp.kicad_sch`. A folder
+  with exactly one `.kicad_pro` (with its `.kicad_sch`) opens that project; a
+  folder with several opens the project list. The `?project=` parameter takes
+  any root-relative schematic path, and is removed from the address once the
+  project is open. A path that is not a listed project shows a message instead.
+* A second `kicadspice ui` for the same folder reuses the running server and
+  opens another tab. A different folder gets its own server. The command prints
+  the URL and exits; the server keeps running until you `--stop` it.
+  `kicadspice serve` is unchanged (foreground) but is listed and stopped the
+  same way.
+* **Ports and layouts.** A new server uses the port that folder had last time,
+  else 8000, else the next free port. Your saved workspace layouts live in the
+  browser's storage for that address, port included, so keeping the port keeps
+  the layouts. If another program takes the port, the folder gets a new one and
+  starts with empty layouts.
+* The registry of running servers is `servers.json` in the cache folder
+  (`~/.cache/kicadspice`, or `$XDG_CACHE_HOME/kicadspice`; `%LOCALAPPDATA%\kicadspice` on
+  Windows; set `KICADSPICE_CACHE_DIR` to move it). It is readable only by you
+  because it holds each server's stop token.
+
+### KiCad PCB editor plugin
+
+_To be written: installing the plugin by hand on Linux and Windows (plugins
+folder, enabling the API server under Preferences > Plugins, the first-run venv
+build, Linux using the first `python` on PATH, `KICADSPICE_EXE`), and its
+troubleshooting (kicadspice not found, API disabled, no board open)._
+
+### Launcher troubleshooting
+
+* **"The server exited before it answered" / "did not answer within 30 s".**
+  The server's output is in `<cache>/logs/server-<id>.log` (replaced on each
+  start); the error message gives the exact path. A missing dependency or a
+  scratch directory inside the project root (`TMPDIR`) shows up there.
+* **A server you cannot find.** `kicadspice ui --list` shows the ones that
+  answer; a server that was killed leaves no entry. `--stop` ends a server
+  normally, so its temporary files are removed.
+* **The browser did not open.** The URL is still printed; open it by hand. Use
+  `--no-browser` on a machine without one.
