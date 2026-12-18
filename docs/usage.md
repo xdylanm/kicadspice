@@ -1586,10 +1586,12 @@ kicadspice in this order:
    `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
    `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
 
-When something goes wrong, the plugin opens a page in your browser saying what
-happened. On Linux the page, `kicadspice-plugin-error.html`, is written to your
-Downloads folder, because a snap or Flatpak browser cannot read the system's
-`/tmp`; on Windows it goes to the temp folder:
+When something goes wrong, the plugin shows an error dialog saying what
+happened (on Linux it uses wxPython, which KiCad's packages install, or else
+`zenity`). Where no dialog can be shown, it opens
+`kicadspice-plugin-error.html` in your browser instead, written to your Downloads
+folder on Linux (a snap or Flatpak browser cannot read the system's `/tmp`) and
+to the temp folder on Windows:
 
 * **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
   see it (a user environment variable on Windows; on Linux, for example, in

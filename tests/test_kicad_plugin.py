@@ -158,3 +158,30 @@ def test_error_pages_use_the_temp_folder_on_windows(plugin, tmp_path):
     import tempfile
 
     assert plugin.page_dir(tmp_path, "win32") == Path(tempfile.gettempdir())
+
+
+def test_report_prefers_a_dialog(plugin, tmp_path, monkeypatch, capsys):
+    shown, pages = [], []
+    monkeypatch.setattr(plugin.webbrowser, "open", lambda url: pages.append(url))
+
+    def missing(title, body):
+        raise ImportError("no wx")
+
+    plugin.report(plugin.PluginError("kicadspice not found", "Install it."), "linux", [missing, lambda t, b: shown.append((t, b)) or True])
+    assert shown == [("kicadspice: kicadspice not found", "Install it.")]
+    assert pages == []
+    assert "kicadspice not found: Install it." in capsys.readouterr().err
+
+
+def test_report_falls_back_to_a_page(plugin, tmp_path, monkeypatch):
+    pages = []
+    monkeypatch.setattr(plugin.webbrowser, "open", lambda url: pages.append(url))
+    monkeypatch.setattr(plugin, "page_dir", lambda home, platform: tmp_path)
+
+    plugin.report(plugin.PluginError("No board open", "Open a board."), "linux", [lambda t, b: False])
+    assert pages == [(tmp_path / "kicadspice-plugin-error.html").as_uri()]
+
+
+def test_dialog_order(plugin):
+    assert plugin.dialogs("win32") == [plugin.windows_dialog]
+    assert plugin.dialogs("linux") == [plugin.wx_dialog, plugin.zenity_dialog]
