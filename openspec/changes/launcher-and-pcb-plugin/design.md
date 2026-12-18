@@ -154,5 +154,6 @@ Run on 18 Dec 2026, KiCad 9.0.9 (Ubuntu 24.04 package), with the throwaway plugi
   - The plugin treats a failed `ping()` as the API being unreachable and shows its error page.
 - **Browser and console:**
   - A page opened with `webbrowser.open(file URI)` appeared in the default browser, so error pages work.
+  - Snap Firefox (Ubuntu's default) has a private `/tmp` and cannot read hidden folders, so a page in the temp folder is "file not found". On Linux the plugin writes its error page to the Downloads folder (`XDG_DOWNLOAD_DIR`), falling back to the home folder; other systems use the temp folder.
   - KiCad 9 did not visibly show the plugin's stdout or stderr. KiCad's docs say that starts in 10.0.1.
 

@@ -141,3 +141,20 @@ def test_error_page_escapes_and_shows_the_message(plugin, tmp_path):
     text = page.read_text(encoding="utf-8")
     assert "kicadspice could not open the project" in text
     assert "bad &lt;path&gt; &amp; more" in text
+
+
+def test_error_pages_avoid_the_temp_folder_on_linux(plugin, tmp_path):
+    # A snap or Flatpak browser cannot see the real /tmp, nor hidden folders in the home folder.
+    assert plugin.page_dir(tmp_path, "linux") == tmp_path
+    (tmp_path / "Downloads").mkdir()
+    assert plugin.page_dir(tmp_path, "linux") == tmp_path / "Downloads"
+    (tmp_path / "Téléchargements").mkdir()
+    (tmp_path / ".config").mkdir()
+    (tmp_path / ".config" / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n', encoding="utf-8")
+    assert plugin.page_dir(tmp_path, "linux") == tmp_path / "Téléchargements"
+
+
+def test_error_pages_use_the_temp_folder_on_windows(plugin, tmp_path):
+    import tempfile
+
+    assert plugin.page_dir(tmp_path, "win32") == Path(tempfile.gettempdir())
