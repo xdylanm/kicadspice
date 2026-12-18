@@ -3,7 +3,8 @@
 KiCad runs this with its own Python environment (KiCad's bundled Python on Windows), so it does
 not import kicadspice. It asks KiCad for the project through the IPC API and runs the user's
 installed `kicadspice ui <project>`, which starts or reuses a server and opens the browser.
-Failures are shown as a page in the browser, since a plugin has no dialog of its own.
+Failures are shown in a dialog (the Windows message box, else wxPython or zenity), or as a page
+in the browser where no dialog can be shown.
 """
 
 from __future__ import annotations  # KiCad's Python may be older than kicadspice's
@@ -165,8 +166,58 @@ def error_page(title: str, body: str, directory: Path | None = None) -> Path:
     return page
 
 
-def report(error: PluginError) -> None:
+def windows_dialog(title: str, body: str) -> bool:
+    """The standard Windows message box (always available through ctypes)."""
+    import ctypes
+
+    MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST = 0x10, 0x10000, 0x40000
+    ctypes.windll.user32.MessageBoxW(None, body, title, MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST)  # type: ignore[attr-defined]
+    return True
+
+
+def wx_dialog(title: str, body: str) -> bool:
+    """A wxPython message box: the toolkit KiCad is built on, which its Linux packages install."""
+    import wx
+
+    app = wx.App(False)
+    wx.MessageBox(body, title, wx.OK | wx.ICON_ERROR | wx.STAY_ON_TOP)
+    del app
+    return True
+
+
+def zenity_dialog(title: str, body: str) -> bool:
+    """A zenity error dialog, found on most GNOME desktops."""
+    zenity = shutil.which("zenity")
+    if not zenity:
+        return False
+    result = subprocess.run([zenity, "--error", "--no-markup", "--width=480", f"--title={title}", f"--text={body}"], check=False)
+    return result.returncode in (0, 1)  # OK, or the dialog closed
+
+
+def dialogs(platform: str) -> list[Callable[[str, str], bool]]:
+    """The ways to show a dialog on this platform, best first."""
+    if platform == "win32":
+        return [windows_dialog]
+    return [wx_dialog, zenity_dialog]
+
+
+def show_dialog(title: str, body: str, platform: str, attempts: list[Callable[[str, str], bool]] | None = None) -> bool:
+    """Show an error dialog; false when no way of showing one worked."""
+    for attempt in dialogs(platform) if attempts is None else attempts:
+        try:
+            if attempt(title, body):
+                return True
+        except Exception:  # a toolkit that is missing or cannot open a window: try the next
+            continue
+    return False
+
+
+def report(error: PluginError, platform: str | None = None, attempts: list[Callable[[str, str], bool]] | None = None) -> None:
+    """Tell the user: standard error, then a dialog, or a browser page where no dialog can be shown."""
+    platform = sys.platform if platform is None else platform
     print(f"kicadspice: {error.title}: {error.body}", file=sys.stderr)
+    if show_dialog(f"kicadspice: {error.title}", error.body, platform, attempts):
+        return
     try:
         webbrowser.open(error_page(error.title, error.body).as_uri())
     except OSError:
