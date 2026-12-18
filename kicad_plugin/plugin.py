@@ -126,9 +126,34 @@ def run_launcher(
         raise PluginError("kicadspice could not open the project", output)
 
 
+def download_dir(home: Path) -> Path | None:
+    """The XDG Downloads folder (from ~/.config/user-dirs.dirs, else ~/Downloads), if it exists."""
+    try:
+        for line in (home / ".config" / "user-dirs.dirs").read_text(encoding="utf-8").splitlines():
+            if line.startswith("XDG_DOWNLOAD_DIR="):
+                folder = Path(line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(home)))
+                if folder.is_dir():
+                    return folder
+    except OSError:
+        pass
+    folder = home / "Downloads"
+    return folder if folder.is_dir() else None
+
+
+def page_dir(home: Path, platform: str) -> Path:
+    """Where to write an error page the browser can open.
+
+    On Linux a snap or Flatpak browser has its own private /tmp and cannot read hidden folders,
+    so the page goes to the Downloads folder (else the home folder) rather than the temp folder.
+    """
+    if platform.startswith("linux"):
+        return download_dir(home) or home
+    return Path(tempfile.gettempdir())
+
+
 def error_page(title: str, body: str, directory: Path | None = None) -> Path:
     """Write a small HTML page explaining a failure; returns its path."""
-    directory = Path(tempfile.gettempdir()) if directory is None else directory
+    directory = page_dir(Path.home(), sys.platform) if directory is None else directory
     page = directory / "kicadspice-plugin-error.html"
     page.write_text(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>kicadspice: "
