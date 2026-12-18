@@ -5,7 +5,7 @@
 - **Port-bound storage:** the page keeps workspace layouts in `localStorage`, keyed by root (`/api/info`). The browser scopes `localStorage` to the origin, which includes the port, so a server that comes back on another port loses the saved layouts.
 
 On the KiCad side (see proposal.md and #96), KiCad 9 runs IPC API plugins from the PCB editor only:
-- **Python:** each plugin gets its own venv. On Windows it is built from KiCad's bundled Python; on Linux, from the first `python` on PATH.
+- **Python:** each plugin gets its own venv. On Windows it is built from KiCad's bundled Python; on Linux, from the interpreter set under Preferences > Plugins (see "Path check results").
 - **Environment:** the plugin process gets only `KICAD_API_SOCKET` and `KICAD_API_TOKEN`.
 - **Finding the project:** the project has to come from the API via kicad-python (`KiCad().get_board().get_project()`). Nothing documents that KiCad fills in `path`.
 
@@ -129,8 +129,30 @@ Nothing to migrate: `serve` keeps its options. Rollback means removing the `ui` 
 
 ## Path check results
 
-_To be filled in by task 1.3 from the user's KiCad 9.0.9 run._
+Run on 18 Dec 2026, KiCad 9.0.9 (Ubuntu 24.04 package), with the throwaway plugin started from the PCB editor's toolbar on the `clk_pulse` project.
 
-## Open Questions
+- **Project:**
+  - `board.get_project()` returned `Project(name='clk_pulse', path='/home/.../tmp/clk_pulse')`.
+  - The **path is the absolute project folder**, so `<path>/<name>.kicad_pro` is the project file.
+  - `board.name` is the file name only (`clk_pulse.kicad_pcb`).
+  - The board's document specifier carries the same project, so it gives no separate fallback.
+- **Fallback:** if `path` or `name` is empty, the plugin shows its error page, telling the user to run `kicadspice ui <project>` themselves. There is nothing else to try.
+- **Plugin environment:**
+  - **The venv:** KiCad created it with `<interpreter> -m venv --system-site-packages` in `~/.cache/kicad/9.0/python-environments/<identifier>`.
+  - **requirements.txt:** installed beside `plugin.json`.
+  - **kicad-python:** version 0.9.3 was installed and works with 9.0.9, so `requirements.txt` pins `kicad-python>=0.9.3`.
+  - **The interpreter:** comes from the "Python interpreter" setting under Preferences > Plugins (`api.interpreter_path` in `kicad_common.json`; here `/usr/bin/python3`, Python 3.12). It is not the first `python` on PATH, and this machine has no `python` on PATH.
+- **What the process gets:**
+  - The working directory is the plugin folder.
+  - The environment has `KICAD_API_SOCKET` and `KICAD_API_TOKEN`, plus KiCad's library variables.
+  - KiCad started from the desktop passes a system PATH **without `~/.local/bin`**, so `kicadspice` was not found on PATH. The search of the usual install folders (D8) is needed, not optional.
+- **The toolbar button:**
+  - An action without `icons-light`/`icons-dark` is listed in Preferences > PCB Editor > Plugins, with "show button" ticked, but **no toolbar button appears**.
+  - With 24 px PNG icons the button appears after a restart. The icons are therefore required, as the plugin spec already says.
+- **API server:**
+  - The server was off at first (`api.enable_server: false`). With it off and no icons, nothing showed, so the test doesn't separate the two causes.
+  - The plugin treats a failed `ping()` as the API being unreachable and shows its error page.
+- **Browser and console:**
+  - A page opened with `webbrowser.open(file URI)` appeared in the default browser, so error pages work.
+  - KiCad 9 did not visibly show the plugin's stdout or stderr. KiCad's docs say that starts in 10.0.1.
 
-- The exact kicad-python version range to pin. It is settled by the path check, and changes only `requirements.txt`.

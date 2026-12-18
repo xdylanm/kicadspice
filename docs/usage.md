@@ -1543,10 +1543,67 @@ kicadspice ui --stop --all                  # stop every server
 
 ### KiCad PCB editor plugin
 
-_To be written: installing the plugin by hand on Linux and Windows (plugins
-folder, enabling the API server under Preferences > Plugins, the first-run venv
-build, Linux using the first `python` on PATH, `KICADSPICE_EXE`), and its
-troubleshooting (kicadspice not found, API disabled, no board open)._
+The `kicad_plugin/` folder in this repository is a KiCad 9+ plugin that adds an
+**Open in kicadspice** button to the PCB editor's toolbar. It asks KiCad for the
+open board's project and runs `kicadspice ui <project>.kicad_pro`, so the UI
+opens on that project. It does not contain kicadspice: install kicadspice as a
+command first (for example with `uv tool install` or `pipx install`) and check
+that `kicadspice ui --help` works in a terminal.
+
+KiCad 9 and 10 only offer plugin buttons in the PCB editor, so open the board
+even when you only work on the schematic.
+
+To install it by hand:
+
+1. Copy `kicad_plugin/` into KiCad's plugins folder under any name, for example
+   `kicadspice`:
+
+   | System  | Plugins folder                                    |
+   |---------|---------------------------------------------------|
+   | Linux   | `~/.local/share/kicad/9.0/plugins/kicadspice/`    |
+   | Windows | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\` |
+
+   Use `10.0` instead of `9.0` for KiCad 10. (Tools > External Plugins > Open
+   Plugin Directory opens the folder for the older kind of plugin,
+   `scripting/plugins`; this plugin does not go there.)
+2. Turn on Preferences > Preferences > Plugins > **Enable KiCad API**. On Linux
+   that page also sets the Python interpreter KiCad builds plugin environments
+   with (for example `/usr/bin/python3`); on Windows KiCad uses its own Python.
+3. Restart KiCad and open a board. The first time, KiCad builds the plugin's
+   Python environment in the background and installs `kicad-python` into it,
+   which needs a network connection and can take a minute; the button appears
+   once that is done. Preferences > PCB Editor > Plugins lists the action and
+   whether its button is shown.
+
+KiCad started from a desktop menu often has a shorter `PATH` than your terminal
+(on Linux it usually lacks `~/.local/bin`). The plugin therefore looks for
+kicadspice in this order:
+
+1. the `KICADSPICE_EXE` environment variable, if set (the full path of the
+   executable);
+2. `kicadspice` on `PATH`;
+3. the usual user install folders: `~/.local/bin` on Linux;
+   `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
+   `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
+
+When something goes wrong, the plugin opens a page in your browser saying what
+happened:
+
+* **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
+  see it (a user environment variable on Windows; on Linux, for example, in
+  `~/.profile`, then log in again) and restart KiCad.
+* **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) and try
+  again.
+* **No board open** or **No project folder.** Open the board from its KiCad
+  project. A board opened on its own has no project folder; run
+  `kicadspice ui path/to/project.kicad_pro` instead.
+* **kicadspice could not open the project.** The page shows the launcher's
+  error, the same one `kicadspice ui` prints in a terminal.
+* **No button.** Check that the plugin's folder holds `plugin.json` directly,
+  that the API is enabled, and that the action is ticked under Preferences >
+  PCB Editor > Plugins. If it is not listed at all, the plugin's Python
+  environment could not be built; start KiCad from a terminal with
+  `KICAD_ENABLE_WXTRACE=1 WXTRACE=KICAD_API kicad` to see why.
 
 ### Launcher troubleshooting
 
