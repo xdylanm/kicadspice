@@ -1,0 +1,117 @@
+## Purpose
+
+Opens the kicadspice web UI for a KiCad project with one command. It reuses a server that is already running for that folder, or starts one in the background, and opens the browser at the project.
+
+## ADDED Requirements
+
+### Requirement: Launch the UI for a path
+The CLI SHALL provide a `ui` subcommand taking an optional `PATH`, which defaults to the current directory.
+
+The command SHALL resolve the server root and the project to open:
+- **A `.kicad_pro` or `.kicad_sch` file:** the root SHALL be the file's folder, and the project SHALL be the `.kicad_sch` file with the same stem in that folder.
+- **A folder:** the root SHALL be that folder. When it holds exactly one `.kicad_pro` that has a sibling `.kicad_sch` with the same stem, that schematic SHALL be the project. Otherwise there SHALL be no project.
+
+The command SHALL then make sure a server is running for that root (see "Reuse a running server" and "Start a detached server"). It SHALL open the default web browser at the server's URL, adding `?project=<schematic path relative to the root>` when there is a project. It SHALL print that URL on standard output, then exit with status 0 while the server keeps running.
+
+The command SHALL fail, with a diagnostic on standard error and a nonzero exit status, in these cases:
+- `PATH` does not exist.
+- `PATH` is a file other than a `.kicad_pro` or `.kicad_sch`.
+- The project file's matching `.kicad_sch` does not exist.
+
+#### Scenario: Launch for a project file
+- **WHEN** a user runs `kicadspice ui boards/amp/amp.kicad_pro` and `boards/amp/amp.kicad_sch` exists
+- **THEN** a server serves `boards/amp`, the browser opens at its URL with `?project=amp.kicad_sch`, and the command exits with status 0
+
+#### Scenario: Launch for a folder with one project
+- **WHEN** a user runs `kicadspice ui` in a folder holding `amp.kicad_pro` and `amp.kicad_sch`
+- **THEN** the browser opens with `?project=amp.kicad_sch`
+
+#### Scenario: Launch for a folder with several projects
+- **WHEN** a user runs `kicadspice ui` in a folder holding two `.kicad_pro` files
+- **THEN** the browser opens at the server's URL without a `project` parameter
+
+#### Scenario: Path does not exist
+- **WHEN** a user runs `kicadspice ui missing/`
+- **THEN** the command exits with a nonzero status, names the path on standard error, and starts no server
+
+#### Scenario: Unsupported file
+- **WHEN** a user runs `kicadspice ui notes.txt`
+- **THEN** the command exits with a nonzero status and says it expects a KiCad project file or a folder
+
+### Requirement: Launch without a browser
+With `--no-browser`, the `ui` subcommand SHALL do everything `kicadspice ui` does except open the browser, still printing the URL.
+
+#### Scenario: URL only
+- **WHEN** a user runs `kicadspice ui --no-browser amp.kicad_pro`
+- **THEN** the command prints the URL with `?project=amp.kicad_sch`, a server for that folder is running, and no browser is opened
+
+### Requirement: Server registry
+Every running kicadspice web server SHALL be recorded in a registry file in the user's cache directory. This includes servers started by `kicadspice serve` as well as by `kicadspice ui`. Each record SHALL hold:
+- the server's resolved root;
+- its port;
+- its process id;
+- a random stop token.
+
+A server SHALL add its record once it is accepting connections, and SHALL remove it when it exits normally. The registry file SHALL be readable and writable only by the user, where the operating system supports that. Concurrent updates SHALL NOT lose another server's record. A record whose server does not answer, or whose server reports a different root, SHALL be treated as stale and removed when it is next read.
+
+#### Scenario: Serve registers itself
+- **WHEN** a user starts `kicadspice serve --root <dir> --port 8123`
+- **THEN** the registry holds a record for `<dir>` on port 8123 until that server exits
+
+#### Scenario: Stale record
+- **WHEN** the registry holds a record for a root whose server was killed
+- **THEN** the next `kicadspice ui` for that root removes the record and starts a new server
+
+### Requirement: Reuse a running server
+When the registry holds a live record whose root equals the resolved root, `kicadspice ui` SHALL use that server and SHALL NOT start another. A record is live when the server at its port answers and reports the same root.
+
+#### Scenario: Second launch reuses the server
+- **WHEN** a user runs `kicadspice ui amp.kicad_pro` twice in the same folder
+- **THEN** both runs print a URL on the same port, and only one server is running for that folder
+
+#### Scenario: Different root gets its own server
+- **WHEN** a server is running for `boards/amp` and the user runs `kicadspice ui boards/filter`
+- **THEN** a second server starts for `boards/filter` on a different port, and the first keeps running
+
+### Requirement: Start a detached server
+When no live server serves the resolved root, `kicadspice ui` SHALL start one listening on the loopback interface only.
+
+It SHALL detach the server from the launching process. The server SHALL keep running after the command exits or its terminal closes, and SHALL open no console window on Windows.
+
+It SHALL choose the port in this order, using the first that is free:
+1. the port last recorded for that root;
+2. 8000;
+3. the next free port above 8000.
+
+It SHALL wait until the server answers before opening the browser. When the server does not answer within 30 seconds, or exits first, the command SHALL fail with a nonzero status and name a log file holding the server's output.
+
+#### Scenario: Server outlives the command
+- **WHEN** `kicadspice ui` starts a server and exits
+- **THEN** the UI stays reachable at the printed URL
+
+#### Scenario: Port stays the same for a root
+- **WHEN** a server for `boards/amp` ran on port 8001, was stopped, and the user runs `kicadspice ui boards/amp` while 8001 is free
+- **THEN** the new server listens on port 8001
+
+#### Scenario: Server fails to start
+- **WHEN** the server started by `kicadspice ui` exits before answering
+- **THEN** the command exits with a nonzero status and names the log file with the server's output
+
+### Requirement: List and stop servers
+`kicadspice ui --list` SHALL print each live server's root and URL, one per line, and SHALL print nothing when none are running.
+
+`kicadspice ui --stop [PATH]` SHALL stop the live server whose root is the one resolved from `PATH` (the current directory by default). `kicadspice ui --stop --all` SHALL stop every live server.
+
+Stopping SHALL ask the server to shut down using its stop token, so the server ends normally and removes its scratch directory and its registry record. Stopping a root with no live server SHALL report that nothing was running and exit with status 0.
+
+#### Scenario: List running servers
+- **WHEN** servers are running for `boards/amp` and `boards/filter` and a user runs `kicadspice ui --list`
+- **THEN** the output has one line for each, giving its root and URL
+
+#### Scenario: Stop a server
+- **WHEN** a user runs `kicadspice ui --stop boards/amp` while a server serves `boards/amp`
+- **THEN** that server exits, its URL stops answering, and it no longer appears in `kicadspice ui --list`
+
+#### Scenario: Nothing to stop
+- **WHEN** a user runs `kicadspice ui --stop` in a folder with no running server
+- **THEN** the command says no server is running for that folder and exits with status 0
