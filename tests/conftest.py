@@ -10,6 +10,12 @@ from tests.support import library_path, localized_project
 ASSETS_DIR = Path(__file__).parent / "assets"
 
 
+@pytest.fixture(autouse=True)
+def _private_cache_dir(tmp_path_factory, monkeypatch):
+    """No test reads or writes the user's real kicadspice cache (server registry, logs)."""
+    monkeypatch.setenv("KICADSPICE_CACHE_DIR", str(tmp_path_factory.mktemp("kicadspice-cache")))
+
+
 @pytest.fixture
 def clk_project(tmp_path):
     """Schematic path of a per-test copy of the clk_pulse asset with its model-library include resolved."""

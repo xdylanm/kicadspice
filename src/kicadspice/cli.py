@@ -990,17 +990,81 @@ def serve(root: str, port: int) -> int:
         print(f"Project root {root} is not an existing directory.", file=sys.stderr)
         return 1
     # Imported here so `kicadspice run` does not need the web dependencies.
+    import atexit
+    import signal
+    import threading
+    import time
+
     import uvicorn
 
+    from kicadspice import launcher
     from kicadspice.web.server import create_app
 
+    token = launcher.new_token()
     try:
-        app = create_app(root_path)
+        app = create_app(root_path, token)
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1
-    print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {root_path.resolve()})")
-    uvicorn.run(app, host=LOOPBACK, port=port, log_level="warning")
+    server = uvicorn.Server(uvicorn.Config(app, host=LOOPBACK, port=port, log_level="warning"))
+    app.state.server = server
+    resolved = root_path.resolve()
+    finished = threading.Event()
+
+    def register_when_bound() -> None:
+        # Record the server only once it accepts connections, so a record always names a live port.
+        while not server.started:
+            if finished.is_set():
+                return
+            time.sleep(0.05)
+        try:
+            launcher.register_server(resolved, port, token)
+        except OSError as error:
+            print(f"Could not record this server in the registry: {error}", file=sys.stderr, flush=True)
+
+    def unregister() -> None:
+        launcher.unregister_server(resolved, token)
+
+    atexit.register(unregister)  # backstop for an exit that skips the finally below
+    print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {resolved})", flush=True)
+    threading.Thread(target=register_when_bound, daemon=True).start()
+    # uvicorn re-raises SIGTERM with the previous handler once it has shut down; make that a normal exit
+    # so the registry record is removed (a default-handled SIGTERM would end the process without cleanup).
+    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)) if hasattr(signal, "SIGTERM") else None
+    try:
+        server.run()
+    finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
+        finished.set()
+        unregister()
+        atexit.unregister(unregister)
+    return 0
+
+
+def ui(args: argparse.Namespace) -> int:
+    """The `ui` subcommand: launch, list or stop servers."""
+    from kicadspice import launcher
+
+    try:
+        if args.list:
+            for root, url in launcher.list_servers():
+                print(f"{root}\t{url}")
+            return 0
+        if args.all and not args.stop:
+            print("--all only applies to --stop.", file=sys.stderr)
+            return 2
+        if args.stop:
+            if args.all and args.path:
+                print("--stop takes a PATH or --all, not both.", file=sys.stderr)
+                return 2
+            return launcher.stop_servers(args.path, args.all)
+        url = launcher.launch(args.path or ".", open_browser=not args.no_browser)
+    except launcher.LauncherError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(url, flush=True)
+    print("Stop it with: kicadspice ui --stop [PATH]  (see running servers: kicadspice ui --list)", file=sys.stderr)
     return 0
 
 
@@ -1074,7 +1138,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     serve_parser.add_argument("--root", required=True, help="directory containing the KiCad projects to work on")
     serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default {DEFAULT_PORT})")
+    ui_parser = subparsers.add_parser(
+        "ui",
+        help="open the browser UI for a KiCad project, starting a background server if needed",
+    )
+    ui_parser.add_argument("path", nargs="?", help="a .kicad_pro or .kicad_sch file, or a folder (default: the current directory)")
+    ui_parser.add_argument("--no-browser", dest="no_browser", action="store_true", help="print the URL without opening a browser")
+    ui_parser.add_argument("--list", action="store_true", help="list the running servers (root and URL) and exit")
+    ui_parser.add_argument("--stop", action="store_true", help="stop the server for PATH (default: the current directory)")
+    ui_parser.add_argument("--all", action="store_true", help="with --stop, stop every running server")
     args = parser.parse_args(argv)
+    if args.command == "ui":
+        return ui(args)
     if args.command == "run":
         return report_run(
             args.config,

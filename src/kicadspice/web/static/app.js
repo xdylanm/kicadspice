@@ -7,6 +7,7 @@ import { paramsInScope } from "./expr.js";
 import { StimulusSparkline, StimulusPreview } from "./stimulus.js";
 import { pointSummary, activeAxes, POINT_LIMIT } from "./sweep.js";
 import { loadJSON, saveJSON } from "./storage.js";
+import { deepLinkTarget, addressWithoutProject } from "./deeplink.js";
 import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical, tabPlacement, restoreTab } from "./workspace.js";
 import { createHistory, createEdits } from "./history.js";
@@ -1023,6 +1024,13 @@ const App = {
     onMounted(async () => {
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
+      // A `?project=` link (from `kicadspice ui`) opens that project, then leaves the address clean.
+      const link = deepLinkTarget(window.location.search, projects.value);
+      if (link.action !== "none") {
+        window.history.replaceState(null, "", addressWithoutProject(window.location.pathname, window.location.search, window.location.hash));
+        if (link.action === "open") { selectedPath.value = link.path; await openProject(); }
+        else { message.value = `The project ${link.path} was not found under this server's root.`; messageKind.value = "error"; }
+      }
       try { stimulusFunctions.value = await api("GET", "/api/stimulus/functions"); } catch (error) { fail(error); }
       try { simulatorChoices.value = (await api("GET", "/api/simulator")).compatibility; } catch (error) { fail(error); }
     });
