@@ -1,7 +1,7 @@
 ## 1. Path check (spike, needs the user's KiCad)
 
-- [ ] 1.1 Write a throwaway IPC plugin in the session scratchpad, not the repo, as described in design D9. It writes the project path, project name, board name, the document specifier, `sys.executable` and `PATH` to a file in the user's home folder. Give the user install and run steps. Verify by loading its `plugin.json` as valid JSON with one `pcb` action. **Stop here and wait for the user's results.**
-- [ ] 1.2 From the user's run on KiCad 9.0.9, record each value plus these answers: whether `requirements.txt` was installed, the API-disabled behaviour, whether stderr is shown, and the PATH KiCad passed on. Write them under "Path check results" in design.md, along with the fallback the plugin will use and the kicad-python version to pin. Verify that design.md has no placeholder left.
+- [x] 1.1 Write a throwaway IPC plugin in the session scratchpad, not the repo, as described in design D9. It writes the project path, project name, board name, the document specifier, `sys.executable` and `PATH` to a file in the user's home folder. Give the user install and run steps. Verify by loading its `plugin.json` as valid JSON with one `pcb` action. **Stop here and wait for the user's results.**
+- [x] 1.2 From the user's run on KiCad 9.0.9, record each value plus these answers: whether `requirements.txt` was installed, the API-disabled behaviour, whether stderr is shown, and the PATH KiCad passed on. Write them under "Path check results" in design.md, along with the fallback the plugin will use and the kicad-python version to pin. Verify that design.md has no placeholder left.
 
 ## 2. Server registry and shutdown
 
@@ -27,8 +27,8 @@
 
 ## 5. KiCad plugin
 
-- [ ] 5.1 Create `kicad_plugin/` with `plugin.json`, `requirements.txt` (kicad-python pinned as recorded in 1.2) and light and dark 24 px PNG icons (design D8). Verify with a test that parses `plugin.json` and checks the fields from the "Plugin package" scenarios, checks that the entry point and both icons exist and are PNGs, and checks that `requirements.txt` lists only kicad-python.
-- [ ] 5.2 Write `plugin.py` as plain functions (`find_kicadspice`, `project_file`, `error_page`) and a kipy `main()`, using the fallback recorded in 1.2. Verify with unit tests, using stand-in project objects and a fake `which`, that do not import kicad-python:
+- [x] 5.1 Create `kicad_plugin/` with `plugin.json`, `requirements.txt` (kicad-python pinned as recorded in 1.2) and light and dark 24 px PNG icons (design D8). Verify with a test that parses `plugin.json` and checks the fields from the "Plugin package" scenarios, checks that the entry point and both icons exist and are PNGs, and checks that `requirements.txt` lists only kicad-python.
+- [x] 5.2 Write `plugin.py` as plain functions (`find_kicadspice`, `project_file`, `error_page`) and a kipy `main()`, using the fallback recorded in 1.2. Verify with unit tests, using stand-in project objects and a fake `which`, that do not import kicad-python:
   - `KICADSPICE_EXE` wins over PATH;
   - PATH is used when the variable is unset;
   - the usual install locations are found on Linux and Windows;
@@ -36,15 +36,15 @@
   - the project file is built from path and name;
   - an empty path takes the fallback;
   - the launcher's error output appears on the error page.
-- [ ] 5.3 Add `kicad_plugin/README.md` with short install steps that link to the docs. Verify that it names the plugins folder for Linux and Windows and the API server setting.
+- [x] 5.3 Add `kicad_plugin/README.md` with short install steps that link to the docs. Verify that it names the plugins folder for Linux and Windows and the API server setting.
 
 ## 6. Documentation
 
-- [ ] 6.1 Add a section to `docs/usage.md` covering:
+- [x] 6.1 Add a section to `docs/usage.md` covering:
   - `kicadspice ui`, `kicadspice ui path/to/project.kicad_pro`, `--no-browser`, `--list` and `--stop`;
   - the `?project=` deep link;
   - port reuse and why layouts follow the port;
-  - installing the plugin by hand on Linux and Windows (plugins folder, enabling the API server under Preferences > Plugins, the first-run venv build, Linux using the first `python` on PATH, `KICADSPICE_EXE`);
+  - installing the plugin by hand on Linux and Windows (plugins folder, enabling the API server under Preferences > Plugins, the first-run venv build, the Python interpreter setting on Linux, `KICADSPICE_EXE`);
   - troubleshooting: kicadspice not found, API disabled, no board open, and where the server log is.
   
   Verify that the examples match the CLI's `--help` output.
@@ -52,5 +52,5 @@
 ## 7. Verification
 
 - [ ] 7.1 Run the full test suite with ngspice 47 and verify that it passes with no servers left running (`kicadspice ui --list` is empty afterwards).
-- [ ] 7.2 Browser check of the launcher on Linux: run `kicadspice ui <bjt project>`; check that the project opens, that a second launch reuses the port, and that `--stop` ends the server. Record the result in the PR.
+- [x] 7.2 Browser check of the launcher on Linux: run `kicadspice ui <bjt project>`; check that the project opens, that a second launch reuses the port, and that `--stop` ends the server. Record the result in the PR.
 - [ ] 7.3 Ask the user to install the plugin on KiCad 9.0.9 (Linux), click the button on the bjt project, and confirm that the UI opens on that project. Also confirm the not-found page with `KICADSPICE_EXE` set to a missing path. The Windows check is part of #95.
