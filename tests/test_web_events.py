@@ -524,6 +524,22 @@ def test_background_pages_queue_all_actions_and_flush_after_hello(rig):
     assert rig.queued == []  # taken once
 
 
+def test_hidden_page_that_keeps_reporting_stays_and_a_silent_one_goes(rig):
+    """A hidden tab reports about once a minute; a tab that ended without its beacon goes silent."""
+    rig.open(P1)
+    rig.open(P2)
+    rig.hub.detach(P1, rig.queues[P1])  # hidden: stream closed, still reporting
+    rig.hub.detach(P2, rig.queues[P2])  # gone: the tab ended without reporting that it closes
+    for minute in (1, 2, 3):
+        rig.now = 60.0 * minute + 30  # reports may run late in a background tab
+        rig.hub.report(P1, A, "1", False)
+        rig.hub.check()
+    assert events.PAGE_EXPIRY < 3 * 60 + 30
+    assert [p["page_id"] for p in rig.hub.pages()] == [P1]
+    out = rig.hub.send_action(A, FIT, "all", timeout=0.1)
+    assert [(e["page_id"], e["status"]) for e in out["pages"]] == [(P1, "queued")]
+
+
 def test_queue_is_bounded_and_dropped_with_the_record(rig):
     rig.open(P1)
     rig.hub.detach(P1, rig.queues[P1])

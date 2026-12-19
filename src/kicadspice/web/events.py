@@ -18,7 +18,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 PAGE_ID = re.compile(r"[0-9A-Za-z_-]{8,64}")
-PAGE_EXPIRY = 300.0  # seconds a page with no stream and no report is kept
+# Seconds a page with no stream and no report is kept. A hidden tab reports every 60 s (timers in a
+# background tab may run up to a minute late), so a record silent for longer is a tab that closed
+# without its beacon; keeping it would make UI actions queue for a page that no longer exists.
+PAGE_EXPIRY = 150.0
 CLOSED = None  # queued to end a stream
 ACTION_WAIT = 5.0  # seconds to wait for the pages an action or state request was sent to
 WAIT_FOR_PAGE_MAX = 30.0  # longest wait for a page to show a project
