@@ -439,7 +439,7 @@ def test_serve_exits_promptly_with_an_open_stream(root, tmp_path):
             except OSError:
                 time.sleep(0.1)
         assert sock is not None
-        sock.sendall(b"GET /api/events?page=abcdefgh HTTP/1.1\r\nHost: x\r\n\r\n")
+        sock.sendall(f"GET /api/events?page=abcdefgh HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
         sock.settimeout(10)
         assert b"event: hello" in _read_until(sock, b"event: hello")
         token = next(r["token"] for r in launcher.read_registry()["servers"].values() if r["port"] == port)
