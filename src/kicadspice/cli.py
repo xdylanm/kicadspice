@@ -519,6 +519,8 @@ def validate_config(data: dict[str, Any]) -> None:
     """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
     if "project" not in data:
         raise ConfigError("Config is missing the required 'project' field.")
+    if not isinstance(data["project"], str) or not data["project"].strip():
+        raise ConfigError("Config field 'project' must be a non-empty project name, such as \"amp\" for amp.kicad_sch.")
     try:
         validate_simulator(data.get("simulator"))
     except SimulatorError as error:
@@ -673,13 +675,28 @@ def _validate_model_entry(prefix: str, parameter: dict[str, Any]) -> None:
 
 
 def resolve_schematic(config_path: Path, project: str) -> Path:
-    """A config's 'project' schematic path, relative to the config's directory unless absolute."""
-    project_path = Path(project)
-    return project_path if project_path.is_absolute() else config_path.parent / project_path
+    """The schematic of a config's 'project' (the project name), relative to the config's directory unless absolute.
+
+    A value ending in ``.kicad_sch`` is used as it is. A value ending in ``.kicad_pro`` resolves to the
+    sibling ``.kicad_sch``; any other value has ``.kicad_sch`` appended. For those two forms a missing
+    schematic raises ConfigError.
+    """
+    path = Path(project)
+    if not path.is_absolute():
+        path = config_path.parent / path
+    if project.endswith(".kicad_sch"):
+        return path
+    if project.endswith(".kicad_pro"):
+        schematic = path.with_suffix(".kicad_sch")
+    else:
+        schematic = path.with_name(path.name + ".kicad_sch")
+    if not schematic.is_file():
+        raise ConfigError(f"The project {project!r} has no schematic: {schematic} does not exist.")
+    return schematic
 
 
 def resolve_netlist(config_path: Path, project: str, must_exist: bool = True, sheet: str | None = None) -> Path:
-    """Resolve a config's 'project' schematic path to its ``_spice/`` .cir netlist, or to the netlist of ``sheet``.
+    """Resolve a config's 'project' name to its ``_spice/`` .cir netlist, or to the netlist of ``sheet``.
 
     A netlist beside the schematic is never used; when the ``_spice/`` one is missing the error names it.
     """

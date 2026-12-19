@@ -58,9 +58,9 @@ def resolve_schematic(config_path: Path, project: str) -> Path:
 
 **Alternative considered: check the schematic only where it is read (export, sheets).** That would let `run` work for a bare name whose schematic is gone as long as the netlist exists. Rejected: a config that names a project with no schematic is broken, and one rule at resolution time is simpler to explain and test.
 
-### 2. Web: surface the resolver's error as a 400
+### 2. Web: surface the resolver's error as a 422
 
-- **`_export_paths`:** today it calls `resolve_schematic` without catching errors, so the new `ConfigError` would become a 500. It will catch `ConfigError` and raise `InvalidConfig` (400, `{"error": message}`). The UI already shows that response for netlist status and export.
+- **`_export_paths`:** today it calls `resolve_schematic` without catching errors, so the new `ConfigError` would become a 500. It will catch `ConfigError` and raise `InvalidConfig` (422, `{"error": message}`, the status the web UI already uses for config problems). The UI already shows that response for netlist status and export.
 - **`_netlist_path`:** its callers already catch `ConfigError`, so it needs no change.
 
 ### 3. `create_config` writes `schematic.stem`

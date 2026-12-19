@@ -88,7 +88,7 @@ def test_create_config_is_valid_and_runnable_by_cli(root):
     created = projects.create_config(root, DIVIDER)
     written = json.loads(config_file(root).read_text())
     assert written == created["config"]
-    assert written["project"] == "basic_R_divider.kicad_sch"
+    assert written["project"] == "basic_R_divider"
     assert [s["type"] for s in written["studies"]] == ["op"]
     cli.validate_config(written)
 
@@ -1847,7 +1847,7 @@ def test_unlisted_sub_sheet_still_opens(hier_root, client):
     assert amp not in listed(hier_root)
     assert client.get("/api/projects/config", params={"path": amp}).status_code == 404
     assert client.post("/api/projects", json={"path": amp}).status_code == 201
-    assert client.get("/api/projects/config", params={"path": amp}).json()["config"]["project"] == "amp.kicad_sch"
+    assert client.get("/api/projects/config", params={"path": amp}).json()["config"]["project"] == "amp"
     assert client.get("/api/projects/netlist", params={"path": amp}).status_code == 200
     status = client.get("/api/projects/netlist/status", params={"path": amp})
     assert status.status_code == 200 and status.json()["status"] == "missing"
@@ -2102,3 +2102,53 @@ def test_expr_list_shifts_left_to_stay_inside_its_clipping_panel():
     expr = src[src.index("export const ExprInput"):src.index("// Autopopulation helpers")]
     assert "shiftable: true" in expr and "left: shiftX + 'px'" in expr
     assert "shiftable" not in _combo_src().replace("if (this.shiftable)", "")  # Combo is unchanged
+
+
+def _set_project(root, value):
+    path = config_file(root)
+    data = json.loads(path.read_text())
+    data["project"] = value
+    path.write_text(json.dumps(data))
+    return path
+
+
+def test_kicad_pro_project_is_read_and_exported_as_the_schematic(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    _set_project(root, "basic_R_divider.kicad_pro")
+    client = TestClient(create_app(root))
+    schematic = root / DIVIDER
+    schematic.with_name("basic_R_divider.src.cir").write_text(".title new\nR1 VCC /Vout 1k\nR2 /Vout 0 1k\nV1 VCC 0 DC 5\n.end\n")
+    assert client.get("/api/projects/netlist/status", params={"path": DIVIDER}).status_code == 200
+    assert client.get("/api/projects/netlist", params={"path": DIVIDER}).json()["available"] is True
+    assert client.post("/api/projects/netlist/export", json={"path": DIVIDER}).status_code == 200
+    assert calls.read_text().split()[-1].endswith("basic_R_divider.kicad_sch")
+
+
+def test_missing_project_schematic_is_an_invalid_config(root, client):
+    _set_project(root, "nope")
+    for response in (
+        client.get("/api/projects/netlist/status", params={"path": DIVIDER}),
+        client.post("/api/projects/netlist/export", json={"path": DIVIDER}),
+    ):
+        assert response.status_code == 422
+        assert "nope.kicad_sch" in response.json()["error"]
+
+
+def test_legacy_kicad_sch_project_is_kept_on_load_and_save(root, client):
+    path = _set_project(root, "basic_R_divider.kicad_sch")
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    config = loaded["config"]
+    assert config["project"] == "basic_R_divider.kicad_sch"
+    assert client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": config, "version": loaded["version"]}).status_code == 200
+    assert json.loads(path.read_text())["project"] == "basic_R_divider.kicad_sch"
+
+
+def test_saving_an_empty_project_is_refused(root, client):
+    loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    config = {**loaded["config"], "project": ""}
+    response = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": config, "version": loaded["version"]})
+    assert response.status_code == 422 and "non-empty project name" in response.json()["error"]
+    assert json.loads(config_file(root).read_text())["project"] != ""
