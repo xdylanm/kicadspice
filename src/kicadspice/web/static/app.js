@@ -11,9 +11,13 @@ import { deepLinkTarget, addressWithoutProject } from "./deeplink.js";
 import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical, tabPlacement, restoreTab } from "./workspace.js";
 import { createHistory, createEdits } from "./history.js";
+import { newPageId, configAction, resultAction, keepOnReload, pageState, sameState, HIDDEN_CLOSE_MS, HIDDEN_REPORT_MS, RECONNECT_MS } from "./sync.js";
+
+// This page's id for the live update stream and the server's page records; kept across reconnects.
+const pageId = newPageId();
 
 async function api(method, url, body) {
-  const options = { method, headers: {} };
+  const options = { method, headers: { "X-Kicadspice-Page": pageId } };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
@@ -938,19 +942,24 @@ const App = {
       try { listed = (await api("GET", "/api/projects/results" + query(selectedPath.value))).results; }
       catch (error) { if (live()) fail(error); return; }
       if (!live() || !config.value) return;
-      for (const [id, { result, study, state }] of Object.entries(listed || {})) {
+      for (const [id, entry] of Object.entries(listed || {})) {
         const loadedStudy = config.value.studies.find((s) => s.id === id);
         // A result kept from before the study's type changed does not belong to it.
-        if (!loadedStudy || loadedStudy.type !== study.type || results[id] || statusOf(id) === "running") continue;
-        const swept = !!result.sweep;
-        addResultTiles({ ...study, id }, swept);
-        results[id] = { ...result, ranWith: canonical(study) };
-        if (swept) {
-          results[id].sweep = { ...result.sweep, state: state || "running", done: 0, failed: 0, results: [] };
-          if (results[id].sweep.state === "running") statuses[id] = "running";
-          followSweep(id, result.sweep.sweep_id, live);  // one poll fills an ended sweep's points and status
-        } else statuses[id] = result.status === "ok" ? "ok" : "error";
+        if (!loadedStudy || loadedStudy.type !== entry.study.type || results[id] || statusOf(id) === "running") continue;
+        showResult(id, entry, live);
       }
+    }
+
+    // Show a latest-results entry for study `id` as if it had just run; a running sweep is followed.
+    function showResult(id, { result, study, state, run_id }, live) {
+      const swept = !!result.sweep;
+      addResultTiles({ ...study, id }, swept);
+      results[id] = { ...result, ranWith: canonical(study), run_id };
+      if (swept) {
+        results[id].sweep = { ...result.sweep, state: state || "running", done: 0, failed: 0, results: [] };
+        if (results[id].sweep.state === "running") statuses[id] = "running";
+        followSweep(id, result.sweep.sweep_id, live);  // one poll fills an ended sweep's points and status
+      } else statuses[id] = result.status === "ok" ? "ok" : "error";
     }
 
     // Polls a running sweep, appending its finished points to results[id].sweep, until it ends.
@@ -1021,7 +1030,150 @@ const App = {
       if (config.value) loadNetlist();
     });
     watch(selectedId, () => { closeTypeNotices(); sourceRowDrag.end(); copyPrompt.value = null; expandedSource.value = null; focusedSource.value = null; newSourceName.value = ""; cancelDescription(); });
+    // --- Live sync: follow changes made by other tabs, the MCP server and other programs -------------
+    // The server streams `config` and `result` events for the project this page shows (see sync.js for the
+    // decisions); this page tells the server which project and version it holds and whether it has unsaved edits.
+    const unsavedNow = () => dirty.value || editingDescription.value;
+    let source = null, streamOpen = false, lastReport = null;
+    let reconnectTimer = null, hiddenTimer = null, reportTimer = null;
+    let reloading = false, reloadAgain = false, removedNoted = false;
+
+    function reportState(force = false) {
+      const state = pageState({
+        project: config.value ? selectedPath.value : "", version: config.value ? version.value : null,
+        dirty: dirty.value, drafting: editingDescription.value,
+      });
+      if (!force && (!streamOpen || sameState(state, lastReport))) return;
+      lastReport = state;
+      api("PUT", `/api/pages/${pageId}`, state).catch(() => { lastReport = null; });  // the next report repairs it
+    }
+    watch(() => [config.value ? selectedPath.value : "", config.value ? version.value : null, unsavedNow()], () => reportState());
+
+    // Reload the config after an outside change, keeping the selection, tabs, tiles, results and runs.
+    function refreshConfig(loaded) {
+      const before = config.value.studies;
+      analysisMemory = {}; closeTypeNotices();
+      config.value = loaded.config;
+      if (!Array.isArray(config.value.studies)) config.value.studies = [];
+      resetUndo();
+      version.value = loaded.version;
+      snapshot.value = JSON.stringify(loaded.config);
+      conflict.value = false;
+      removedNoted = false;
+      const { drop } = keepOnReload(before, config.value.studies);
+      const present = new Set(config.value.studies.map((s) => s.id));
+      for (const id of drop) {
+        checked.delete(id); delete statuses[id]; delete results[id]; sweepsInFlight.delete(id);
+        if (present.has(id)) layout.value.trees[id] = null;  // its type changed: its tiles do not apply
+      }
+      if (!present.has(selectedId.value)) selectedId.value = config.value.studies.length ? config.value.studies[0].id : null;
+      loadNetlist();
+    }
+
+    async function reloadQuietly() {
+      if (reloading) { reloadAgain = true; return; }
+      reloading = true;
+      try {
+        do {
+          reloadAgain = false;
+          const path = selectedPath.value;
+          const loaded = await api("GET", "/api/projects/config" + query(path));
+          if (path !== selectedPath.value || !config.value || loaded.version === version.value) continue;
+          if (unsavedNow()) { conflict.value = true; continue; }  // edits began while loading
+          refreshConfig(loaded);
+          showUndoMessage("Config reloaded: changed on disk");
+        } while (reloadAgain);
+      } catch (error) { fail(error); } finally { reloading = false; }
+    }
+
+    function onConfig(event) {
+      if (!config.value) return;
+      const action = configAction({ event, pageId, project: selectedPath.value, version: version.value, unsaved: unsavedNow() });
+      if (action === "reload") reloadQuietly();
+      else if (action === "conflict") conflict.value = true;
+      else if (action === "removed" && !removedNoted) {
+        removedNoted = true;
+        message.value = `${selectedPath.value.replace(/\.kicad_sch$/, ".json")} no longer exists on disk.`; messageKind.value = "error";
+      }
+    }
+
+    // Show the entry for event.study when it is a new result for a study this page has.
+    function applyResult(event, entry) {
+      const id = event.study;
+      const study = config.value && config.value.studies.find((s) => s.id === id);
+      const shown = results[id];
+      const action = resultAction({
+        event, pageId, project: selectedPath.value, entry,
+        shown: shown ? { run_id: shown.run_id || (shown.sweep && shown.sweep.sweep_id) } : null,
+        studyType: study ? study.type : null, running: statusOf(id) === "running",
+      });
+      if (action !== "show") return;
+      const generation = runGeneration;
+      delete results[id]; delete statuses[id];
+      showResult(id, entry, () => generation === runGeneration);
+    }
+
+    async function fetchResults() {
+      const path = selectedPath.value;
+      const listed = (await api("GET", "/api/projects/results" + query(path))).results || {};
+      return path === selectedPath.value && config.value ? listed : null;
+    }
+    async function onResult(event) {
+      if (!config.value || event.project !== selectedPath.value) return;
+      try {
+        const listed = await fetchResults();
+        if (listed) applyResult(event, listed[event.study]);
+      } catch { /* the next event or reconnect catches up */ }
+    }
+
+    // After a (re)connection, catch up on what happened while no stream was open.
+    async function recheck() {
+      if (!config.value) return;
+      const path = selectedPath.value;
+      try {
+        let loaded = null;
+        try { loaded = await api("GET", "/api/projects/config" + query(path)); }
+        catch (error) { if (error.status !== 404) throw error; }
+        if (path !== selectedPath.value || !config.value) return;
+        onConfig({ project: path, version: loaded ? loaded.version : null, origin: null });
+        const listed = await fetchResults();
+        if (!listed) return;
+        for (const [study, entry] of Object.entries(listed)) applyResult({ project: path, study, run_id: entry.run_id, origin: null }, entry);
+      } catch { /* the next connection tries again */ }
+    }
+
+    function closeEvents() {
+      streamOpen = false;
+      if (source) { source.close(); source = null; }
+    }
+    function connectEvents() {
+      clearTimeout(reconnectTimer); reconnectTimer = null;
+      closeEvents();
+      const stream = source = new EventSource(`/api/events?page=${pageId}`);
+      stream.addEventListener("hello", () => { streamOpen = true; reportState(true); recheck(); });
+      stream.addEventListener("config", (e) => onConfig(JSON.parse(e.data)));
+      stream.addEventListener("result", (e) => onResult(JSON.parse(e.data)));
+      stream.addEventListener("error", () => {
+        streamOpen = false;  // the browser retries by itself unless the server refused the stream
+        if (stream.readyState === EventSource.CLOSED && source === stream) reconnectTimer = setTimeout(connectEvents, RECONNECT_MS);
+      });
+    }
+    // A tab hidden for a while gives up its stream (browsers allow few per server) and keeps its record alive.
+    document.addEventListener("visibilitychange", () => {
+      if (visible()) {
+        clearTimeout(hiddenTimer); clearInterval(reportTimer); hiddenTimer = reportTimer = null;
+        if (!source) connectEvents();
+      } else if (!hiddenTimer) {
+        hiddenTimer = setTimeout(() => {
+          clearTimeout(reconnectTimer); reconnectTimer = null; closeEvents();
+          reportTimer = setInterval(() => reportState(true), HIDDEN_REPORT_MS);
+        }, HIDDEN_CLOSE_MS);
+      }
+    });
+    window.addEventListener("pagehide", () => { navigator.sendBeacon(`/api/pages/${pageId}/close`); });
+
     onMounted(async () => {
+      connectEvents();
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
       // A `?project=` link (from `kicadspice ui`) opens that project, then leaves the address clean.

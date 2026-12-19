@@ -1023,7 +1023,7 @@ def serve(root: str, port: int) -> int:
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 1
-    server = uvicorn.Server(uvicorn.Config(app, host=LOOPBACK, port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host=LOOPBACK, port=port, log_level="warning", timeout_graceful_shutdown=3))
     app.state.server = server
     resolved = root_path.resolve()
     finished = threading.Event()

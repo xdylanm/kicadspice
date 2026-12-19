@@ -466,6 +466,20 @@ def _as_ran(study: dict[str, Any]) -> dict[str, Any]:
     return study
 
 
+def project_key(root: Path, relative: str) -> str:
+    """The project's root-relative posix schematic path, the form that names it in results and events."""
+    return _schematic(root, relative, must_exist=False).relative_to(root.resolve()).as_posix()
+
+
+def config_version(root: Path, project: str) -> str | None:
+    """The project's config version, or None when the config file does not exist."""
+    config_path = _config_path(_schematic(root, project, must_exist=False))
+    try:
+        return version_of(config_path)
+    except FileNotFoundError:
+        return None
+
+
 def project_results(root: Path, relative: str, runs: RunStore) -> dict[str, Any]:
     """The project's latest result per study, as kept by ``run_project_study``."""
     schematic = _schematic(root, relative)

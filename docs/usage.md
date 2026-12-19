@@ -1236,6 +1236,21 @@ In the UI:
    **Overwrite**. Running saves unsaved edits first, so a run always uses the
    file on disk.
 
+   **Live updates.** An open page follows changes made elsewhere: a save in
+   another tab, an agent using the MCP server, or any program writing the
+   config file (an editor, `git checkout`). With no unsaved edits the page
+   reloads the config quietly within about a second, keeping the selected
+   study, tabs, tiles, results and runs, and shows "Config reloaded: changed on
+   disk"; the undo history is cleared, as on Reload. With unsaved edits the page
+   keeps them and shows the **Reload** / **Overwrite** banner at once, instead
+   of when you press Save. Results of runs started in another tab or by an
+   agent appear as if you had run them (a running sweep is followed). Your own
+   saves and runs never trigger any of this. After a server restart the page
+   reconnects and catches up; a tab hidden for 30 s closes its connection and
+   catches up when shown again. Browsers allow about six connections per server
+   across all tabs, so keep fewer than six kicadspice windows visible at once.
+   Runs of `kicadspice run` on the command line are not shown.
+
    **Undo and redo.** Every change to the config is a step, and **Ctrl+Z**
    (Cmd+Z on macOS) undoes the latest one; **Ctrl+Shift+Z** or **Ctrl+Y**
    (Cmd+Shift+Z) redoes it. Steps are undone in the order they were made,

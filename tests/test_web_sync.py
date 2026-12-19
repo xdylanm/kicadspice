@@ -1,0 +1,85 @@
+"""The pure live-sync decisions in static/sync.js."""
+
+import json
+
+from tests.test_web_family import _node
+
+ME = "mypage0000000001"
+
+
+def _config_action(tmp_path, **cases):
+    body = "".join(f"out[{json.dumps(name)}] = M.configAction({json.dumps(args)});\n" for name, args in cases.items())
+    return _node(tmp_path, body, "sync.js")
+
+
+def _held(**extra):
+    return {"pageId": ME, "project": "a.kicad_sch", "version": "1", "unsaved": False, **extra}
+
+
+def _event(**extra):
+    return {"project": "a.kicad_sch", "version": "2", "origin": None, **extra}
+
+
+def test_config_actions(tmp_path):
+    out = _config_action(
+        tmp_path,
+        reload={"event": _event(), **_held()},
+        conflict={"event": _event(), **_held(unsaved=True)},
+        own={"event": _event(origin=ME), **_held()},
+        same={"event": _event(version="1"), **_held()},
+        removed={"event": _event(version=None), **_held()},
+        removed_dirty={"event": _event(version=None), **_held(unsaved=True)},
+        other_project={"event": _event(project="b.kicad_sch"), **_held()},
+        other_origin={"event": _event(origin="someoneelse0001"), **_held()},
+    )
+    assert out == {"reload": "reload", "conflict": "conflict", "own": "ignore", "same": "ignore", "removed": "removed",
+                   "removed_dirty": "removed", "other_project": "ignore", "other_origin": "reload"}
+
+
+RESULT = {"event": {"project": "a.kicad_sch", "study": "s", "run_id": "r2", "origin": None}, "pageId": ME,
+          "project": "a.kicad_sch", "entry": {"run_id": "r2", "study": {"type": "ac"}}, "shown": None,
+          "studyType": "ac", "running": False}
+
+
+def test_result_actions(tmp_path):
+    cases = {
+        "show": {},
+        "replaces": {"shown": {"run_id": "r1"}},
+        "same_run": {"shown": {"run_id": "r2"}},
+        "no_study": {"studyType": None},
+        "other_type": {"studyType": "tran"},
+        "running": {"running": True},
+        "no_entry": {"entry": None},
+        "newer_run_exists": {"entry": {"run_id": "r3", "study": {"type": "ac"}}},
+        "own": {"event": {**RESULT["event"], "origin": ME}},
+        "other_project": {"project": "b.kicad_sch"},
+    }
+    body = "".join(f"out[{json.dumps(n)}] = M.resultAction({json.dumps({**RESULT, **c})});\n" for n, c in cases.items())
+    out = _node(tmp_path, body, "sync.js")
+    assert {k for k, v in out.items() if v == "show"} == {"show", "replaces"}
+
+
+def test_keep_on_reload(tmp_path):
+    out = _node(tmp_path, """
+out.r = M.keepOnReload([{id:"a",type:"op"},{id:"b",type:"tran"},{id:"c",type:"ac"}], [{id:"a",type:"op"},{id:"b",type:"ac"},{id:"d",type:"ac"}]);
+""", "sync.js")
+    assert out["r"] == {"keep": ["a"], "drop": ["b", "c"]}
+
+
+def test_page_state(tmp_path):
+    out = _node(tmp_path, """
+out.clean = M.pageState({ project: "a.kicad_sch", version: "3", dirty: false, drafting: false });
+out.dirty = M.pageState({ project: "a.kicad_sch", version: "3", dirty: true, drafting: false });
+out.drafting = M.pageState({ project: "a.kicad_sch", version: "3", dirty: false, drafting: true });
+out.none = M.pageState({ project: "", version: null, dirty: true, drafting: false });
+out.unloaded = M.pageState({ project: "a.kicad_sch", version: null, dirty: false, drafting: false });
+out.same = M.sameState(out.clean, { ...out.clean });
+out.differs = M.sameState(out.clean, out.dirty);
+out.id = M.newPageId();
+out.ids = M.newPageId() !== M.newPageId();
+""", "sync.js")
+    assert out["clean"] == {"project": "a.kicad_sch", "version": "3", "unsaved": False}
+    assert out["dirty"]["unsaved"] and out["drafting"]["unsaved"]
+    assert out["none"] == out["unloaded"] == {"project": None, "version": None, "unsaved": False}
+    assert out["same"] and not out["differs"] and out["ids"]
+    assert len(out["id"]) == 16 and out["id"].isalnum()

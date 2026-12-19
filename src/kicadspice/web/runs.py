@@ -345,6 +345,7 @@ class Latest:
     run: "Run | AcRun | SweepJob | None"
     response: dict[str, Any] | None = None
     study: dict[str, Any] | None = None
+    run_id: str | None = None  # identifies this result: the run's or sweep's id, else one assigned by ``record``
 
 
 def _identity(run: "Run | AcRun | SweepJob | None") -> str | None:
@@ -421,7 +422,7 @@ class RunStore:
     def _keep(self, key: tuple[str, str], run: "Run | AcRun") -> None:
         with self._lock:
             self._drop(self._latest.pop(key, None))
-            self._latest[key] = Latest(run)
+            self._latest[key] = Latest(run, run_id=run.run_id)
             self._by_id[run.run_id] = run
 
     # --- sweeps -----------------------------------------------------------------------------------
@@ -441,7 +442,7 @@ class RunStore:
                 raise StudyRunning(f"Study {key[1]!r} is still running; cancel it or wait for it to finish.")
             self._drop(self._latest.pop(key, None))
             job.directory.mkdir(parents=True)
-            self._latest[key] = Latest(job, job.head(), job.study)
+            self._latest[key] = Latest(job, job.head(), job.study, job.sweep_id)
             self._sweeps[sweep_id] = job
             self._running[key] = job
         job.thread = threading.Thread(target=self._run_sweep, args=(job, netlist_path, simulator),
@@ -685,20 +686,28 @@ class RunStore:
                 entry = self._latest.get(key)
                 if entry is None or _identity(entry.run) != ident:
                     return False
-                entry.response, entry.study = copy.deepcopy(response), copy.deepcopy(study)
+                entry.response, entry.study, entry.run_id = copy.deepcopy(response), copy.deepcopy(study), ident
             else:
                 self._drop(self._latest.pop(key, None))
-                self._latest[key] = Latest(None, copy.deepcopy(response), copy.deepcopy(study))
+                self._latest[key] = Latest(None, copy.deepcopy(response), copy.deepcopy(study), self.new_run_id())
         return True
 
+    def result_id(self, key: tuple[str, str]) -> str | None:
+        """The ``run_id`` of the study's latest recorded result, or None when it has none."""
+        with self._lock:
+            entry = self._latest.get(key)
+            return None if entry is None or entry.response is None else entry.run_id
+
     def results(self, project: str) -> dict[str, dict[str, Any]]:
-        """The project's latest results by study id: ``{"result", "study", "state"?}`` (state for sweeps)."""
+        """The project's latest results by study id: ``{"result", "study", "run_id", "state"?}`` (state for sweeps)."""
         out: dict[str, dict[str, Any]] = {}
         with self._lock:
             for (owner, study_id), entry in self._latest.items():
                 if owner != project or entry.response is None:
                     continue
-                item: dict[str, Any] = {"result": copy.deepcopy(entry.response), "study": copy.deepcopy(entry.study)}
+                item: dict[str, Any] = {
+                    "result": copy.deepcopy(entry.response), "study": copy.deepcopy(entry.study), "run_id": entry.run_id,
+                }
                 if isinstance(entry.run, SweepJob):
                     item["state"] = entry.run.state
                 out[study_id] = item

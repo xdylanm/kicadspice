@@ -1,5 +1,6 @@
 """FastAPI app: a thin JSON API over the project operations, plus the static browser UI."""
 
+import asyncio
 import atexit
 import hmac
 import threading
@@ -9,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -18,7 +19,7 @@ from kicadspice.harness import netlistmod_ready, stimulus_functions_json
 from kicadspice.kicad import kicad_cli_info
 from kicadspice.preview import PreviewError, preview_stimulus
 from kicadspice.simulator import compatibility_json
-from kicadspice.web import projects, runs
+from kicadspice.web import events, projects, runs
 
 STATIC_DIR = Path(__file__).parent / "static"
 KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
@@ -106,6 +107,22 @@ class RunBody(BaseModel):
     study_id: str
     force: bool = False  # run a sweep of more than the point limit
     nominal: bool = False  # run a swept study once at its parameters
+
+
+class PageBody(BaseModel):
+    project: str | None = None
+    version: str | None = None
+    unsaved: bool = False
+
+
+WATCH_SECONDS = 1.0  # between checks of the shown configs for outside edits
+PING_SECONDS = 15.0  # between comment lines on an idle event stream
+STREAM_POLL = 0.5  # how often a stream looks for shutdown and disconnects
+
+
+def _page_header(value: str | None) -> str | None:
+    """The page named by ``X-Kicadspice-Page``, or None when absent or malformed."""
+    return value if events.valid_page_id(value) else None
 
 
 class Gate(BaseModel):
@@ -207,17 +224,31 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     store = runs.RunStore(runs.create_scratch(root))
     atexit.register(store.close)
 
+    hub = events.EventHub(lambda project: projects.config_version(root, project))
+
+    async def watch() -> None:
+        while True:
+            await asyncio.sleep(WATCH_SECONDS)
+            await asyncio.to_thread(hub.check)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # netlistmod builds its grammar on first use (~10 s); do it now so the first preview or
         # save does not wait for it.
         threading.Thread(target=netlistmod_ready, daemon=True).start()
-        yield
-        store.close()
+        hub.loop = asyncio.get_running_loop()
+        watcher = asyncio.create_task(watch())
+        try:
+            yield
+        finally:
+            watcher.cancel()
+            hub.close()
+            store.close()
 
     app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.runs = store
     app.add_middleware(LocalOnlyMiddleware)
+    app.state.events = hub
 
     @app.exception_handler(projects.ProjectError)
     def _project_error(_: Request, error: projects.ProjectError) -> JSONResponse:
@@ -261,8 +292,12 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         return projects.load_project_config(root, path)
 
     @app.put("/api/projects/config", dependencies=[Depends(netlistmod_ready)])
-    def put_config(path: str, body: SaveBody) -> dict[str, str]:
-        return projects.save_project_config(root, path, body.config, body.version, body.overwrite)
+    def put_config(
+        path: str, body: SaveBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")
+    ) -> dict[str, Any]:
+        saved = projects.save_project_config(root, path, body.config, body.version, body.overwrite)
+        unsaved = hub.notify_config(projects.project_key(root, path), saved["version"], _page_header(page))
+        return {**saved, "unsaved_pages": unsaved}
 
     @app.get("/api/projects/netlist", dependencies=[Depends(netlistmod_ready)])
     def get_netlist(path: str, sheet: str | None = None) -> dict[str, Any]:
@@ -294,12 +329,78 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
             raise
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
-    def run(body: RunBody) -> dict[str, Any]:
-        return projects.run_project_study(root, body.path, body.study_id, store, body.force, body.nominal)
+    def run(body: RunBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")) -> dict[str, Any]:
+        response = projects.run_project_study(root, body.path, body.study_id, store, body.force, body.nominal)
+        key = (projects.project_key(root, body.path), body.study_id)
+        run_id = store.result_id(key)
+        sweep = response.get("sweep")
+        ident = response.get("run_id") or (sweep.get("sweep_id") if isinstance(sweep, dict) else None)
+        # Sent only for a result that was kept: not when a newer run of the study replaced it already.
+        if run_id is not None and ident in (None, run_id):
+            hub.publish_result(key[0], key[1], run_id, _page_header(page))
+        return response
 
     @app.get("/api/projects/results")
     def results(path: str) -> dict[str, Any]:
         return projects.project_results(root, path, store)
+
+    @app.get("/api/events")
+    async def event_stream(request: Request, page: str = "") -> StreamingResponse:
+        if not events.valid_page_id(page):
+            raise projects.BadRequest("A page id of 8 to 64 letters, digits, '-' or '_' is required (page=...).")
+
+        def stopping() -> bool:
+            server = getattr(app.state, "server", None)
+            return hub.closed or (server is not None and server.should_exit)
+
+        async def frames() -> AsyncIterator[str]:
+            queue: asyncio.Queue[str | None] = asyncio.Queue()
+            hub.attach(page, queue)
+            try:
+                yield "retry: 2000\n\n" + events.frame("hello", {"page_id": page})
+                quiet = 0.0
+                while not stopping():
+                    try:
+                        item = await asyncio.wait_for(queue.get(), STREAM_POLL)
+                    except asyncio.TimeoutError:
+                        if await request.is_disconnected():
+                            return
+                        quiet += STREAM_POLL
+                        if quiet >= PING_SECONDS:
+                            quiet = 0.0
+                            yield ": ping\n\n"
+                        continue
+                    if item is events.CLOSED:
+                        return
+                    quiet = 0.0
+                    yield item
+            finally:
+                hub.detach(page, queue)
+
+        return StreamingResponse(
+            frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
+
+    def _page_id(page_id: str) -> str:
+        if not events.valid_page_id(page_id):
+            raise projects.BadRequest("A page id of 8 to 64 letters, digits, '-' or '_' is required.")
+        return page_id
+
+    @app.put("/api/pages/{page_id}")
+    def put_page(page_id: str, body: PageBody) -> dict[str, str]:
+        project = projects.project_key(root, body.project) if body.project else None
+        hub.report(_page_id(page_id), project, body.version, body.unsaved)
+        return {"status": "ok"}
+
+    @app.delete("/api/pages/{page_id}")
+    @app.post("/api/pages/{page_id}/close")
+    def close_page(page_id: str) -> dict[str, str]:
+        hub.forget(_page_id(page_id))
+        return {"status": "ok"}
+
+    @app.get("/api/pages")
+    def list_pages() -> list[dict[str, Any]]:
+        return hub.pages()
 
     @app.get("/api/sweeps/{sweep_id}")
     def sweep_progress(sweep_id: str, since: int = Query(default=0, ge=0)) -> dict[str, Any]:
