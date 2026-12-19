@@ -2,6 +2,8 @@
 
 import asyncio
 import atexit
+import contextlib
+import logging
 import hmac
 import threading
 import time
@@ -229,7 +231,10 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     async def watch() -> None:
         while True:
             await asyncio.sleep(WATCH_SECONDS)
-            await asyncio.to_thread(hub.check)
+            try:
+                await asyncio.to_thread(hub.check)
+            except Exception:  # one failed tick must not end change detection
+                logging.getLogger(__name__).exception("Checking configs for outside changes failed")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -242,6 +247,8 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
             yield
         finally:
             watcher.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher
             hub.close()
             store.close()
 
@@ -295,8 +302,9 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     def put_config(
         path: str, body: SaveBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")
     ) -> dict[str, Any]:
-        saved = projects.save_project_config(root, path, body.config, body.version, body.overwrite)
-        unsaved = hub.notify_config(projects.project_key(root, path), saved["version"], _page_header(page))
+        with hub.saving():
+            saved = projects.save_project_config(root, path, body.config, body.version, body.overwrite)
+            unsaved = hub.notify_config(projects.project_key(root, path), saved["version"], _page_header(page))
         return {**saved, "unsaved_pages": unsaved}
 
     @app.get("/api/projects/netlist", dependencies=[Depends(netlistmod_ready)])

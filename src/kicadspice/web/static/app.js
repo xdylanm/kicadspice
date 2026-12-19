@@ -954,7 +954,7 @@ const App = {
     function showResult(id, { result, study, state, run_id }, live) {
       const swept = !!result.sweep;
       addResultTiles({ ...study, id }, swept);
-      results[id] = { ...result, ranWith: canonical(study), run_id };
+      results[id] = { ...result, ranWith: canonical(study), result_id: run_id };
       if (swept) {
         results[id].sweep = { ...result.sweep, state: state || "running", done: 0, failed: 0, results: [] };
         if (results[id].sweep.state === "running") statuses[id] = "running";
@@ -1066,7 +1066,13 @@ const App = {
         checked.delete(id); delete statuses[id]; delete results[id]; sweepsInFlight.delete(id);
         if (present.has(id)) layout.value.trees[id] = null;  // its type changed: its tiles do not apply
       }
-      if (!present.has(selectedId.value)) selectedId.value = config.value.studies.length ? config.value.studies[0].id : null;
+      if (!present.has(selectedId.value)) {
+        // As loading does: the active tab's study while it is in the config, else the first.
+        syncTabs(layout.value, config.value.studies);
+        const active = activeTabOf(layout.value);
+        selectedId.value = present.has(active) ? active : config.value.studies.length ? config.value.studies[0].id : null;
+        if (selectedId.value) showTab(layout.value, selectedId.value);
+      }
       loadNetlist();
     }
 
@@ -1104,7 +1110,7 @@ const App = {
       const shown = results[id];
       const action = resultAction({
         event, pageId, project: selectedPath.value, entry,
-        shown: shown ? { run_id: shown.run_id || (shown.sweep && shown.sweep.sweep_id) } : null,
+        shown: shown ? { run_id: shown.result_id } : null,
         studyType: study ? study.type : null, running: statusOf(id) === "running",
       });
       if (action !== "show") return;
@@ -1159,21 +1165,26 @@ const App = {
       });
     }
     // A tab hidden for a while gives up its stream (browsers allow few per server) and keeps its record alive.
+    function startHiddenTimer() {
+      if (hiddenTimer) return;
+      hiddenTimer = setTimeout(() => {
+        clearTimeout(reconnectTimer); reconnectTimer = null; closeEvents();
+        reportTimer = setInterval(() => reportState(true), HIDDEN_REPORT_MS);
+      }, HIDDEN_CLOSE_MS);
+    }
     document.addEventListener("visibilitychange", () => {
       if (visible()) {
         clearTimeout(hiddenTimer); clearInterval(reportTimer); hiddenTimer = reportTimer = null;
         if (!source) connectEvents();
-      } else if (!hiddenTimer) {
-        hiddenTimer = setTimeout(() => {
-          clearTimeout(reconnectTimer); reconnectTimer = null; closeEvents();
-          reportTimer = setInterval(() => reportState(true), HIDDEN_REPORT_MS);
-        }, HIDDEN_CLOSE_MS);
-      }
+      } else startHiddenTimer();
     });
     window.addEventListener("pagehide", () => { navigator.sendBeacon(`/api/pages/${pageId}/close`); });
+    // Restored from the back/forward cache: the stream was closed while away and the server forgot the page.
+    window.addEventListener("pageshow", (event) => { if (event.persisted && visible()) { lastReport = null; connectEvents(); } });
 
     onMounted(async () => {
       connectEvents();
+      if (!visible()) startHiddenTimer();
       try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
       // A `?project=` link (from `kicadspice ui`) opens that project, then leaves the address clean.

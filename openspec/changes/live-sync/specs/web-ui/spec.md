@@ -218,6 +218,8 @@ A request for a project's latest results SHALL return one entry per study that h
 - `study`: the study as it was when the run started;
 - `run_id`: an identifier of this result, different for every kept result: the `run_id` of a `tran` or `ac` run, the `sweep_id` of a sweep, and an identifier the server assigns for any other result.
 
+A run request that keeps its result SHALL return, with the response described above, a `result_id` equal to that entry's `run_id`, and the entry's `result` SHALL include it, so the page that ran the study can recognise its own result among later ones.
+
 For a sweep, the entry SHALL also give the sweep's current `state` (`running`, `done`, `cancelled` or `error`). Its points SHALL be read through the sweep's progress request.
 
 The results SHALL hold only studies of the requested project. A project with no kept results SHALL return an empty set. A `tran` or `ac` result's `run_id`, and a sweep's `sweep_id`, SHALL work with the run and sweep requests as they did when the run returned them.
@@ -237,6 +239,10 @@ The results SHALL hold only studies of the requested project. A project with no 
 #### Scenario: Other projects left out
 - **WHEN** studies of projects `p` and `q` have run, and `p`'s latest results are requested
 - **THEN** only `p`'s studies are listed
+
+#### Scenario: Run response names its result
+- **WHEN** `op` study `a` runs and the latest results are then requested
+- **THEN** the run response's `result_id` equals the `run_id` of `a`'s entry
 
 #### Scenario: Result identifiers
 - **WHEN** `op` study `a` runs twice and `tran` study `b` runs once

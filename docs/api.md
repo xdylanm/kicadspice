@@ -173,7 +173,8 @@ project's studies that has one, the latest result the server holds, so a page
 can show results again after a reload. `result` is what the run request
 returned: the `op` values, the `tran`/`ac` summary, the error, or for a sweep the
 start response above. `study` is the study as it ran, with `probes` in the
-object form that `config` returns. `run_id` identifies this result and is new for
+object form that `config` returns. `run_id` identifies this result (the run request's response carries it as
+`result_id`, so a page can recognise its own result) and is new for
 every kept result: a `tran`/`ac` run's `run_id`, a sweep's `sweep_id`, else one the
 server assigns (live updates, below). A sweep's entry adds its current `state`;
 read its points with `GET /api/sweeps/{sweep_id}`. A project with no results

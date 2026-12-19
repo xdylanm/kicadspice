@@ -54,6 +54,9 @@ class EventHub:
         self._current_version = current_version
         self._clock = clock
         self._lock = threading.Lock()
+        # Held while a version is read and the pages are compared with it, so a save (which writes, then
+        # notifies) and the watcher or a page report cannot interleave and send an old version.
+        self._order = threading.RLock()
         self._pages: dict[str, PageRecord] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
         self.closed = False
@@ -67,17 +70,22 @@ class EventHub:
         record.last_seen = self._clock()
         return record
 
+    def saving(self) -> "threading.RLock":
+        """A context manager around reading a config's version and notifying pages of it."""
+        return self._order
+
     def report(self, page_id: str, project: str | None, version: str | None, unsaved: bool) -> None:
         """Record a page's state; a version that is already stale is sent a ``config`` event at once."""
         with self._lock:
             record = self._record(page_id)
             record.project, record.version, record.unsaved = project, version, bool(unsaved)
         if project is not None:
-            try:
-                current = self._current_version(project)
-            except Exception:
-                return
-            self.notify_config(project, current)
+            with self._order:
+                try:
+                    current = self._current_version(project)
+                except Exception:
+                    return
+                self.notify_config(project, current)
 
     def forget(self, page_id: str) -> None:
         with self._lock:
@@ -166,11 +174,12 @@ class EventHub:
     def check(self) -> None:
         """One watcher tick: compare each shown project's config with the pages' versions, drop old records."""
         for project in self.shown_projects():
-            try:
-                current = self._current_version(project)
-            except Exception:
-                continue
-            self.notify_config(project, current)
+            with self._order:
+                try:
+                    current = self._current_version(project)
+                except Exception:
+                    continue
+                self.notify_config(project, current)
         now = self._clock()
         with self._lock:
             for page_id in [p for p, r in self._pages.items() if r.queue is None and now - r.last_seen > PAGE_EXPIRY]:

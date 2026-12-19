@@ -45,7 +45,7 @@ def test_result_actions(tmp_path):
     cases = {
         "show": {},
         "replaces": {"shown": {"run_id": "r1"}},
-        "same_run": {"shown": {"run_id": "r2"}},
+        "same_run": {"shown": {"run_id": "r2"}},  # also the page's own run: its result_id is the entry's run_id
         "no_study": {"studyType": None},
         "other_type": {"studyType": "tran"},
         "running": {"running": True},
