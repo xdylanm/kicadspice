@@ -195,6 +195,27 @@ out.calls = r.calls;
     ]
 
 
+def test_catalogue_not_loaded_or_entry_missing(tmp_path):
+    out = run(tmp_path, """
+const r = rig();
+const t = (await act(r, "add_tile", "step", { traces: [{ probe: "/out" }] })).tile;
+r.ctx.catalogue = [];
+out.empty = await act(r, "fit", t);
+out.unknown = await act(r, "zoom_in", t);
+r.ctx.catalogue = undefined;
+out.undef = await act(r, "select_study", "step");
+// an entry that does not check its target (as a missing one once did) must not crash a tile action
+r.ctx.catalogue = [{ name: "close_tile", target: "workspace" }, { name: "add_trace", target: "workspace" }];
+out.close = await act(r, "close_tile", "nope");
+out.trace = await act(r, "add_trace", "nope", { probe: "/out" });
+out.tiles = W.allTiles(r.layout.trees.step).length;
+""")
+    assert out["empty"] == {"status": "error", "message": "action catalogue unavailable"} == out["undef"]
+    assert out["unknown"]["status"] == "error"
+    assert out["close"] == {"status": "not_found", "message": "no tile nope"} == out["trace"]
+    assert out["tiles"] == 1
+
+
 def test_view_of_values_and_background_tabs(tmp_path):
     out = run(tmp_path, """
 const r = rig();

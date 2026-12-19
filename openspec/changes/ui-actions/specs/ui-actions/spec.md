@@ -92,8 +92,8 @@ When no page record shows the project and `wait_for_page` is a number of seconds
 A page record that shows the project but has no open stream (a tab hidden for more than 30 seconds) SHALL be queued an action whose `delivery` is `all`, and listed in the answer with status `queued`. The queued actions SHALL be sent to the page, in the order they were posted, right after the `hello` event when its stream opens again, and the page SHALL apply them as on arrival. A page's queue SHALL hold at most 50 actions, dropping the oldest, and SHALL be dropped with the page's record. Actions with `delivery` `one` SHALL NOT be queued: when no page showing the project has an open stream, the answer SHALL list each background page with status `refused` and a message saying the page is in a background tab.
 
 #### Scenario: Hidden tab catches up
-- **WHEN** page `p1` shows `a.kicad_sch` in a tab hidden long enough to close its stream, and a client posts `add_tile` and then `set_ac_units` for the new tile
-- **THEN** both answers list `p1` as `queued`, and when the user shows the tab the page adds the tile and then sets its units
+- **WHEN** page `p1` shows `a.kicad_sch` in a tab hidden long enough to close its stream, and a client posts `add_tile` and then `select_study`
+- **THEN** both answers list `p1` as `queued` (a queued `add_tile` returns no tile id), and when the user shows the tab the page applies both in order; the client then calls `/api/ui/state` to learn the new tile's id
 
 #### Scenario: No run in a background tab
 - **WHEN** the only page showing `a.kicad_sch` is a background tab and a client posts `run`

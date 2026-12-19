@@ -176,7 +176,7 @@ class UiActionBody(BaseModel):
     action: str
     study: str | None = None
     tile: str | None = None
-    params: dict[str, Any] | None = None
+    params: Any = None  # checked by ui_actions.validate (an object)
     wait_for_page: float | None = None
 
 
@@ -185,6 +185,7 @@ class UiStateBody(BaseModel):
 
 
 MAX_REPLY_BYTES = 262144
+REPLY_STATUSES = ("applied", "not_found", "refused", "error")
 
 
 class PreviewBody(BaseModel):
@@ -437,7 +438,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         if wait is not None and not 0 <= wait <= events.WAIT_FOR_PAGE_MAX:
             raise projects.BadRequest(f"wait_for_page must be between 0 and {events.WAIT_FOR_PAGE_MAX:g} seconds.")
         action = {"action": body.action, "study": body.study or None, "tile": body.tile or None,
-                  "params": body.params or {}}
+                  "params": {} if body.params is None else body.params}
         return hub.send_action(project, action, entry["delivery"], wait)
 
     @app.post("/api/ui/state")
@@ -456,6 +457,8 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
             body = None
         if page_id is None or not isinstance(body, dict) or not isinstance(body.get("status"), str):
             raise projects.BadRequest("A reply needs the X-Kicadspice-Page header and a JSON body with a status.")
+        if body["status"] not in REPLY_STATUSES:
+            raise projects.BadRequest(f"A reply's status must be one of {', '.join(REPLY_STATUSES)}.")
         if not hub.reply(request_id, page_id, body):
             raise HTTPException(status_code=404, detail="No such request for this page.")
         return {"status": "ok"}

@@ -1182,9 +1182,9 @@ const GATE_STATS = [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mea
 
 // The plot of one waveform tile. It owns the uPlot instance, its value-axis state and data
 // fetching; the time range belongs to the x-group (`view.x`) and changes go through `x-range`.
-// The tile's traces, their hidden flags and its selection belong to the tile; chip actions are
-// emitted (select-trace, toggle-trace, remove-trace with the trace's index, and chip-down with the
-// index and the pointer event, for dragging a trace). While its tab is hidden (`shown` false) it
+// The tile's traces, their hidden flags and its selection belong to the tile; chip buttons call the page's
+// actions (show/hide, remove, magnitude/phase) and select-trace and chip-down (the trace's index and
+// the pointer event, for dragging a trace) are emitted. While its tab is hidden (`shown` false) it
 // does not fetch: what it would have fetched is marked pending and fetched once it is shown.
 const WaveformPlot = {
   components: { AngleSign, Icon },

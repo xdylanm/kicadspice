@@ -1,7 +1,7 @@
 """Every control marked `data-action` names a catalogue action and calls it; every action has a control.
 
 The templates are read as text (no browser): each element with a `data-action` attribute is found,
-and its opening tag must call `act(` with each of the names it is marked with. A catalogue action
+and one of its event handler attributes (`@click`, `@change`, `@input`, `@select`, `v-on:`) must call `act(` with each of the names it is marked with. A catalogue action
 with no marked element needs an `agent_only` reason.
 """
 
@@ -12,6 +12,7 @@ from kicadspice import ui_actions
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "kicadspice" / "web" / "static"
 TEMPLATE = re.compile(r"\btemplate:\s*`")
+HANDLER = re.compile(r'(?:@[\w.:-]+|v-on:[\w.:-]+)="([^"]*)"')
 MARK = re.compile(r'\bdata-action="([^"]*)"')
 
 
@@ -59,7 +60,7 @@ def problems(static=STATIC, catalogue=None):
             marked.add(name)
             if name not in known:
                 out.append(f"{file}: a control is marked with the unknown action {name!r}")
-            elif not re.search(r"\bact\(", tag) or f"'{name}'" not in tag:
+            elif not any(re.search(r"\bact\(", h) and f"'{name}'" in h for h in HANDLER.findall(tag)):
                 out.append(f"{file}: the control marked {name!r} does not call act('{name}', ...)")
     for action in catalogue:
         if action["name"] not in marked and not action.get("agent_only"):
@@ -82,8 +83,10 @@ def test_unknown_name_and_missing_control_are_caught(tmp_path):
     static = tmp_path / "static"
     static.mkdir()
     (static / "x.js").write_text("""const X = { template: `<button data-action="zoom_in" @click="act('zoom_in', 1)">z</button>
-      <button data-action="fit" @click="go()">f</button>` };""")
+      <button data-action="fit" @click="go()">f</button>
+      <button data-action="run" :title="'run'" :aria-label="act('run')" @click="go('run')">r</button>` };""")
     found = problems(static, catalogue=[{"name": "fit"}, {"name": "run"}])
     assert any("x.js" in p and "'zoom_in'" in p and "unknown" in p for p in found)
     assert any("x.js" in p and "'fit'" in p and "does not call" in p for p in found)
-    assert any("'run'" in p and "no marked control" in p for p in found)
+    assert any("'run'" in p and "does not call" in p for p in found)  # a title or label does not count
+    assert not any("no marked control" in p for p in found)
