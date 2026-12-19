@@ -121,6 +121,19 @@ class ServerLink:
                 self._port = record["port"] if record else launcher.start_server(self.root)
             return self._port
 
+    def recheck(self) -> None:
+        """Once per tool call: forget a cached port whose server stopped or now serves another root."""
+        if self._transport is not None:
+            return
+        with self._lock:
+            if self._port is not None and not launcher.serves_root(self._port, str(self.root)):
+                self._port = None
+
+    def ready(self) -> None:
+        """Find or start the server now (so a failure to start is reported to the caller)."""
+        if self._transport is None:
+            self.port()
+
     def _forget(self) -> None:
         with self._lock:
             self._port = None
@@ -192,11 +205,12 @@ class Job:
 
     def answer(self) -> dict[str, Any]:
         out: dict[str, Any] = {"run_id": self.run_id, "project": self.project, "state": self.state, "study": {"id": self.study_id}}
-        if self.summary is None:
+        if not self.finished.is_set():  # state and summary are final once ``finished`` is set (it is set last)
+            out["state"] = "running"
             if self.progress is not None:
                 out["progress"] = dict(self.progress)
             return out
-        out.update(self.summary)
+        out.update(self.summary or {})
         return out
 
 
@@ -302,12 +316,14 @@ class JobRegistry:
 # --- the tools ------------------------------------------------------------------------------------
 
 
-def guarded(function: Callable[..., Any]) -> Callable[..., Any]:
+def guarded(function: Callable[..., Any], link: "ServerLink | None" = None) -> Callable[..., Any]:
     """Turn the failures an agent can act on into tool errors that carry our message."""
 
     @functools.wraps(function)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
+            if link is not None:
+                link.recheck()
             return function(*args, **kwargs)
         except ApiError as error:
             raise ToolError(error.message) from error
@@ -333,6 +349,10 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
     root = Path(root)
     link = link or ServerLink(root)
     jobs = JobRegistry()
+
+    def guard(function: Callable[..., Any]) -> Callable[..., Any]:
+        return guarded(function, link)
+
     server = MCPServer("kicadspice", instructions=INSTRUCTIONS, log_level="WARNING")
     read_only = ToolAnnotations(readOnlyHint=True)
 
@@ -348,20 +368,20 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         raise ToolError(f"Say which project to use with `project`. The root's projects: {listing}.")
 
     @server.tool(name="list_projects", annotations=read_only)
-    @guarded
+    @guard
     def list_projects() -> dict[str, Any]:
         """List the projects under the root (path, has_config, has_netlist) and the default project."""
         return {"root": str(root), "default_project": default_project, "projects": link.request("GET", "/projects")}
 
     @server.tool(name="get_config", annotations=read_only)
-    @guarded
+    @guard
     def get_config(project: str | None = None) -> dict[str, Any]:
         """The project's study configuration (studies, simulator settings)."""
         path = resolve(project)
         return {"project": path, "config": link.request("GET", "/projects/config", {"path": path})["config"]}
 
     @server.tool(name="netlist_info", annotations=read_only)
-    @guarded
+    @guard
     def netlist_info(project: str | None = None, sheet: str | None = None) -> dict[str, Any]:
         """The netlist's nets, components, current probe entries, models, params and values, with its freshness
         (missing, stale or current). When it cannot be read the reason is returned; call export_netlist."""
@@ -372,7 +392,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
 
     @server.tool(name="export_netlist")
-    @guarded
+    @guard
     def export_netlist(project: str | None = None, sheet: str | None = None) -> dict[str, Any]:
         """Export the project's (or one sheet's) netlist with kicad-cli; returns its freshness and path."""
         path = resolve(project)
@@ -408,7 +428,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         raise ToolError("The config kept changing while saving; try again.")
 
     @server.tool(name="upsert_study", annotations=ToolAnnotations(idempotentHint=True))
-    @guarded
+    @guard
     def upsert_study(study: dict[str, Any], project: str | None = None) -> dict[str, Any]:
         """Add a study, or replace the one with the same id in place. `study` is one study object (id, name,
         type op|tran|ac, probes, sources, analysis, ...). Creates the project's config when it has none."""
@@ -430,7 +450,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return out
 
     @server.tool(name="delete_study", annotations=ToolAnnotations(destructiveHint=True))
-    @guarded
+    @guard
     def delete_study(study_id: str, project: str | None = None) -> dict[str, Any]:
         """Remove the study with this id from the project's config."""
         path = resolve(project)
@@ -449,7 +469,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return out
 
     @server.tool(name="set_simulator", annotations=ToolAnnotations(idempotentHint=True))
-    @guarded
+    @guard
     def set_simulator(simulator: dict[str, Any] | None, project: str | None = None) -> dict[str, Any]:
         """Replace the config's `simulator` settings (e.g. {"compatibility": "lt"}); null or {} removes them."""
         path = resolve(project)
@@ -464,7 +484,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return modify(path, change)
 
     @server.tool(name="run_study")
-    @guarded
+    @guard
     def run_study(
         study_id: str,
         project: str | None = None,
@@ -477,6 +497,10 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         points. With `wait` (default) returns the summary once done, or state `running` after `timeout` seconds
         (at most 3600); with wait=false returns at once with a run_id. Data goes to _spice/data/; see the path."""
         path = resolve(project)
+        link.ready()
+        ids = [str(s.get("id")) for s in link.request("GET", "/projects/config", {"path": path})["config"].get("studies") or [] if isinstance(s, dict)]
+        if study_id not in ids:
+            raise ToolError(f"No study with id {study_id!r}. The config's studies: {', '.join(ids) or 'none'}.")
         job = Job(path, study_id)
         jobs.add(job)
         request = {"path": path, "study_id": study_id, "force": force, "nominal": nominal}
@@ -489,7 +513,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return job.answer()
 
     @server.tool(name="run_status", annotations=read_only)
-    @guarded
+    @guard
     def run_status(run_id: str, wait_seconds: float = 0) -> dict[str, Any]:
         """The state of a run started in this session: running, done or cancelled, with progress for a sweep
         and the summary once ended. `wait_seconds` (at most 60) waits for it to end first."""
@@ -498,7 +522,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         return job.answer()
 
     @server.tool(name="measure", annotations=read_only)
-    @guarded
+    @guard
     def measure(
         run_id: str,
         probe: str,
@@ -534,7 +558,7 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         try:
             out = link.request("POST", f"/runs/{server_run}/measure", body=body)
         except ApiError as error:
-            if error.status == 404 and server_run in error.message:
+            if error.status == 404 and error.message.startswith(mcp_results.RUN_NOT_FOUND):
                 raise ToolError("The result was replaced by a newer run of the study; run it again.") from error
             raise
         out["run_id"] = run_id

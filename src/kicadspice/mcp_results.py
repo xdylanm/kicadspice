@@ -5,18 +5,28 @@ fetched from the server's download endpoints and saved under the project's ``_sp
 folder, where ``kicadspice run`` writes its output.
 """
 
-from pathlib import Path, PurePosixPath
+import csv
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from kicadspice.cli import study_file_stem
+from kicadspice.cli import sanitize_probe_name, study_file_stem
 from kicadspice.currents import label
 
 if TYPE_CHECKING:
-    from kicadspice.mcp_server import ServerLink
+    from kicadspice.mcp_server import ApiError, ServerLink
 
 UNITS = {"voltage": "V", "current": "A"}
 MAX_FAILED_POINTS = 20
 REPLACED = "The run's data was replaced by a newer run of the study."
+RUN_NOT_FOUND = "No run with id"  # the start of the server's message for a run it no longer holds
+SWEEP_NOT_FOUND = "No sweep with id"
+
+
+def missing_note(error: "ApiError", prefix: str) -> str:
+    """Why a download found nothing: replaced by a newer run, or the server's own reason."""
+    if error.message.startswith(prefix):
+        return REPLACED
+    return f"No data file was written: {error.message}"
 
 
 def probe_pairs(probes: dict[str, Any]) -> list[tuple[str, str]]:
@@ -126,17 +136,22 @@ def summarize_sweep(
 
 
 def data_dir(root: Path, project: str) -> Path:
-    """``<root>/<project folder>/_spice/data``, where ``kicadspice run`` writes by default."""
-    return root.joinpath(*PurePosixPath(project).parent.parts, "_spice", "data")
+    """``<project folder>/_spice/data`` (canonical, inside ``root``), where ``kicadspice run`` writes by default."""
+    from kicadspice.mcp_server import ApiError
+
+    folder = (root / project).resolve().parent
+    if not folder.is_relative_to(root.resolve()):
+        raise ApiError(400, f"The project path {project!r} is outside the root.")
+    return folder / "_spice" / "data"
 
 
 def csv_columns(path: Path) -> list[str]:
-    with open(path, encoding="utf-8") as handle:
-        return handle.readline().rstrip("\r\n").split(",")
+    with open(path, encoding="utf-8", newline="") as handle:
+        return next(csv.reader(handle), [])
 
 
 def write_run_csv(link: "ServerLink", root: Path, project: str, run_id: str, study: dict[str, Any], probes: dict[str, Any]) -> dict[str, Any]:
-    """Save one tran/ac run's samples as ``<stem>.csv`` (every probe); the summary fields to add."""
+    """Save one tran/ac run's samples as ``<stem>_<id>.csv`` (every probe); the summary fields to add."""
     from kicadspice.mcp_server import ApiError
 
     pairs = probe_pairs(probes)
@@ -144,11 +159,12 @@ def write_run_csv(link: "ServerLink", root: Path, project: str, run_id: str, stu
         return {}
     query = [("probe", name) for name, _ in pairs] + [("kind", kind) for _, kind in pairs]
     stem = study_file_stem({"id": study["id"], "name": study["name"] or study["id"], "type": study["type"]})
+    name = f"{stem}_{sanitize_probe_name(study['id'])}.csv"  # the id keeps two studies of one name apart
     try:
-        path = link.download(f"/runs/{run_id}/csv", query, data_dir(root, project), f"{stem}.csv")
+        path = link.download(f"/runs/{run_id}/csv", query, data_dir(root, project), name)
     except ApiError as error:
         if error.status == 404:
-            return {"data_file": None, "data_note": REPLACED}
+            return {"data_file": None, "data_note": missing_note(error, RUN_NOT_FOUND)}
         raise
     return {"data_file": {"path": str(path), "format": "csv", "columns": csv_columns(path)}}
 
@@ -159,14 +175,17 @@ def write_sweep_files(link: "ServerLink", root: Path, project: str, sweep_id: st
 
     kinds = [("parquet", "parquet"), ("sidecar", "json")] + ([("csv", "csv")] if study_type == "op" else [])
     files = []
+    note = None
     for kind, fmt in kinds:
         try:
             path = link.download(f"/sweeps/{sweep_id}/files/{kind}", None, data_dir(root, project))
         except ApiError as error:
             if error.status == 404:
+                note = note or missing_note(error, SWEEP_NOT_FOUND)
                 continue
             raise
         files.append({"path": str(path), "format": fmt})
-    if files:
-        return {"data_files": files}
-    return {"data_files": [], "data_note": REPLACED}
+    out: dict[str, Any] = {"data_files": files}
+    if note and not files:
+        out["data_note"] = note
+    return out

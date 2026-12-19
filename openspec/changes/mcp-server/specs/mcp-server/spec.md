@@ -117,7 +117,7 @@ When the server's answer to a config save reports `unsaved_pages` greater than 0
 ### Requirement: Run a study
 `run_study(study_id, project?, wait?, timeout?, force?, nominal?)` SHALL run the saved study through `POST /api/projects/run`, as the UI's Run button does, so its result becomes the study's latest result in the server and in any open page. A study with an enabled sweep axis SHALL run as a sweep unless `nominal` is true; `force` SHALL allow a sweep of more than the point limit. The call SHALL return a `run_id` that identifies this run within the MCP session.
 
-With `wait` true (the default), the call SHALL return once the run (or every point of the sweep) has ended, with the result summary, or after `timeout` seconds (default 120, at most 3600) with `state` `running` and the `run_id`. With `wait` false, it SHALL return without waiting for the run to end, with `state` `running` and the `run_id` (or the result, when the run has already ended). A request the server refuses SHALL fail the tool in either mode rather than return a `run_id`.
+With `wait` true (the default), the call SHALL return once the run (or every point of the sweep) has ended, with the result summary, or after `timeout` seconds (default 120, at most 3600) with `state` `running` and the `run_id`. With `wait` false, it SHALL return without waiting for the run to end, with `state` `running` and the `run_id` (or the result, when the run has already ended). Before starting the run, the tool SHALL check that the study exists in the project's config and otherwise fail with a message listing the config's study ids. A request the server refuses within about a second (a study that is still running, an invalid config, a sweep over the point limit without `force`) SHALL fail the tool in either mode rather than return a `run_id`; one it refuses later is reported through `run_status` as `done` with `status` `error` and the server's message.
 
 A study that is still running from an earlier request (from the UI or the agent) SHALL fail the tool with the server's message. An unknown study, an invalid config or a sweep over the point limit without `force` SHALL fail the tool with the server's message.
 
@@ -156,11 +156,11 @@ For a `tran` or `ac` run or a sweep that has data, the summary SHALL give the ab
 - an `ac` run SHALL be written as one CSV, `frequency` then `<probe>_re` and `<probe>_im` per probe;
 - a sweep SHALL be saved as the files `kicadspice run --sweep` writes: `<stem>.parquet` and `<stem>.sweep.json`, and `<stem>.csv` for an `op` sweep.
 
-The files SHALL be written in the project's `_spice/data/` folder (beside the schematic, created when missing), where `kicadspice run` writes its output, and a single run's CSV SHALL be named `<stem>.csv` with `<stem>` = `<kebab-name>_<type>` of the study as it ran. A later run of the same study SHALL replace them. When the run's data is no longer held by the server when the file is written, the summary SHALL say the data file is unavailable instead of failing.
+The files SHALL be written in the project's `_spice/data/` folder (beside the schematic, created when missing), where `kicadspice run` writes its output, and a single run's CSV SHALL be named `<stem>_<id>.csv` with `<stem>` = `<kebab-name>_<type>` of the study as it ran and `<id>` the study's id (made file-safe), so two studies with one name keep separate files. A later run of the same study SHALL replace them. When the run's data is no longer held by the server when the file is written, the summary SHALL say it was replaced by a newer run, and when the server has no file for another reason, that no data file was written, instead of failing.
 
 #### Scenario: Transient summary
 - **WHEN** a `tran` study named "Step response" probing `/out` and `Q1:c` finishes with 412 points from 0 to 2 ms
-- **THEN** the summary gives x `time` in `s` from 0 to 0.002 with 412 points, `/out` in `V` and `I(Q1:c)` in `A` with their minimum and maximum, and the data file `<project folder>/_spice/data/step-response_tran.csv` with columns `time`, `/out`, `I(Q1:c)`, and holds no sample arrays
+- **THEN** the summary gives x `time` in `s` from 0 to 0.002 with 412 points, `/out` in `V` and `I(Q1:c)` in `A` with their minimum and maximum, and the data file `<project folder>/_spice/data/step-response_tran_step.csv` with columns `time`, `/out`, `I(Q1:c)`, and holds no sample arrays
 
 #### Scenario: Operating point summary
 - **WHEN** an `op` study probing `/mid` finishes
