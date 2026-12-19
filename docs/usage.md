@@ -1587,11 +1587,10 @@ kicadspice in this order:
    `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
 
 When something goes wrong, the plugin shows an error dialog saying what
-happened (on Linux it uses wxPython, which KiCad's packages install, or else
-`zenity`). Where no dialog can be shown, it opens
-`kicadspice-plugin-error.html` in your browser instead, written to your Downloads
-folder on Linux (a snap or Flatpak browser cannot read the system's `/tmp`) and
-to the temp folder on Windows:
+happened. On Linux it uses wxPython, which KiCad's packages install, or else
+`zenity`. The full message is also written to `kicadspice-plugin.log` in the
+system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
+names. The messages are:
 
 * **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
   see it (a user environment variable on Windows; on Linux, for example, in
@@ -1601,7 +1600,7 @@ to the temp folder on Windows:
 * **No board open** or **No project folder.** Open the board from its KiCad
   project. A board opened on its own has no project folder; run
   `kicadspice ui path/to/project.kicad_pro` instead.
-* **kicadspice could not open the project.** The page shows the launcher's
+* **kicadspice could not open the project.** The dialog shows the launcher's
   error, the same one `kicadspice ui` prints in a terminal.
 * **No button.** Check that the plugin's folder holds `plugin.json` directly,
   that the API is enabled, and that the action is ticked under Preferences >

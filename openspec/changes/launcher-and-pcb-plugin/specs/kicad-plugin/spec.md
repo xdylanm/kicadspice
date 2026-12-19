@@ -48,7 +48,7 @@ The plugin SHALL look for the kicadspice executable in this order:
 - **THEN** the plugin runs that executable
 
 ### Requirement: Report failures to the user
-When the plugin cannot open the UI, it SHALL show the user a message saying what went wrong and how to fix it, and SHALL also write the message to standard error. It SHALL show the message in an error dialog. Where no dialog can be shown, it SHALL instead open a local page in the default browser, written to a folder that sandboxed browsers can read. The cases are:
+When the plugin cannot open the UI, it SHALL show the user an error dialog saying what went wrong and how to fix it, pointing to the plugin section of the user guide. It SHALL write the full message to a log file in the system temp folder, and the dialog SHALL name that file. It SHALL also write the message to standard error. The plugin SHALL NOT write any other file, such as a page for a browser. The cases are:
 - **kicadspice not found:** the message SHALL say how to install kicadspice or set `KICADSPICE_EXE`.
 - **The KiCad API not reachable:** the message SHALL say how to enable the API server in KiCad's preferences.
 - **No board or project open.**
@@ -64,4 +64,4 @@ When the plugin cannot open the UI, it SHALL show the user a message saying what
 
 #### Scenario: No dialog available
 - **WHEN** the plugin fails and no way of showing a dialog works
-- **THEN** a page opens in the default browser with the same message
+- **THEN** the message is written to standard error and the log file, and no other file is written
