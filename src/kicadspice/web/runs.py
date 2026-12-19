@@ -677,7 +677,8 @@ class RunStore:
 
         A response naming a run (``run_id``) or sweep (``sweep.sweep_id``) is kept only while that run
         is still the latest, so a newer run is never overwritten. Any other response (an ``op``
-        result, a failure) replaces the study's latest result. Returns whether it was kept.
+        result, a failure) replaces the study's latest result. Returns whether it was kept; when it was,
+        ``response`` gains ``result_id``, the id the latest-results entry carries as ``run_id``.
         """
         sweep = response.get("sweep")
         ident = response.get("run_id") or (sweep.get("sweep_id") if isinstance(sweep, dict) else None)
@@ -686,10 +687,13 @@ class RunStore:
                 entry = self._latest.get(key)
                 if entry is None or _identity(entry.run) != ident:
                     return False
-                entry.response, entry.study, entry.run_id = copy.deepcopy(response), copy.deepcopy(study), ident
+                entry.run_id = ident
             else:
                 self._drop(self._latest.pop(key, None))
-                self._latest[key] = Latest(None, copy.deepcopy(response), copy.deepcopy(study), self.new_run_id())
+                entry = self._latest[key] = Latest(None, run_id=self.new_run_id())
+            # The response names its result, so the page that ran it can tell it from later ones.
+            response["result_id"] = entry.run_id
+            entry.response, entry.study = copy.deepcopy(response), copy.deepcopy(study)
         return True
 
     def result_id(self, key: tuple[str, str]) -> str | None:

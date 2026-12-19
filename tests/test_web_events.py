@@ -20,7 +20,7 @@ from kicadspice import launcher
 from kicadspice.web import events, projects
 from kicadspice.web.server import create_app
 from tests.support import needs_sim
-from tests.test_web_sweep_runs import DIVIDER, RC, _set_study, _start
+from tests.test_web_sweep_runs import DIVIDER, DIVIDER_SWEEP, RC, _follow, _set_study, fake_points  # noqa: F401
 
 ASSETS = Path(__file__).parent / "assets"
 A, B = "a.kicad_sch", "b.kicad_sch"
@@ -293,7 +293,7 @@ def test_save_event_reaches_the_other_page_only(live):
         assert s.next()[0] == "hello"
     _report(live.http, P1, DIVIDER, loaded["version"])
     _report(live.http, P2, DIVIDER, loaded["version"])
-    _report(live.http, P3, RC, "x")
+    _report(live.http, P3, RC, _config(live.http, RC)["version"])
     saved = _save(live.http, DIVIDER, loaded, page=P1).json()
     assert saved["unsaved_pages"] == 0 and saved["version"] != loaded["version"]
     assert s2.next() == ("config", {"project": DIVIDER, "version": saved["version"], "origin": P1})
@@ -302,6 +302,9 @@ def test_save_event_reaches_the_other_page_only(live):
     saved2 = _save(live.http, DIVIDER, again).json()  # no page id
     assert s1.next() == ("config", {"project": DIVIDER, "version": saved2["version"], "origin": None})
     assert s2.next()[1]["version"] == saved2["version"]
+    # P3 shows another project: a marker sent to it is the first thing on its stream.
+    live.app.state.events.publish_result(RC, "marker", "m1")
+    assert s3.next() == ("result", {"project": RC, "study": "marker", "run_id": "m1", "origin": None})
 
 
 def test_unsaved_pages_in_save_response(live):
@@ -322,9 +325,15 @@ def test_outside_edit_is_sent_within_two_seconds(live, root):
     assert stream.next()[0] == "hello"
     _report(live.http, P1, DIVIDER, loaded["version"])
     path = (root / DIVIDER).with_suffix(".json")
-    path.write_text(path.read_text() + "\n")
+    scratch = path.with_name("edit.tmp")
+    scratch.write_text(path.read_text() + "\n")
+    started = time.monotonic()
+    os.replace(scratch, path)  # atomic, so the watcher cannot see a half-written file
     event, data = stream.next()
+    assert time.monotonic() - started < 2.0
     assert event == "config" and data["origin"] is None and data["version"] == projects.config_version(root, DIVIDER)
+    live.app.state.events.publish_result(DIVIDER, "marker", "m1")  # nothing else came before this
+    assert stream.next()[0] == "result"
     path.unlink()
     assert stream.next() == ("config", {"project": DIVIDER, "version": None, "origin": None})
 
@@ -344,6 +353,57 @@ def test_result_event_for_another_pages_run(live):
     live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"})  # no page: both get it
     assert s1.next()[1]["origin"] is None
     assert s2.next()[1]["origin"] is None
+
+
+def test_sweep_start_sends_a_result_event(live, root, fake_points):
+    s1, s2 = live.stream(P1), live.stream(P2)
+    for s in (s1, s2):
+        s.next()
+    _set_study(root, DIVIDER, "op", sweep=DIVIDER_SWEEP)
+    loaded = _config(live.http, DIVIDER)
+    _report(live.http, P1, DIVIDER, loaded["version"])
+    _report(live.http, P2, DIVIDER, loaded["version"])
+    started = live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Kicadspice-Page": P1}).json()
+    sweep_id = started["sweep"]["sweep_id"]
+    assert s2.next() == ("result", {"project": DIVIDER, "study": "op", "run_id": sweep_id, "origin": P1})
+    deadline = time.monotonic() + 30
+    while live.http.get(f"/api/sweeps/{sweep_id}").json()["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
+def test_result_not_kept_is_not_published(client, monkeypatch):
+    published = []
+    monkeypatch.setattr(client.app.state.events, "publish_result", lambda *args: published.append(args))
+    store = client.app.state.runs
+    key = (DIVIDER, "op")
+
+    def fake(response):
+        monkeypatch.setattr(projects, "run_project_study", lambda *a, **k: response)
+        return client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Kicadspice-Page": P1})
+
+    assert fake({"status": "ok", "run_id": "stale"}).status_code == 200  # nothing recorded for the study
+    store.record(key, {"id": "op", "status": "ok", "probes": {}}, {"id": "op"})
+    assert fake({"status": "ok", "run_id": "stale"}).status_code == 200  # a different result is the latest
+    assert published == []
+    assert fake({"status": "ok", "probes": {}}).status_code == 200  # a kept (op) result
+    assert published == [(DIVIDER, "op", store.result_id(key), P1)]
+
+
+def test_save_and_watcher_cannot_interleave(rig):
+    """A tick that reads the version during a save waits for the save's notification."""
+    rig.open(P1)
+    rig.open(P2, unsaved=True)
+    ticked = threading.Thread(target=rig.hub.check)
+    with rig.hub.saving():
+        rig.versions[A] = "2"  # the save wrote the file
+        ticked.start()
+        ticked.join(0.3)
+        assert ticked.is_alive()  # the tick is held back
+        assert rig.hub.notify_config(A, "2", P1) == 1  # so the save still counts P2's unsaved edits
+    ticked.join(5)
+    assert not ticked.is_alive()
+    assert rig.drain(P1) == []
+    assert rig.drain(P2) == [("config", {"project": A, "version": "2", "origin": P1})]  # sent once, with its origin
 
 
 # --- shutdown ---------------------------------------------------------------------------------------

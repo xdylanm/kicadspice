@@ -229,4 +229,5 @@ def test_failed_ac_run_keeps_nothing(root, monkeypatch):
 
     monkeypatch.setattr(projects, "simulate_ac", fail)
     result = projects.run_project_study(root, RC, "bode", store)
+    assert result.pop("result_id")  # the failure is the study's latest result, but no run is kept
     assert result == {"id": "bode", "name": "Bode", "status": "error", "error": "simulated AC failure"}

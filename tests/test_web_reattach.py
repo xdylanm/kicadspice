@@ -57,8 +57,9 @@ def test_op_record_replaces_a_sweep(store, tmp_path, fake_points):
     assert store.results("p.kicad_sch")["s"]["state"] == "done"
     assert store.record(KEY, {"id": "s", "status": "ok", "probes": {}}, {"v": 2})
     kept = store.results("p.kicad_sch")["s"]
-    assert kept.pop("run_id") != job.sweep_id
-    assert kept == {"result": {"id": "s", "status": "ok", "probes": {}}, "study": {"v": 2}}
+    run_id = kept.pop("run_id")
+    assert run_id != job.sweep_id
+    assert kept == {"result": {"id": "s", "status": "ok", "probes": {}, "result_id": run_id}, "study": {"v": 2}}
     with pytest.raises(runs.RunNotFound):
         store.get(point_run)
     with pytest.raises(runs.RunNotFound):
@@ -70,7 +71,7 @@ def test_record_is_a_copy(store):
     store.record(KEY, response, study)
     response["error"], study["v"] = "changed", 2
     kept = store.results("p.kicad_sch")["s"]
-    assert kept["result"] == {"status": "error", "error": "x"} and kept["study"] == {"v": 1}
+    assert kept["result"] == {"status": "error", "error": "x", "result_id": kept["run_id"]} and kept["study"] == {"v": 1}
 
 
 # --- the run and results requests -----------------------------------------------------------------
@@ -176,3 +177,19 @@ def test_result_ids(store, tmp_path, fake_points):
     job = store.start_sweep(KEY, _study(), tmp_path / "x.cir")
     _wait(store, job.sweep_id)
     assert store.results("p.kicad_sch")["s"]["run_id"] == job.sweep_id
+
+
+@needs_sim
+def test_run_response_names_its_result(client, root):
+    op = _start(client, DIVIDER, "op")
+    assert op["result_id"] == _results(client, DIVIDER)["op"]["run_id"]
+    _add_tran(root)
+    tran = _start(client, RC, "step", nominal=True)
+    assert tran["result_id"] == tran["run_id"] == _results(client, RC)["step"]["run_id"]
+
+
+def test_sweep_response_names_its_result(client, root, fake_points):
+    _set_study(root, DIVIDER, "op", sweep=DIVIDER_SWEEP)
+    started = _start(client, DIVIDER, "op")
+    assert started["result_id"] == started["sweep"]["sweep_id"] == _results(client, DIVIDER)["op"]["run_id"]
+    _follow(client, started["sweep"]["sweep_id"])
