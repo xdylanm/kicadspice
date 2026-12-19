@@ -228,6 +228,39 @@ curl -s localhost:8000/api/pages
 curl -s -N 'localhost:8000/api/events?page=k3j9x0w2m1q8z7ab'
 ```
 
+**UI actions.** What an agent may ask the page to do is listed in one catalogue,
+`GET /actions.json` (the file `web/static/actions.json`): `{"version": 1, "actions":
+[{"name", "target", "tile_kind"?, "study_types"?, "delivery", "params", "description"}]}`.
+`target` is `study` or `tile` (the id the request must carry; `workspace` is
+reserved), `delivery` is `all` (every page showing the project) or `one` (one
+page: `run`, `run_sweep`, `cancel`), and `params` is a JSON Schema. The actions:
+`select_study`, `add_tile`, `close_tile`, `add_trace`, `remove_trace`,
+`show_trace`, `hide_trace`, `show_ac_parts`, `set_ac_units`, `set_x_scale`, `fit`,
+`run`, `run_sweep`, `cancel`.
+
+```
+curl -s -X POST localhost:8000/api/ui/actions -H 'Content-Type: application/json' \
+  -d '{"project": "amp/amp.kicad_sch", "action": "add_tile", "study": "bode", "params": {"traces": [{"probe": "/out"}]}}'
+-> {"id": "Zq1x...", "action": "add_tile", "project": "amp/amp.kicad_sch",
+    "pages": [{"page_id": "k3j9x0w2m1q8z7ab", "status": "applied", "message": null, "tile": "5b1c..."}]}
+```
+
+`POST /api/ui/actions` (`project`, `action`, `study`?, `tile`?, `params`?,
+`wait_for_page`? up to 30 s) checks the request against the catalogue (`400`
+naming the problem), sends an `action` event to the pages and waits up to 5 s for
+their replies. Each page's `status` is `applied`, `not_found`, `refused`, `error`
+(its reply), `queued` (a background tab; viewing actions only, at most 50 kept)
+or `no_answer`. With no page showing the project, `pages` is empty unless
+`wait_for_page` waits for one to open. `POST /api/ui/state` (`project`?) asks the
+open pages what they show and answers `{"pages": [{"page_id", "project",
+"connected", "status", "view"}]}`; a background page has `connected` false and
+`view` null. Pages answer with `POST /api/ui/replies/{id}` (header
+`X-Kicadspice-Page`; `404` for an unknown request or a page it was not sent to).
+
+The stream carries two more events: `action` (`{"id", "project", "action",
+"study", "tile", "params"}`) and `state` (`{"id"}`), sent right after `hello`
+for actions queued while the page had no stream.
+
 `waveform`, `measure` and `csv` name a probe with `probe` and `kind`:
 `voltage` (the default; `probe` is a net) or `current` (`probe` is a current
 probe entry such as `Q1:c`). Their responses include `kind`, and values are in

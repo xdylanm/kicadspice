@@ -951,7 +951,11 @@ export function xySpan(xy) {
 }
 const traceLabel = (trace) => probeLabel(trace.probe, trace.kind);
 // A waveform tile's name in labels: its traces' probes, in order.
-const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
+export const tileLabel = (tile) => tile.traces.map(traceLabel).join(", ");
+// A tile's title as the workspace shows it: its study's name (a removed study has none).
+export const tileTitleOf = (tile, study) => (study ? study.name || "Untitled" : "a removed study");
+// A tile's name in control labels: its traces for a waveform tile, its study's name for a values tile.
+export const tileNameOf = (tile, study) => (tile.kind === "waveform" ? tileLabel(tile) : tileTitleOf(tile, study));
 
 // A button that opens a list of choices beside it. items: [[value, label, opts?], ...]; `selected`,
 // when given, marks the current value. opts: { checked (a check box item when given), disabled,
@@ -1044,14 +1048,14 @@ const Menu = {
 };
 
 // A waveform tile's traces list (see traceChoices): a filter field over a checklist of the study's
-// probes, the tile's traces first. Toggling an entry emits toggle (its key); the entries keep the
+// probes, the tile's traces first. Toggling an entry adds or removes the trace through the page's actions; the entries keep the
 // order they had when the list was shown or the filter last changed, so an entry does not move when
 // it is toggled. In a menu (mode "menu") the entries are menu checkboxes reached with the arrow keys
 // from the field; in the panel (mode "panel") they are checkboxes in the tab order. The `head` slot
 // is placed after the field.
 const TraceList = {
+  inject: ["act"],
   props: { tile: Object, study: Object, label: String, mode: { type: String, default: "menu" }, autofocus: Boolean },
-  emits: ["toggle"],
   data() { return { filter: "", order: null, before: new Set() }; },
   computed: {
     entries() { return traceChoices(this.tile, this.study, this.filter, this.order); },
@@ -1067,6 +1071,8 @@ const TraceList = {
       this.order = fresh.map((e) => e.key);
       this.before = new Set(fresh.filter((e) => e.checked).map((e) => e.key));
     },
+    // The probe and kind an entry's key ("<kind>:<probe>") names, as the trace actions take them.
+    traceArgs(key) { const [kind, probe] = String(key).split(/:(.*)/s); return { probe, kind }; },
     // A separator between the entries that were checked when the order was taken and the others.
     sep(i) { return i > 0 && this.before.has(this.entries[i - 1].key) && !this.before.has(this.entries[i].key); },
     buttons() { return Array.from(this.$refs.list ? this.$refs.list.querySelectorAll("button:not(:disabled)") : []); },
@@ -1080,7 +1086,7 @@ const TraceList = {
       else if (event.key === "Enter") {
         event.preventDefault();
         const first = this.entries.find((e) => !e.disabled);
-        if (first) this.$emit("toggle", first.key);
+        if (first) this.act(first.checked ? "remove_trace" : "add_trace", this.tile.id, this.traceArgs(first.key));
       }
     },
     onListKey(event) {
@@ -1104,7 +1110,7 @@ const TraceList = {
         <li v-for="(e, i) in entries" :key="e.key" role="none" :class="{ sep: sep(i) }">
           <button type="button" :role="menu ? 'menuitemcheckbox' : 'checkbox'" :aria-checked="String(e.checked)" :tabindex="menu ? -1 : 0"
                   :class="{ checked: e.checked }" :disabled="e.disabled" :title="e.disabled ? e.label + ' is the only trace of this tile' : (e.checked ? 'Remove ' : 'Add ') + e.label"
-                  @click="$emit('toggle', e.key)">{{ e.label }}</button>
+                  data-action="add_trace remove_trace" @click="act(e.checked ? 'remove_trace' : 'add_trace', tile.id, traceArgs(e.key))">{{ e.label }}</button>
         </li>
         <li v-if="!entries.length" role="none" class="tl-empty muted">No probe matches.</li>
       </ul>
@@ -1113,11 +1119,11 @@ const TraceList = {
 
 // The Traces button of a waveform tile's side bar: opens the traces list as a menu that stays open
 // while entries are toggled, with an expand button that turns it into the tile's traces panel. While
-// the panel is open, the button shows as on and closes the panel. Emits toggle (key), expand and close-panel.
+// the panel is open, the button shows as on and closes the panel. Emits expand and close-panel.
 const TracesMenu = {
   components: { Icon, TraceList },
   props: { tile: Object, study: Object, label: String, panelOpen: Boolean, disabled: Boolean },
-  emits: ["toggle", "expand", "close-panel"],
+  emits: ["expand", "close-panel"],
   data() { return { open: false, pos: { left: 0, top: 0 } }; },
   beforeUnmount() { this.detach(); },
   methods: {
@@ -1161,7 +1167,7 @@ const TracesMenu = {
         <Icon name="vital_signs"/>
       </button>
       <div v-if="open" ref="pop" class="menu-list traces-pop" :style="{ left: pos.left + 'px', top: pos.top + 'px' }" @keydown="onKey">
-        <TraceList :tile="tile" :study="study" :label="label" mode="menu" autofocus @toggle="$emit('toggle', $event)">
+        <TraceList :tile="tile" :study="study" :label="label" mode="menu" autofocus>
           <template #head>
             <button type="button" class="tl-icon" @click="expand" title="Open as a panel in the tile" :aria-label="'Open traces panel of ' + label"><Icon name="left_panel_open"/></button>
           </template>
@@ -1182,6 +1188,7 @@ const GATE_STATS = [["min", "min"], ["max", "max"], ["pp", "p-p"], ["mean", "mea
 // does not fetch: what it would have fetched is marked pending and fetched once it is shown.
 const WaveformPlot = {
   components: { AngleSign, Icon },
+  inject: ["act"],
   // axisWidth: { left, right }, the value-axis widths shared by the aligned tiles; the plot reports
   // its own needs through axis-width.
   // point: for a sweep study, the plotted point (e.g. "point 2: R5=3k"), shown after the study in the head label.
@@ -1192,7 +1199,7 @@ const WaveformPlot = {
     // xy: an op sweep plot's data (see Workspace.opView), or null; the tile then plots probe values
     // against a swept axis from data it already has, and fetches and measures nothing.
     xy: { type: Object, default: null } },
-  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "toggle-trace", "remove-trace", "chip-down",
+  emits: ["x-range", "fit", "hover", "hot", "x-cursor", "x-release", "y-cursor", "axis-width", "select-trace", "chip-down",
     "pick-curve"],
   // dataVersion counts setData calls so readout values interpolated from the plotted data recompute.
   data() { return { failure: "", dataVersion: 0, exact: null, measureError: "", labelLeft: 0, labelRight: 0, labelTop: 0 }; },
@@ -1898,12 +1905,13 @@ const WaveformPlot = {
       if (c.status === "pending") return `${name}: not finished yet`;
       return `${name}: click to select`;
     },
-    // Show or hide an AC trace's magnitude or phase.
-    togglePart(index, part) {
+    // The probe and kind of the tile's trace `index`, as the trace actions take them.
+    traceArgs(index) { const trace = this.tile.traces[index]; return trace ? { probe: trace.probe, kind: trace.kind } : null; },
+    // The show_ac_parts parameters that flip one part ("mag" or "phase") of the tile's trace `index`.
+    partArgs(index, part) {
       const trace = this.tile.traces[index];
-      if (!trace) return;
-      const key = part === "mag" ? "showMag" : "showPhase";
-      if (trace[key] === false) delete trace[key]; else trace[key] = false;
+      if (!trace) return null;
+      return { ...this.traceArgs(index), [part === "mag" ? "magnitude" : "phase"]: (part === "mag" ? trace.showMag : trace.showPhase) === false };
     },
     chipTitle(t) { return `${t.label}: click to select, drag onto another chart of this study to copy it there`; },
   },
@@ -1944,16 +1952,16 @@ const WaveformPlot = {
         <span v-if="runDone && !t.present" class="note">not in the latest run</span>
         <span class="sep" aria-hidden="true"></span>
         <template v-if="isAc">
-          <button type="button" class="chip-btn part" :class="{ off: !t.showMag }" @click="togglePart(t.i, 'mag')" :aria-pressed="String(t.showMag)"
+          <button type="button" class="chip-btn part" data-action="show_ac_parts" :class="{ off: !t.showMag }" @click="act('show_ac_parts', tile.id, partArgs(t.i, 'mag'))" :aria-pressed="String(t.showMag)"
                   :title="(t.showMag ? 'Hide' : 'Show') + ' the magnitude of ' + t.label" :aria-label="(t.showMag ? 'Hide' : 'Show') + ' magnitude of ' + t.label">
             <span class="glyph"><span class="bars">{{ t.kind === 'current' ? 'I' : 'V' }}</span></span></button>
-          <button type="button" class="chip-btn part" :class="{ off: !t.showPhase }" @click="togglePart(t.i, 'phase')" :aria-pressed="String(t.showPhase)"
+          <button type="button" class="chip-btn part" data-action="show_ac_parts" :class="{ off: !t.showPhase }" @click="act('show_ac_parts', tile.id, partArgs(t.i, 'phase'))" :aria-pressed="String(t.showPhase)"
                   :title="(t.showPhase ? 'Hide' : 'Show') + ' the phase of ' + t.label + ' (dashed)'" :aria-label="(t.showPhase ? 'Hide' : 'Show') + ' phase of ' + t.label">
             <AngleSign/></button>
         </template>
-        <button type="button" class="chip-btn" @click="$emit('toggle-trace', t.i)" :title="(t.hidden ? 'Show ' : 'Hide ') + t.label" :aria-label="(t.hidden ? 'Show trace ' : 'Hide trace ') + t.label"
+        <button type="button" class="chip-btn" data-action="show_trace hide_trace" @click="act(t.hidden ? 'show_trace' : 'hide_trace', tile.id, traceArgs(t.i))" :title="(t.hidden ? 'Show ' : 'Hide ') + t.label" :aria-label="(t.hidden ? 'Show trace ' : 'Hide trace ') + t.label"
                 :aria-pressed="String(!t.hidden)"><Icon :name="t.hidden ? 'visibility_off' : 'visibility'"/></button>
-        <button type="button" class="chip-btn" @click="$emit('remove-trace', t.i)" :title="'Remove ' + t.label" :aria-label="'Remove trace ' + t.label"><Icon name="close"/></button>
+        <button type="button" class="chip-btn" data-action="remove_trace" @click="act('remove_trace', tile.id, traceArgs(t.i))" :title="'Remove ' + t.label" :aria-label="'Remove trace ' + t.label"><Icon name="close"/></button>
       </span>
     </div>
     <slot name="notice"></slot>
@@ -2166,7 +2174,7 @@ const PaneView = {
           </button>
           <div v-if="ws.tabDrag && ws.tabDrag.active && ws.tabDrag.bar && ws.tabDrag.bar.pane === node.id" class="tab-insert" :style="{ left: ws.tabDrag.bar.x + 'px' }"></div>
         </div>
-        <select v-if="node.active" :value="''" :disabled="!ws.addable(node.active).length" @change="ws.add($event, node.active)" :aria-label="'Add tile to ' + ws.tabName(node.active)"
+        <select v-if="node.active" :value="''" data-action="add_tile" :disabled="!ws.addable(node.active).length" @change="ws.act('add_tile', node.active, ws.addArgs($event, node.active))" :aria-label="'Add tile to ' + ws.tabName(node.active)"
                 :title="ws.addable(node.active).length ? 'Add a tile of ' + ws.tabName(node.active) : 'Every tile of ' + ws.tabName(node.active) + ' is shown'">
           <option value="" disabled selected>+ Add tile&hellip;</option>
           <option v-for="a in ws.addable(node.active)" :key="a.key" :value="a.key">{{ a.label }}</option>
@@ -2191,11 +2199,14 @@ export const Workspace = {
     // The study selected in the app's list: its tab is the active pane's active one (see follow).
     selected: { type: String, default: null },
     running: { type: Boolean, default: false },
+    // The page's action dispatcher: (name, target, params) -> a promise (see actions.js). Every control
+    // that does what a catalogue action does calls it.
+    dispatch: { type: Function, default: null },
   },
   // activate: a tab was pressed, a pane was pressed or a tab was dropped (the app selects the study
-  // of the active pane's active tab); run: an empty tab's Run button; cancel: a running sweep's Cancel.
-  emits: ["activate", "run", "run-sweep", "cancel"],
-  provide() { return { ws: this }; },
+  // of the active pane's active tab).
+  emits: ["activate"],
+  provide() { return { ws: this, act: (name, target, params) => this.act(name, target, params) }; },
   // None of this is saved, so a reload starts each group unset with its cursors off.
   // views: x-group id -> { x: [min, max] | null, hover: t | null, hot: cursor name | null (the cursor under the
   //        pointer in any tile of the group), cursors: { shown, x1, x2 } | null, dragging: "x1" | "x2" | null }.
@@ -2360,9 +2371,9 @@ export const Workspace = {
     tabStatus(id) { return this.statuses[id] || "idle"; },
     canRun(id) { const study = this.studyById(id); return Boolean(study && RUNNABLE_TYPES.includes(study.type)); },
     canSweep(id) { const study = this.studyById(id); return Boolean(study && activeAxes(study.sweep).length); },
-    tileTitle(tile) { const study = this.studyOf(tile); return study ? study.name || "Untitled" : "a removed study"; },
+    tileTitle(tile) { return tileTitleOf(tile, this.studyOf(tile)); },
     // The tile's name in control labels: the probe for a waveform tile, the study's name for a values tile.
-    tileName(tile) { return tile.kind === "waveform" ? tileLabel(tile) : this.tileTitle(tile); },
+    tileName(tile) { return tileNameOf(tile, this.studyOf(tile)); },
     statusOf(tile) { return this.statuses[tile.study] || "idle"; },
     resultOf(tile) {
       const result = this.results[tile.study];
@@ -2642,6 +2653,8 @@ export const Workspace = {
     },
     move(area, index, delta) { moveTile(area, index, delta); },
     close(tile, area, index) { this.layout.trees[tile.study] = closeTile(this.layout.trees[tile.study], area, index); },
+    // Carry out a catalogue action (see actions.js); null params mean the control has nothing to do.
+    act(name, target, params) { return this.dispatch ? this.dispatch(name, target, params) : undefined; },
     // A tab's tiles that are not shown: its values tile for an op study, for a tran study each probe
     // that no waveform tile in the tab shows as a trace. Each pane's + Add tile… lists its active tab's.
     addable(id) {
@@ -2659,13 +2672,12 @@ export const Workspace = {
       return (activeAxes(study.sweep).length ? values : []).concat(probeItems(study).filter(({ probe, kind }) => !findWaveformTile(root, study.id, probe, kind))
         .map(({ probe, kind }) => ({ key: `${kind}:${probe}`, study: study.id, probe, kind, label: probeLabel(probe, kind) })));
     },
-    add(event, id) {
+    // The add_tile parameters for the entry chosen in a pane's "+ Add tile…" list (which is reset), or null.
+    addArgs(event, id) {
       const entry = this.addable(id).find((a) => a.key === event.target.value);
       event.target.value = "";
-      if (!entry) return;
-      const root = this.layout.trees[entry.study];
-      if (entry.probe === undefined) { if (!findTile(root, entry.study)) addTile(this.layout, entry.study); }
-      else if (!findWaveformTile(root, entry.study, entry.probe, entry.kind)) addWaveformTiles(this.layout, entry.study, [{ probe: entry.probe, kind: entry.kind }]);
+      if (!entry) return null;
+      return entry.probe === undefined ? { kind: "values" } : { kind: "waveform", traces: [{ probe: entry.probe, kind: entry.kind }] };
     },
     // The split menu's items for a pane: Split right and Split down move its active tab into a new
     // pane beside or below it. Each is disabled while the pane has fewer than two tabs, or when that
@@ -2698,13 +2710,12 @@ export const Workspace = {
     },
     // Chart traces: select, show or hide, remove (closing the tile with its last trace) and add.
     selectTrace(tile, index) { const trace = tile.traces[index]; if (trace) tile.selected = traceKey(trace); },
-    toggleTrace(tile, index) { const trace = tile.traces[index]; if (trace) trace.hidden = !trace.hidden; },
-    // Show or hide an AC trace's magnitude or phase.
+    // Show or hide an AC trace's magnitude or phase (the sweep role bar's buttons).
     togglePart(tile, index, part) {
       const trace = tile.traces[index];
       if (!trace) return;
-      const key = part === "mag" ? "showMag" : "showPhase";
-      if (trace[key] === false) delete trace[key]; else trace[key] = false;
+      const shown = (part === "mag" ? trace.showMag : trace.showPhase) !== false;
+      this.act("show_ac_parts", tile.id, { probe: trace.probe, kind: trace.kind, [part === "mag" ? "magnitude" : "phase"]: !shown });
     },
     // A sweep tile's traces for its role bar's probe menu.
     roleTraces(tile) {
@@ -2713,15 +2724,9 @@ export const Workspace = {
         showMag: trace.showMag !== false, showPhase: trace.showPhase !== false }));
     },
     isAcStudy(study) { return isAcStudy(study); },
-    removeTraceAt(tile, area, areaIndex, index) { if (!removeTrace(tile, index)) this.close(tile, area, areaIndex); },
-    // Toggle a trace from the tile's traces list (see toggleTraceKey). Adding one to a family view
-    // first sets the family to none, as choosing none does; removing one never changes the family.
-    toggleTraceOf(tile, key) {
-      const [kind, probe] = String(key).split(/:(.*)/s);
-      if (!probe) return;
-      if (!tileHasTrace(tile, probe, kind) && this.familyOf(tile)) this.chooseFamily(tile, "");
-      toggleTraceKey(tile, key);
-    },
+    // Before a trace is added to a family view it sets the family to none, as choosing none does;
+    // removing a trace never changes the family.
+    prepareTrace(tile) { if (this.familyOf(tile)) this.chooseFamily(tile, ""); },
     openPanel(tile) { tile.tracesPanel = true; this.focusPanel = tile.id; },
     closePanel(tile) { delete tile.tracesPanel; if (this.focusPanel === tile.id) this.focusPanel = null; },
     setX(key, range) { if (this.views[key]) this.views[key].x = range; },
@@ -2806,12 +2811,12 @@ export const Workspace = {
       if (panel && !panel.contains(event.target) && !event.target.closest(".settings-trigger")) this.closeSettings();
     },
     settingsKey(event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.closeSettings(); } },
-    setAc(tile, key, value) { tile.ac = { ...(tile.ac || {}), [key]: value }; },
-    setOhms(tile, text) {
+    // The set_ac_units parameters for impedance text typed in the settings, or null while it cannot be read.
+    ohmsArgs(text) {
       this.settings.ohms = text;
       const ohms = parseOhms(text);
       this.settings.bad = ohms === null;
-      if (ohms !== null) this.setAc(tile, "r", ohms);
+      return ohms === null ? null : { reference_ohms: ohms };
     },
     setGrid(tile, on) { if (on) delete tile.grid; else tile.grid = false; },
     moveX(group, { name, value }) {
@@ -3517,11 +3522,11 @@ export const Workspace = {
             <div v-if="!layout.trees[id]" class="tab-empty">
               <template v-if="canRun(id)">
                 <p class="muted">{{ tabName(id) }} has not run yet. Running it adds its results here.</p>
-                <button v-if="sweepRunning(id)" class="primary" :disabled="results[id].sweep.cancelling" @click="$emit('cancel', id)" :title="'Cancel ' + tabName(id)"
+                <button v-if="sweepRunning(id)" class="primary" data-action="cancel" :disabled="results[id].sweep.cancelling" @click="act('cancel', id)" :title="'Cancel ' + tabName(id)"
                         :aria-label="'Cancel ' + tabName(id)"><Icon name="stop_circle"/>Cancel</button>
                 <template v-else>
-                  <button v-if="canSweep(id)" class="primary" :disabled="running || statuses[id] === 'running'" @click="$emit('run-sweep', id)" :title="'Run sweep ' + tabName(id)"><Icon name="playlist_play"/>Run sweep</button>
-                  <button :class="{ primary: !canSweep(id) }" :disabled="running || statuses[id] === 'running'" @click="$emit('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
+                  <button v-if="canSweep(id)" class="primary" data-action="run_sweep" :disabled="running || statuses[id] === 'running'" @click="act('run_sweep', id)" :title="'Run sweep ' + tabName(id)"><Icon name="playlist_play"/>Run sweep</button>
+                  <button :class="{ primary: !canSweep(id) }" data-action="run" :disabled="running || statuses[id] === 'running'" @click="act('run', id)" :title="'Run ' + tabName(id)"><Icon name="play_circle"/>Run</button>
                 </template>
               </template>
               <p v-else class="muted">{{ tabName(id) }} ({{ tabType(id) }}) cannot be run from the UI.</p>
@@ -3533,7 +3538,7 @@ export const Workspace = {
                   <span class="status" :class="statusOf(tile)" :title="statusOf(tile)"><Icon v-if="STATUS_ICON[statusOf(tile)]" :name="STATUS_ICON[statusOf(tile)]"/></span>
                   <Menu v-if="shows(tile, 'group')" :text="labels[tile.group]" :items="groupChoices(tile)" :selected="tile.group" title="X-group: tiles in a group share the time axis"
                         :label="'X-group of ' + tileName(tile)" @select="regroup(tile, $event)" />
-                  <button v-if="shows(tile, 'fit')" @click="pressFit(tile)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
+                  <button v-if="shows(tile, 'fit')" data-action="fit" @click="act('fit', tile.id)" title="Fit: show the whole run" aria-label="Fit"><Icon name="fit_screen"/></button>
                   <button v-if="shows(tile, 'x')" class="toggle" :class="{ on: xShown(tile) }" :disabled="!views[viewKey(tile)] || !views[viewKey(tile)].x" @click="toggleX(viewKey(tile), tile)"
                           :aria-pressed="xShown(tile)" title="X cursors X1 and X2, shared by the x-group" :aria-label="'X cursors of ' + tileName(tile)"><Icon name="width"/></button>
                   <button v-if="shows(tile, 'y')" class="toggle" :class="{ on: yShown(tile) }" :disabled="waveState(tile) !== 'ok'" @click="toggleY(tile)"
@@ -3542,14 +3547,15 @@ export const Workspace = {
                         :label="'Download ' + tileName(tile)" @select="downloadSweep(tile, $event)" />
                   <Menu v-if="shows(tile, 'export')" icon="download" :items="exportChoices(tile)" :disabled="!canExport(tile)" title="Export" :label="'Export ' + tileName(tile)" @select="exportTile(tile, $event)" />
                   <TracesMenu v-if="shows(tile, 'traces')" :tile="tile" :study="studyOf(tile)" :label="tileName(tile)" :panel-open="Boolean(tile.tracesPanel)" :disabled="!studyOf(tile)"
-                              @toggle="toggleTraceOf(tile, $event)" @expand="openPanel(tile)" @close-panel="closePanel(tile)" />
+                              @expand="openPanel(tile)" @close-panel="closePanel(tile)" />
                   <button v-if="shows(tile, 'settings')" class="settings-trigger toggle" :class="{ on: settings && settings.tileId === tile.id }" @click="openSettings(tile, $event)"
                           :aria-expanded="String(Boolean(settings && settings.tileId === tile.id))" :title="isAcTile(tile) ? 'Tile settings: units, frequency axis and grid' : 'Tile settings: grid'"
                           :aria-label="'Settings of ' + tileName(tile)"><Icon name="tune"/></button>
                   <button v-if="shows(tile, 'up')" :disabled="index === 0" @click="move(area, index, -1)" title="Move up" aria-label="Move tile up"><Icon name="arrow_upward"/></button>
                   <button v-if="shows(tile, 'down')" :disabled="index === area.tiles.length - 1" @click="move(area, index, 1)" title="Move down" aria-label="Move tile down"><Icon name="arrow_downward"/></button>
-                  <button v-if="shows(tile, 'close')" @click="close(tile, area, index)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
-                  <Menu v-if="folded(tile)" icon="more_horiz" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)" @select="overflowPick(tile, area, index, $event)" />
+                  <button v-if="shows(tile, 'close')" data-action="close_tile" @click="act('close_tile', tile.id)" title="Close" :aria-label="'Close tile ' + tileTitle(tile)"><Icon name="close"/></button>
+                  <Menu v-if="folded(tile)" icon="more_horiz" data-action="fit close_tile" :items="overflowItems(tile, area, index)" title="More controls" :label="'More controls of ' + tileName(tile)"
+                        @select="$event === 'fit' ? act('fit', tile.id) : $event === 'close' ? act('close_tile', tile.id) : overflowPick(tile, area, index, $event)" />
                 </nav>
                 <div v-if="tile.kind === 'values'" class="tile-body">
                   <div class="tile-title">{{ tileTitle(tile) }}<small>{{ studyOf(tile) && studyOf(tile).type }}</small></div>
@@ -3558,7 +3564,7 @@ export const Workspace = {
                     <div v-if="sweepRunning(tile.study)" class="sweep-progress" role="status">
                       <span>{{ sweepOf(tile.study).cancelling ? 'Cancelling after point ' + sweepOf(tile.study).done + ' of ' + sweepOf(tile.study).total : 'Point ' + sweepOf(tile.study).done + ' of ' + sweepOf(tile.study).total }}</span>
                       <progress :max="sweepOf(tile.study).total" :value="sweepOf(tile.study).done"></progress>
-                      <button :disabled="sweepOf(tile.study).cancelling" @click="$emit('cancel', tile.study)" :aria-label="'Cancel ' + tileTitle(tile)">Cancel</button>
+                      <button data-action="cancel" :disabled="sweepOf(tile.study).cancelling" @click="act('cancel', tile.study)" :aria-label="'Cancel ' + tileTitle(tile)">Cancel</button>
                     </div>
                     <div v-else-if="sweepOf(tile.study).state === 'cancelled'" class="run-notice muted" role="note">Cancelled after {{ sweepOf(tile.study).done }} of {{ sweepOf(tile.study).total }} points</div>
                     <div v-if="sweepStale(tile.study)" class="run-notice muted" role="note">These results are from an earlier version of this study.</div>
@@ -3602,13 +3608,13 @@ export const Workspace = {
                     <div class="tp-head"><span>Traces</span>
                       <button type="button" class="tl-icon" @click="closePanel(tile)" title="Close the traces panel" :aria-label="'Close traces panel of ' + tileName(tile)"><Icon name="close"/></button>
                     </div>
-                    <TraceList :tile="tile" :study="studyOf(tile)" :label="tileName(tile)" mode="panel" :autofocus="focusPanel === tile.id" @toggle="toggleTraceOf(tile, $event)" />
+                    <TraceList :tile="tile" :study="studyOf(tile)" :label="tileName(tile)" mode="panel" :autofocus="focusPanel === tile.id" />
                   </aside>
                   <div class="wave-inner">
                   <WaveformPlot v-if="views[viewKey(tile)]" :key="viewKey(tile)" :ref="(el) => setPlot(tile.id, el)" :shown="shownTabs.has(id)" :xy="opView(tile)"
                                 :tile="tile" :study="studyOf(tile)" :result="resultOf(tile)" :point="pointLabel(tile)"
                                 :family="familyOf(tile)" :point-title="pointLabel(tile, true)" @pick-curve="pickCurve(tile, $event)" :view="views[viewKey(tile)]" :fit-signal="fits[tile.id] || 0" :ycursor="ycursors[tile.id]" :axis-width="axisWidthOf(area)" @axis-width="axisNeeds[tile.id] = $event"
-                                @select-trace="selectTrace(tile, $event)" @toggle-trace="toggleTrace(tile, $event)" @remove-trace="removeTraceAt(tile, area, index, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
+                                @select-trace="selectTrace(tile, $event)" @chip-down="(i, e) => pressChip(tile, i, e)"
                                 @x-range="setX(viewKey(tile), $event)" @fit="fitGroup(viewKey(tile))" @hover="setHover(viewKey(tile), $event)" @hot="setHot(viewKey(tile), $event)"
                                 @x-cursor="moveX(viewKey(tile), $event)" @x-release="releaseX(viewKey(tile))" @y-cursor="moveY(tile, $event)">
                     <template #notice><div v-if="notices[tile.id] && waveState(tile) === 'ok'" class="notice errtext">{{ notices[tile.id] }}<button @click="dismiss(tile)" title="Dismiss" aria-label="Dismiss"><Icon name="close"/></button></div></template>
@@ -3634,19 +3640,19 @@ export const Workspace = {
            :style="{ left: settings.left + 'px', top: settings.top + 'px' }">
         <template v-if="isAcTile(settingsTile())">
           <label>Magnitude
-            <select :value="acOf(settingsTile()).mag" @change="setAc(settingsTile(), 'mag', $event.target.value)" aria-label="Magnitude unit">
+            <select :value="acOf(settingsTile()).mag" data-action="set_ac_units" @change="act('set_ac_units', settingsTile().id, { magnitude: $event.target.value })" aria-label="Magnitude unit">
               <option value="abs">|A| ({{ settingsTile().traces[0].kind === 'current' ? 'A' : 'V' }})</option>
               <option value="db">dB ({{ settingsTile().traces[0].kind === 'current' ? 'dBA' : 'dBV' }})</option>
               <option value="dbm">dBm</option>
             </select></label>
           <label v-if="acOf(settingsTile()).mag === 'dbm'" :class="{ warn: settings.bad }" :title="settings.bad ? 'Enter a positive number of ohms, e.g. 50, 600 or 1k.' : 'Reference impedance for dBm'">Impedance
-            <span class="ohms"><input :value="settings.ohms" @input="setOhms(settingsTile(), $event.target.value)" aria-label="Reference impedance in ohms">Ω</span></label>
+            <span class="ohms"><input :value="settings.ohms" data-action="set_ac_units" @input="act('set_ac_units', settingsTile().id, ohmsArgs($event.target.value))" aria-label="Reference impedance in ohms">Ω</span></label>
           <label>Phase
-            <select :value="acOf(settingsTile()).phase" @change="setAc(settingsTile(), 'phase', $event.target.value)" aria-label="Phase unit">
+            <select :value="acOf(settingsTile()).phase" data-action="set_ac_units" @change="act('set_ac_units', settingsTile().id, { phase: $event.target.value })" aria-label="Phase unit">
               <option value="deg">degrees</option><option value="rad">radians</option>
             </select></label>
           <label>Frequency axis
-            <select :value="acOf(settingsTile()).xscale" @change="setAc(settingsTile(), 'xscale', $event.target.value)" aria-label="Frequency axis">
+            <select :value="acOf(settingsTile()).xscale" data-action="set_x_scale" @change="act('set_x_scale', settingsTile().id, { scale: $event.target.value })" aria-label="Frequency axis">
               <option value="log" :disabled="logUnavailable(settingsTile())">logarithmic</option><option value="lin">linear</option>
             </select></label>
         </template>

@@ -239,13 +239,19 @@ def test_adding_a_trace_to_a_family_switches_to_none(tmp_path):
     out = _node(tmp_path, _workspace(POINTS) + """
 M.addWaveformTiles(layout, "b", [{ probe: "/out", kind: "voltage" }]);
 const tile = ws.tiles.find((t) => t.kind === "waveform");
+// What the traces list does through the add_trace / remove_trace actions: add_trace calls prepareTrace first.
+const toggleTraceOf = (t, key) => {
+  const [kind, probe] = key.split(/:(.*)/s);
+  if (!M.tileHasTrace(t, probe, kind)) ws.prepareTrace(t);
+  M.toggleTraceKey(t, key);
+};
 out.before = ws.rolesOf(tile).family;
-ws.toggleTraceOf(tile, "current:R1");
+toggleTraceOf(tile, "current:R1");
 out.after = [ws.rolesOf(tile), tile.traces.map((t) => t.kind + ":" + t.probe), tile.selected];
 ws.chooseFamily(tile, "C1");                      // back to a family view, plotting /out
-ws.toggleTraceOf(tile, "voltage:/out");           // unchecking the plotted trace keeps the family
+toggleTraceOf(tile, "voltage:/out");           // unchecking the plotted trace keeps the family
 out.removed = [ws.rolesOf(tile).family, tile.traces.map((t) => t.kind + ":" + t.probe), tile.selected];
-ws.toggleTraceOf(tile, "current:R1");             // the only trace is never removed
+toggleTraceOf(tile, "current:R1");             // the only trace is never removed
 out.kept = tile.traces.length;
 """, module="workspace.js")
     assert out["before"] == "C1"

@@ -60,7 +60,7 @@ def test_stdio_end_to_end(root_server):  # noqa: F811
         return tools, listed, failed, again
 
     tools, listed, failed, again = anyio.run(_stdio, root, env, steps)
-    assert len(tools) == 10 and "run_study" in tools
+    assert len(tools) == 13 and "run_study" in tools
     assert not listed.is_error and listed.structured_content["default_project"] == "amp.kicad_sch"
     assert listed.structured_content["projects"][0]["path"] == "amp.kicad_sch"
     assert failed.is_error and not again.is_error
