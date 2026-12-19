@@ -52,6 +52,6 @@
 
 ## 7. Verification
 
-- [ ] 7.1 Run the full test suite with ngspice 47 and verify that it passes with no servers left running (`kicadspice ui --list` is empty afterwards).
+- [x] 7.1 Run the full test suite with ngspice 47 and verify that it passes with no servers left running (`kicadspice ui --list` is empty afterwards).
 - [x] 7.2 Browser check of the launcher on Linux: run `kicadspice ui <bjt project>`; check that the project opens, that a second launch reuses the port, and that `--stop` ends the server. Record the result in the PR.
-- [ ] 7.3 Ask the user to install the plugin on KiCad 9.0.9 (Linux), click the button on the bjt project, and confirm that the UI opens on that project. Also confirm the not-found page with `KICADSPICE_EXE` set to a missing path. The Windows check is part of #95.
+- [x] 7.3 Ask the user to install the plugin on KiCad 9.0.9 (Linux), click the button on the bjt project, and confirm that the UI opens on that project. Also confirm the not-found page with `KICADSPICE_EXE` set to a missing path. The Windows check is part of #95.
