@@ -1674,7 +1674,7 @@ run_study  {"study_id": "step"}
     "study": {"id": "step", "name": "Step response", "type": "tran"},
     "x": {"quantity": "time", "unit": "s", "start": 0, "stop": 0.002, "points": 412},
     "signals": [{"name": "/out", "kind": "voltage", "unit": "V", "min": 0, "max": 0.98}],
-    "data_file": {"path": ".../rc/_spice/data/step-response_tran.csv", "format": "csv", "columns": ["time", "/out"]}}
+    "data_file": {"path": ".../rc/_spice/data/step-response_tran_step.csv", "format": "csv", "columns": ["time", "/out"]}}
 measure    {"run_id": "a1b2c3d4", "probe": "/out", "times": [0.001]}
 ```
 
@@ -1682,7 +1682,7 @@ A run returns a summary, never samples: the x axis, each signal's unit and
 range (`op`: its values), and, for a sweep, the point counts, the swept values
 and any failed points. The data is written to the project's `_spice/data/`
 folder, where `kicadspice run` writes: a `tran` or `ac` run as one CSV
-`<name>_<type>.csv` (`time` or `frequency` first, then a column per probe; `ac`
+`<name>_<type>_<study id>.csv` (`time` or `frequency` first, then a column per probe; `ac`
 has `_re` and `_im` columns), a sweep as the files `kicadspice run --sweep`
 writes (`.parquet`, `.sweep.json`, and `.csv` for `op`). A later run of the same
 study replaces them. With `wait` false, or when `timeout` (default 120 s) passes,

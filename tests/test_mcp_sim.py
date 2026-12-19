@@ -42,7 +42,7 @@ def test_ac_run_writes_a_csv_and_the_ui_sees_the_run(plain_root):
         assert not error and result["state"] == "done"
         assert result["x"]["unit"] == "Hz" and result["x"]["quantity"] == "frequency"
         data = result["data_file"]
-        assert data["path"] == str(plain_root / "rc_lowpass" / "_spice" / "data" / "bode_ac.csv")
+        assert data["path"] == str(plain_root / "rc_lowpass" / "_spice" / "data" / "bode_ac_bode.csv")
         assert data["columns"] == ["frequency", "/out_re", "/out_im"] == header(data["path"])
         assert not has_long_list(result, 3)
         shown = env.client.get("/api/projects/results", params={"path": RC}).json()["results"]["bode"]["result"]
@@ -54,7 +54,7 @@ def test_tran_run_writes_a_csv_and_measures(root):
         error, result = env.call("run_study", study_id="step_r1", nominal=True)
         assert not error and result["x"]["unit"] == "s" and "sweep" not in result
         assert result["data_file"]["columns"] == ["time", "/out"]
-        assert result["data_file"]["path"].endswith("rc_lowpass/_spice/data/step-response-vs-r1_tran.csv")
+        assert result["data_file"]["path"].endswith("rc_lowpass/_spice/data/step-response-vs-r1_tran_step_r1.csv")
         assert header(result["data_file"]["path"]) == ["time", "/out"]
         assert not has_long_list(result, 3)
         error, measured = env.call("measure", run_id=result["run_id"], probe="/out", times=[5e-4], gate={"t0": 0, "t1": 1e-3})
@@ -156,3 +156,10 @@ def test_failed_simulation_is_done_with_status_error(plain_root):
         error, result = env.call("run_study", study_id="bode")
     assert not error and result["state"] == "done" and result["status"] == "error" and "/nonexistent" in result["error"]
     assert "data_file" not in result
+
+
+def test_measure_unknown_probe_passes_the_servers_message_through(plain_root):
+    with make_env(plain_root, RC) as env:
+        _, result = env.call("run_study", study_id="bode")
+        error, message = env.call("measure", run_id=result["run_id"], probe="/nowhere", frequencies=[1000])
+    assert error and "/nowhere" in message and "replaced" not in message

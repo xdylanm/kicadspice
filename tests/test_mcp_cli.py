@@ -65,3 +65,15 @@ def test_stdio_end_to_end(root_server):  # noqa: F811
     assert listed.structured_content["projects"][0]["path"] == "amp.kicad_sch"
     assert failed.is_error and not again.is_error
     assert launcher.read_registry()["servers"] == before and len(before) == 1
+
+
+def test_get_config_after_the_server_stopped(servers, tmp_path):  # noqa: F811
+    root = make_project(tmp_path / "amp").parent.resolve()
+    (root / "amp.json").write_text('{"project": "amp.kicad_sch", "studies": [{"id": "op", "name": "DC", "type": "op", "probes": ["/a"]}]}')
+    server = mcp_server.build_server(root, "amp.kicad_sch")
+    from tests.mcp_support import call
+
+    assert not call(server, "get_config")[0]
+    launcher.stop_servers(str(root))
+    error, result = call(server, "get_config")
+    assert not error and result["config"]["studies"][0]["id"] == "op" and len(servers) == 2

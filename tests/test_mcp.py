@@ -480,7 +480,7 @@ def test_run_csv_is_written_under_spice_data(tmp_path):
     link, transport = csv_link(tmp_path)
     study = {"id": "step", "name": "Step response", "type": "tran"}
     result = mcp_results.write_run_csv(link, tmp_path, "amp/amp.kicad_sch", "r1", study, TRAN["probes"])
-    path = tmp_path / "amp" / "_spice" / "data" / "step-response_tran.csv"
+    path = tmp_path / "amp" / "_spice" / "data" / "step-response_tran_step.csv"
     assert result == {"data_file": {"path": str(path), "format": "csv", "columns": ["time", "/out", "I(Q1:c)"]}}
     assert path.read_bytes().startswith(b"time,")
 
@@ -510,6 +510,8 @@ def test_run_status_reports_sweep_progress(tmp_path):
     def handler(method, path, query, body):
         if path == "/projects/run":
             return 200, head, None
+        if path == "/projects/config":
+            return 200, {"config": {"studies": [{"id": "s"}]}, "version": "1"}, None
         if path == "/sweeps/sw":
             if not release.is_set():
                 return 200, {"sweep_id": "sw", "state": "running", "status": "running", "total": 4, "done": 2, "failed": 0, "results": points[query["since"]:2]}, None
@@ -526,3 +528,101 @@ def test_run_status_reports_sweep_progress(tmp_path):
     error, done = call(server, "run_status", {"run_id": started["run_id"], "wait_seconds": 30})
     assert not error and done["state"] == "done" and done["sweep"]["done"] == 4
     assert [s["name"] for s in done["signals"]] == ["/o"] and (done["signals"][0]["min"], done["signals"][0]["max"]) == (0, 3)
+
+
+# --- review fixes ---------------------------------------------------------------------------------------
+
+
+def test_unknown_study_is_checked_before_the_run_starts(env):
+    started = time.monotonic()
+    error, message = env.call("run_study", study_id="nope", wait=False)
+    assert error and "'nope'" in message and "op" in message and time.monotonic() - started < 5
+    error, message = env.call("run_study", study_id="nope")
+    assert error and "op" in message
+
+
+def test_server_that_cannot_start_is_a_tool_error(tmp_path, monkeypatch):
+    from kicadspice import launcher
+
+    monkeypatch.setattr(launcher, "live_servers", lambda: {})
+
+    def cannot_start(root):
+        raise launcher.LauncherError("The server exited before it answered. See its log: /x/log")
+
+    monkeypatch.setattr(launcher, "start_server", cannot_start)
+    server = mcp_server.build_server(tmp_path, "p/p.kicad_sch")
+    error, message = call(server, "run_study", {"study_id": "s"})
+    assert error and "See its log" in message
+
+
+def test_a_cached_port_is_dropped_when_another_root_answers(tmp_path, monkeypatch):
+    from kicadspice import launcher
+
+    ports = []
+
+    def transport(port, method, path, query, body, timeout, sink=None):
+        ports.append(port)
+        return 200, {}, b"[]"
+
+    serving = {7000: True}
+    monkeypatch.setattr(mcp_server, "urllib_transport", transport)
+    monkeypatch.setattr(launcher, "serves_root", lambda port, root: serving.get(port, False))
+    records = {str(tmp_path): {"port": 7000}}
+    monkeypatch.setattr(launcher, "live_servers", lambda: records)
+    started = []
+    monkeypatch.setattr(launcher, "start_server", lambda root: started.append(root) or 7001)
+    serving[7001] = True
+
+    link = ServerLink(tmp_path)
+    server = mcp_server.build_server(tmp_path, "p/p.kicad_sch", link)
+    assert not call(server, "list_projects")[0] and ports == [7000]
+    serving[7000] = False  # the root's server stopped and another root's took its port
+    records.clear()
+    assert not call(server, "list_projects")[0]
+    assert ports == [7000, 7001] and started == [tmp_path]
+
+
+def test_cancelled_sweep_is_cancelled(tmp_path):
+    head = {"id": "s", "name": "S", "status": "running", "type": "op", "sweep": {"sweep_id": "sw", "total": 4}}
+    point = {"point": 0, "values": {"a": "1"}, "status": "ok", "probes": {"voltage": {"/o": 1.0}, "current": {}}}
+
+    def handler(method, path, query, body):
+        if path == "/projects/run":
+            return 200, head, None
+        if path == "/projects/config":
+            return 200, {"config": {"studies": [{"id": "s"}]}, "version": "1"}, None
+        if path == "/sweeps/sw":
+            return 200, {"sweep_id": "sw", "state": "cancelled", "status": "ok", "total": 4, "done": 1, "failed": 0, "cancelled": True, "results": [point]}, None
+        return 404, {"error": "No sweep with id 'sw'"}, None
+
+    server = mcp_server.build_server(tmp_path, "p/p.kicad_sch", ServerLink(tmp_path, fake_transport(handler)))
+    error, result = call(server, "run_study", {"study_id": "s", "timeout": 30})
+    assert not error and result["state"] == "cancelled" and result["sweep"]["done"] == 1
+    assert result["data_files"] == [] and "replaced" in result["data_note"]
+
+
+def test_missing_sweep_file_is_not_always_called_replaced(tmp_path):
+    link = ServerLink(tmp_path, fake_transport(lambda *a: (404, {"error": "Sweep 'sw' has no 'parquet' file."}, None)))
+    result = mcp_results.write_sweep_files(link, tmp_path, "amp.kicad_sch", "sw", "tran")
+    assert result["data_files"] == [] and result["data_note"].startswith("No data file was written") and "replaced" not in result["data_note"]
+
+
+def test_csv_names_include_the_study_id(tmp_path):
+    link, _ = csv_link(tmp_path)
+    for study_id in ("a", "b"):
+        study = {"id": study_id, "name": "Same name", "type": "tran"}
+        mcp_results.write_run_csv(link, tmp_path, "amp.kicad_sch", "r1", study, TRAN["probes"])
+    assert sorted(p.name for p in (tmp_path / "_spice" / "data").iterdir()) == ["same-name_tran_a.csv", "same-name_tran_b.csv"]
+
+
+def test_csv_header_with_quoted_commas(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_text('time,"/out R1=1,5k"\n0,0\n')
+    assert mcp_results.csv_columns(path) == ["time", "/out R1=1,5k"]
+
+
+def test_data_dir_is_canonical_and_confined(tmp_path):
+    assert mcp_results.data_dir(tmp_path, "nonexist/../x.kicad_sch") == tmp_path.resolve() / "_spice" / "data"
+    assert not (tmp_path / "nonexist").exists()
+    with pytest.raises(ApiError):
+        mcp_results.data_dir(tmp_path, "../x.kicad_sch")
