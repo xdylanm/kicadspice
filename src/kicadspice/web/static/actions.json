@@ -1,0 +1,363 @@
+{
+ "version": 1,
+ "actions": [
+  {
+   "name": "select_study",
+   "target": "study",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "description": "Select the study, show its config and bring its tab forward."
+  },
+  {
+   "name": "add_tile",
+   "target": "study",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "enum": [
+       "waveform",
+       "values"
+      ],
+      "default": "waveform"
+     },
+     "traces": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "probe": {
+         "type": "string",
+         "minLength": 1,
+         "description": "probe name, e.g. /out"
+        },
+        "kind": {
+         "enum": [
+          "voltage",
+          "current"
+         ],
+         "default": "voltage"
+        }
+       },
+       "additionalProperties": false,
+       "required": [
+        "probe"
+       ]
+      }
+     }
+    },
+    "additionalProperties": false
+   },
+   "description": "Add a tile for the study; a waveform tile starts with the given traces (at least one), a values tile with none. Answers the new tile's id."
+  },
+  {
+   "name": "close_tile",
+   "target": "tile",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "description": "Close the tile."
+  },
+  {
+   "name": "add_trace",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "probe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "probe name, e.g. /out"
+     },
+     "kind": {
+      "enum": [
+       "voltage",
+       "current"
+      ],
+      "default": "voltage"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "probe"
+    ]
+   },
+   "description": "Add a trace to the waveform tile, shown."
+  },
+  {
+   "name": "remove_trace",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "probe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "probe name, e.g. /out"
+     },
+     "kind": {
+      "enum": [
+       "voltage",
+       "current"
+      ],
+      "default": "voltage"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "probe"
+    ]
+   },
+   "description": "Remove a trace from the waveform tile; removing the last trace closes the tile."
+  },
+  {
+   "name": "show_trace",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "probe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "probe name, e.g. /out"
+     },
+     "kind": {
+      "enum": [
+       "voltage",
+       "current"
+      ],
+      "default": "voltage"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "probe"
+    ]
+   },
+   "description": "Show a trace of the waveform tile."
+  },
+  {
+   "name": "hide_trace",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "probe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "probe name, e.g. /out"
+     },
+     "kind": {
+      "enum": [
+       "voltage",
+       "current"
+      ],
+      "default": "voltage"
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "probe"
+    ]
+   },
+   "description": "Hide a trace of the waveform tile."
+  },
+  {
+   "name": "show_ac_parts",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "study_types": [
+    "ac"
+   ],
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "magnitude": {
+      "type": "boolean"
+     },
+     "phase": {
+      "type": "boolean"
+     },
+     "probe": {
+      "type": "string",
+      "minLength": 1,
+      "description": "probe name, e.g. /out"
+     },
+     "kind": {
+      "enum": [
+       "voltage",
+       "current"
+      ],
+      "default": "voltage"
+     }
+    },
+    "additionalProperties": false,
+    "anyOf": [
+     {
+      "required": [
+       "magnitude"
+      ]
+     },
+     {
+      "required": [
+       "phase"
+      ]
+     }
+    ]
+   },
+   "description": "Draw or hide the magnitude and/or phase of one trace (or of every trace)."
+  },
+  {
+   "name": "set_ac_units",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "study_types": [
+    "ac"
+   ],
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "magnitude": {
+      "enum": [
+       "abs",
+       "db",
+       "dbm"
+      ]
+     },
+     "reference_ohms": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "phase": {
+      "enum": [
+       "deg",
+       "rad"
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "anyOf": [
+     {
+      "required": [
+       "magnitude"
+      ]
+     },
+     {
+      "required": [
+       "reference_ohms"
+      ]
+     },
+     {
+      "required": [
+       "phase"
+      ]
+     }
+    ]
+   },
+   "description": "Set the magnitude unit (abs, db, dbm with a reference impedance) and/or the phase unit (deg, rad)."
+  },
+  {
+   "name": "set_x_scale",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "study_types": [
+    "ac"
+   ],
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {
+     "scale": {
+      "enum": [
+       "log",
+       "lin"
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "required": [
+     "scale"
+    ]
+   },
+   "description": "Set the frequency axis scale."
+  },
+  {
+   "name": "fit",
+   "target": "tile",
+   "tile_kind": "waveform",
+   "delivery": "all",
+   "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "description": "Fit the tile's axes to its data."
+  },
+  {
+   "name": "run",
+   "target": "study",
+   "study_types": [
+    "op",
+    "tran",
+    "ac"
+   ],
+   "delivery": "one",
+   "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "description": "Run the study once at its parameters, in one page."
+  },
+  {
+   "name": "run_sweep",
+   "target": "study",
+   "study_types": [
+    "op",
+    "tran",
+    "ac"
+   ],
+   "delivery": "one",
+   "params": {
+    "type": "object",
+    "properties": {
+     "force": {
+      "type": "boolean",
+      "default": false
+     }
+    },
+    "additionalProperties": false
+   },
+   "description": "Run the study's sweep, in one page; a sweep over the point limit needs force."
+  },
+  {
+   "name": "cancel",
+   "target": "study",
+   "delivery": "one",
+   "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   },
+   "description": "Cancel the study's running sweep."
+  }
+ ]
+}

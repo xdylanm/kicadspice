@@ -45,7 +45,7 @@ class Rig:
         self.drain(page)
 
     async def _attach(self, page, queue):
-        self.hub.attach(page, queue)
+        self.queued = self.hub.attach(page, queue)
 
     def drain(self, page):
         """The events delivered to the page's queue since the last drain, as (name, data)."""
@@ -463,3 +463,128 @@ def _read_until(sock, marker):
         assert chunk, "connection closed"
         data += chunk
     return data
+
+
+# --- UI requests on the hub ---------------------------------------------------------------------------
+
+
+def _ask(rig, call, *args, **kwargs):
+    """Run a blocking hub call on a thread; returns (thread, result dict)."""
+    out = {}
+    thread = threading.Thread(target=lambda: out.update(call(*args, **kwargs)), daemon=True)
+    thread.start()
+    return thread, out
+
+
+def _frames(rig, page, count=1, wait=3.0):
+    got, end = [], time.monotonic() + wait
+    while len(got) < count and time.monotonic() < end:
+        got += rig.drain(page)
+        time.sleep(0.01)
+    return got
+
+
+FIT = {"action": "fit", "study": None, "tile": "t1", "params": {}}
+
+
+def test_all_delivery_goes_to_every_open_page_on_the_project(rig):
+    for page, project in ((P1, A), (P2, A), (P3, B)):
+        rig.open(page, project)
+    thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", timeout=3)
+    first, second = _frames(rig, P1)[0], _frames(rig, P2)[0]
+    assert first[0] == "action" and first[1]["id"] == second[1]["id"]
+    assert first[1]["tile"] == "t1" and first[1]["project"] == A
+    assert rig.drain(P3) == []
+    for page in (P1, P2):
+        assert rig.hub.reply(first[1]["id"], page, {"status": "applied", "message": "ok"})
+    thread.join(3)
+    assert [(e["page_id"], e["status"]) for e in out["pages"]] == [(P1, "applied"), (P2, "applied")]
+
+
+def test_one_delivery_picks_the_most_recent_open_page(rig):
+    rig.open(P1)
+    rig.now = 5
+    rig.open(P2)
+    thread, out = _ask(rig, rig.hub.send_action, A, {**FIT, "action": "run"}, "one", timeout=0.3)
+    assert _frames(rig, P2)[0][0] == "action" and rig.drain(P1) == []
+    thread.join(3)
+    assert [(e["page_id"], e["status"]) for e in out["pages"]] == [(P2, "no_answer")]
+
+
+def test_background_pages_queue_all_actions_and_flush_after_hello(rig):
+    rig.open(P1)
+    rig.hub.detach(P1, rig.queues[P1])
+    first = rig.hub.send_action(A, FIT, "all", timeout=0.1)
+    rig.hub.send_action(A, {**FIT, "tile": "t2"}, "all", timeout=0.1)
+    assert [(e["page_id"], e["status"]) for e in first["pages"]] == [(P1, "queued")]
+    queue = asyncio.Queue()
+    rig.loop.run_until_complete(rig._attach(P1, queue))
+    assert [_parse(f)[1]["tile"] for f in rig.queued] == ["t1", "t2"]
+    rig.loop.run_until_complete(rig._attach(P1, asyncio.Queue()))
+    assert rig.queued == []  # taken once
+
+
+def test_queue_is_bounded_and_dropped_with_the_record(rig):
+    rig.open(P1)
+    rig.hub.detach(P1, rig.queues[P1])
+    for n in range(events.PENDING_MAX + 5):
+        rig.hub.send_action(A, {**FIT, "tile": f"t{n}"}, "all", timeout=0.1)
+    rig.loop.run_until_complete(rig._attach(P1, asyncio.Queue()))
+    assert len(rig.queued) == events.PENDING_MAX and _parse(rig.queued[0])[1]["tile"] == "t5"
+    rig.hub.forget(P1)
+    assert rig.hub.send_action(A, FIT, "all", timeout=0.1)["pages"] == []
+
+
+def test_one_delivery_is_not_queued_for_background_pages(rig):
+    rig.open(P1)
+    rig.hub.detach(P1, rig.queues[P1])
+    answer = rig.hub.send_action(A, {**FIT, "action": "run"}, "one", timeout=0.1)
+    assert [(e["page_id"], e["status"]) for e in answer["pages"]] == [(P1, "refused")]
+    assert "background" in answer["pages"][0]["message"]
+    rig.loop.run_until_complete(rig._attach(P1, asyncio.Queue()))
+    assert rig.queued == []
+
+
+def test_reply_from_a_non_target_or_unknown_request_is_refused(rig):
+    rig.open(P1)
+    rig.open(P3, project=B)
+    thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", timeout=3)
+    request = _frames(rig, P1)[0][1]["id"]
+    assert not rig.hub.reply(request, P3, {"status": "applied"})
+    assert not rig.hub.reply("nope", P1, {"status": "applied"})
+    assert rig.hub.reply(request, P1, {"status": "applied", "tile": "t9"})
+    thread.join(3)
+    assert out["pages"] == [{"page_id": P1, "status": "applied", "message": None, "tile": "t9"}]
+    assert not rig.hub.reply(request, P1, {"status": "applied"})  # finished
+
+
+def test_state_lists_background_pages_without_waiting(rig):
+    rig.open(P1)
+    rig.open(P2)
+    rig.hub.detach(P2, rig.queues[P2])
+    thread, out = _ask(rig, rig.hub.request_state, A, timeout=3)
+    frame_ = _frames(rig, P1)[0]
+    assert frame_[0] == "state"
+    rig.hub.reply(frame_[1]["id"], P1, {"status": "applied", "view": {"project": A}})
+    thread.join(3)
+    assert out["pages"] == [
+        {"page_id": P1, "project": A, "connected": True, "status": "applied", "view": {"project": A}},
+        {"page_id": P2, "project": A, "connected": False, "status": "background", "view": None},
+    ]
+
+
+def test_wait_for_a_page_and_close_releases_the_waiter(rig):
+    thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", 20, timeout=3)
+    time.sleep(0.2)
+    rig.open(P1)
+    request = _frames(rig, P1)[0][1]["id"]
+    rig.hub.reply(request, P1, {"status": "applied"})
+    thread.join(3)
+    assert out["pages"][0]["status"] == "applied"
+    rig.hub.forget(P1)
+    thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", 20, timeout=3)
+    time.sleep(0.2)
+    began = time.monotonic()
+    rig.hub.close()
+    thread.join(3)
+    assert not thread.is_alive() and time.monotonic() - began < 2 and out["pages"] == []

@@ -46,7 +46,7 @@ def study_ids(root: Path, project: str = DIVIDER) -> list[str]:
 def test_server_lists_its_tools(env):
     assert list_tool_names(env.server) == [
         "list_projects", "get_config", "netlist_info", "export_netlist", "upsert_study", "delete_study",
-        "set_simulator", "run_study", "run_status", "measure",
+        "set_simulator", "run_study", "run_status", "measure", "ui_actions", "ui_state", "ui_action",
     ]
 
 

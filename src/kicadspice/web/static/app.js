@@ -11,6 +11,7 @@ import { deepLinkTarget, addressWithoutProject } from "./deeplink.js";
 import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical, tabPlacement, restoreTab } from "./workspace.js";
 import { createHistory, createEdits } from "./history.js";
+import { performAction, viewOf } from "./actions.js";
 import { newPageId, configAction, resultAction, keepOnReload, pageState, sameState, HIDDEN_CLOSE_MS, HIDDEN_REPORT_MS, RECONNECT_MS } from "./sync.js";
 
 // This page's id for the live update stream and the server's page records; kept across reconnects.
@@ -134,15 +135,15 @@ const App = {
         <button :disabled="running || !runnable.length" @click="runStudies(runnable)">Run all</button>
       </div>
       <ul class="studies">
-        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="selectedId = s.id">
+        <li v-for="s in config.studies" :key="s.id" class="study" :class="{ selected: s.id === selectedId }" @click="act('select_study', s.id)" data-action="select_study">
           <input type="checkbox" :disabled="!isRunnable(s)" :checked="checked.has(s.id)" @click.stop @change="toggleChecked(s.id)" :aria-label="'Select ' + studyName(s)">
           <span class="status" :class="statusOf(s.id)" :title="statusOf(s.id)"><Icon v-if="STATUS_ICON[statusOf(s.id)]" :name="STATUS_ICON[statusOf(s.id)]"/></span>
           <span class="label">{{ studyName(s) }}</span>
           <span class="badge">{{ s.type }}</span>
           <template v-if="isRunnable(s)">
-            <button v-if="isSweeping(s.id)" class="run-one" :disabled="results[s.id].sweep.cancelling" @click.stop="cancelSweep(s.id)" :title="'Cancel ' + studyName(s)" :aria-label="'Cancel ' + studyName(s)"><Icon name="stop_circle"/></button>
-            <button v-else-if="isSwept(s)" class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id])" :title="'Run sweep ' + studyName(s)" :aria-label="'Run sweep ' + studyName(s)"><Icon name="playlist_play"/></button>
-            <button class="run-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="runStudies([s.id], { nominal: true })" :title="isSwept(s) ? 'Run ' + studyName(s) + ' once' : 'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
+            <button v-if="isSweeping(s.id)" class="run-one" data-action="cancel" :disabled="results[s.id].sweep.cancelling" @click.stop="act('cancel', s.id)" :title="'Cancel ' + studyName(s)" :aria-label="'Cancel ' + studyName(s)"><Icon name="stop_circle"/></button>
+            <button v-else-if="isSwept(s)" class="run-one" data-action="run_sweep" :disabled="running || statusOf(s.id) === 'running'" @click.stop="act('run_sweep', s.id)" :title="'Run sweep ' + studyName(s)" :aria-label="'Run sweep ' + studyName(s)"><Icon name="playlist_play"/></button>
+            <button class="run-one" data-action="run" :disabled="running || statusOf(s.id) === 'running'" @click.stop="act('run', s.id)" :title="isSwept(s) ? 'Run ' + studyName(s) + ' once' : 'Run ' + studyName(s)" :aria-label="'Run ' + studyName(s)"><Icon name="play_circle"/></button>
           </template>
           <button class="copy-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="copyStudy(s)" :title="'Copy ' + studyName(s)" :aria-label="'Copy ' + studyName(s)"><Icon name="content_copy"/></button>
           <button class="delete-one" :disabled="running || statusOf(s.id) === 'running'" @click.stop="deleteStudy(s)" :title="'Delete ' + studyName(s)" :aria-label="'Delete ' + studyName(s)"><Icon name="delete"/></button>
@@ -360,8 +361,8 @@ const App = {
     <div class="splitter" :class="{ drag: dragging === 'config' }" @mousedown.prevent="startDrag('config', $event)"></div>
     </template>
 
-    <Workspace :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :selected="selectedId" :running="running"
-               @activate="selectedId = $event" @run="runStudies([$event], { nominal: true })" @run-sweep="runStudies([$event])" @cancel="cancelSweep($event)" />
+    <Workspace ref="workspaceRef" :dispatch="act" :layout="layout" :studies="config.studies" :statuses="statuses" :results="results" :selected="selectedId" :running="running"
+               @activate="selectedId = $event" />
   </div>
   <div v-else class="middle"><div class="empty">Select a project to begin.</div></div>
   `,
@@ -877,8 +878,9 @@ const App = {
     // during it. Each run's tiles go to its own tab.
     // A single study's run returns once it has started: a sweep then runs in the background. A batch
     // (several ids) waits for each sweep to end before the next study, and skips studies already running.
-    // With nominal, studies run once at their parameters even if they have a sweep.
-    async function runStudies(ids, { nominal = false } = {}) {
+    // With nominal, studies run once at their parameters even if they have a sweep. With fromAgent (a UI
+    // action: the caller has checked the page may run) the config is not saved first and no dialog opens.
+    async function runStudies(ids, { nominal = false, fromAgent = false } = {}) {
       if (running.value || !ids.length) return;
       running.value = true;
       const generation = runGeneration;
@@ -887,7 +889,7 @@ const App = {
       const batch = ids.length > 1;
       selectedId.value = ids[0];
       try {
-        if (dirty.value && !(await save())) return;
+        if (!fromAgent && dirty.value && !(await save())) return;
         for (const id of ids) {
           if (!live()) return;
           if (statusOf(id) === "running") continue;
@@ -897,7 +899,7 @@ const App = {
           if (swept) {
             const { total } = pointSummary(target.sweep);
             if (total !== null && total > POINT_LIMIT) {
-              if (!confirm(`'${studyName(target)}' sweeps ${total} points, more than ${POINT_LIMIT}. Run it anyway?`)) continue;
+              if (!fromAgent && !confirm(`'${studyName(target)}' sweeps ${total} points, more than ${POINT_LIMIT}. Run it anyway?`)) continue;
               force = true;
             }
           }
@@ -1159,6 +1161,8 @@ const App = {
       stream.addEventListener("hello", () => { streamOpen = true; reportState(true); recheck(); });
       stream.addEventListener("config", (e) => onConfig(JSON.parse(e.data)));
       stream.addEventListener("result", (e) => onResult(JSON.parse(e.data)));
+      stream.addEventListener("action", (e) => onAction(JSON.parse(e.data)));
+      stream.addEventListener("state", (e) => onState(JSON.parse(e.data)));
       stream.addEventListener("error", () => {
         streamOpen = false;  // the browser retries by itself unless the server refused the stream
         if (stream.readyState === EventSource.CLOSED && source === stream) reconnectTimer = setTimeout(connectEvents, RECONNECT_MS);
@@ -1181,6 +1185,47 @@ const App = {
     window.addEventListener("pagehide", () => { navigator.sendBeacon(`/api/pages/${pageId}/close`); });
     // Restored from the back/forward cache: the stream was closed while away and the server forgot the page.
     window.addEventListener("pageshow", (event) => { if (event.persisted && visible()) { lastReport = null; connectEvents(); } });
+
+    // --- UI actions: one dispatcher for the page's controls and for an agent's requests (actions.js) ---
+    const workspaceRef = ref(null);
+    let catalogue = [];
+    fetch("/actions.json").then((r) => r.json()).then((c) => { catalogue = c.actions || []; }).catch(() => { /* controls still work without it */ });
+    const actionContext = {
+      get catalogue() { return catalogue; },
+      get layout() { return layout.value; },
+      get studies() { return config.value ? config.value.studies : []; },
+      select(id) { selectedId.value = id; },
+      selectedId: () => selectedId.value,
+      statusOf, isSweeping, pointLimit: POINT_LIMIT,
+      isRunning: () => running.value,
+      unsaved: () => dirty.value || editingDescription.value,
+      hasSweep: (id) => Boolean(results[id] && results[id].sweep),
+      pointTotal: (target) => pointSummary(target.sweep).total,
+      startRun(id, options) { runStudies([id], options); },
+      cancelSweep,
+      fit: (tileId) => { if (workspaceRef.value) workspaceRef.value.pressFit({ id: tileId }); },
+      prepareTrace: (tile) => { if (workspaceRef.value) workspaceRef.value.prepareTrace(tile); },
+      logUnavailable: (tile) => Boolean(workspaceRef.value && workspaceRef.value.logUnavailable(tile)),
+    };
+    // A control's action: the same code an agent's request runs. A refusal or failure is shown as any UI error.
+    // `params` null means the control has nothing to do (e.g. an unreadable value was typed).
+    async function act(name, target, params) {
+      if (params === null) return;
+      const result = await performAction(actionContext, name, target, params || {}, {});
+      if (result.status !== "applied") { message.value = result.message || result.status; messageKind.value = "error"; }
+    }
+    const reply = (id, body) => api("POST", `/api/ui/replies/${id}`, body).catch(() => { /* the server stopped waiting */ });
+    async function onAction(event) {
+      if (!config.value || event.project !== selectedPath.value) {
+        return reply(event.id, { status: "not_found", message: `this page shows ${config.value ? selectedPath.value : "no project"}, not ${event.project}` });
+      }
+      const result = await performAction(actionContext, event.action, event.study || event.tile, event.params || {}, { agent: true });
+      return reply(event.id, result);
+    }
+    function onState(event) {
+      const view = viewOf(config.value ? selectedPath.value : null, config.value, layout.value, statuses, selectedId.value, dirty.value || editingDescription.value);
+      return reply(event.id, { status: "applied", view });
+    }
 
     onMounted(async () => {
       connectEvents();
@@ -1206,7 +1251,7 @@ const App = {
       netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable, isSwept,
-      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, copyStudy, changeType, deleteInvalidAcProbes, invalidAcBanner, showAcHint, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag,
+      refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, copyStudy, changeType, deleteInvalidAcProbes, invalidAcBanner, showAcHint, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag, act, workspaceRef,
       editingDescription, descriptionDraft, descBox, openDescription, commitDescription, cancelDescription, studyName,
       PROBE_KINDS, probesOf,
       ...editors, ...simulatorEditor, parameterEditors: editors,

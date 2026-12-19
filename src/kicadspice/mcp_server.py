@@ -27,7 +27,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from kicadspice import launcher, mcp_results
+from kicadspice import launcher, mcp_results, ui_actions
 
 LOOPBACK = launcher.LOOPBACK
 CALL_TIMEOUT = 30.0  # seconds for an ordinary API call
@@ -38,6 +38,9 @@ MAX_TIMEOUT = 3600.0
 MAX_WAIT_SECONDS = 60.0
 MAX_JOBS = 200
 WRITE_ATTEMPTS = 3
+PAGE_WAIT = 20.0  # seconds a ui_action waits for a page to connect after the browser is opened
+OPEN_WINDOW = 20.0  # seconds after opening a tab for a project in which another action waits for it instead
+ACTION_TIMEOUT = PAGE_WAIT + 15.0  # the server's own wait (<= 5 s) and a margin
 
 INSTRUCTIONS = """\
 Drive kicadspice for one project root. Typical workflow: list_projects, then get_config and
@@ -46,7 +49,13 @@ with upsert_study (delete_study, set_simulator); export_netlist when the netlist
 run_study to simulate and measure to read values off a finished tran or ac run. A run returns a short
 summary (ranges, not samples) and the path of a data file under the project's _spice/data/ folder:
 post-process that file instead of asking for samples. Run ids last only for this session. Results
-appear in the web UI too, so the user sees what you run."""
+appear in the web UI too, so the user sees what you run.
+
+To see or change what the web page shows, use ui_state (what each open page shows, with the ids of its
+tiles) and ui_action (show a study, add a plot tile, switch units, fit, run in the page); ui_actions
+lists the actions. Use run_study to run and read results without a page; use ui_action run when the
+user should watch the run in the page. ui_action never changes the config (use upsert_study for that)
+and opens a browser tab when no page shows the project."""
 
 
 class ApiError(Exception):
@@ -120,6 +129,10 @@ class ServerLink:
                 record = launcher.live_servers().get(str(self.root))
                 self._port = record["port"] if record else launcher.start_server(self.root)
             return self._port
+
+    def url_port(self) -> int:
+        """The port for a browser URL (0 when a test transport stands in for the server)."""
+        return 0 if self._transport is not None else self.port()
 
     def recheck(self) -> None:
         """Once per tool call: forget a cached port whose server stopped or now serves another root."""
@@ -344,8 +357,40 @@ UNSAVED_NOTICE = (
 )
 
 
-def build_server(root: Path, default_project: str | None, link: ServerLink | None = None) -> MCPServer:
-    """The MCP server for ``root``; ``default_project`` is the root-relative schematic used when a tool names none."""
+def action_summary(pages: list[dict[str, Any]]) -> str:
+    """One line for a set of per-page results: counts per status, with the first messages of failures."""
+    def count(n: int) -> str:
+        return f"{n} page" + ("" if n == 1 else "s")
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for page in pages:
+        groups.setdefault(page["status"], []).append(page)
+    parts = []
+    labels = {"applied": "shown in", "queued": "queued for", "refused": "refused in", "not_found": "not found in", "error": "failed in"}
+    for status in ("applied", "queued", "refused", "not_found", "error"):
+        members = groups.get(status)
+        if not members:
+            continue
+        text = f"{labels[status]} {count(len(members))}"
+        if status == "queued":
+            text += " in a background tab"
+        messages = list(dict.fromkeys(m["message"] for m in members if m.get("message")))
+        if status != "applied" and status != "queued" and messages:
+            text += ": " + "; ".join(messages)
+        parts.append(text)
+    if "no_answer" in groups:
+        parts.append(f"no answer from {count(len(groups['no_answer']))}")
+    return "; ".join(parts)
+
+
+def build_server(
+    root: Path, default_project: str | None, link: ServerLink | None = None,
+    open_browser: Callable[[str], bool] = launcher.open_in_browser,
+) -> MCPServer:
+    """The MCP server for ``root``; ``default_project`` is the root-relative schematic used when a tool names none.
+
+    ``open_browser(url)`` opens the project's page when a ``ui_action`` finds none (tests inject a fake).
+    """
     root = Path(root)
     link = link or ServerLink(root)
     jobs = JobRegistry()
@@ -566,6 +611,66 @@ def build_server(root: Path, default_project: str | None, link: ServerLink | Non
         if job.study_type == "ac":
             out["phase_unit"] = "deg"
         return out
+
+    # --- what the web page shows: the UI action catalogue, the pages' views and actions ---
+    opened_at: dict[str, float] = {}  # project -> when a browser tab was last opened for it
+
+    @server.tool(name="ui_actions", annotations=read_only)
+    @guard
+    def ui_actions_tool() -> dict[str, Any]:
+        """The UI action catalogue: each action `ui_action` can carry out in the web page, with its target,
+        tile kind, study types, parameter schema and description. Opens no browser."""
+        return ui_actions.load()
+
+    @server.tool(name="ui_state", annotations=read_only)
+    @guard
+    def ui_state(project: str | None = None) -> dict[str, Any]:
+        """What each open web page shows: its project, selected study, studies with status, panes and tabs, and
+        tiles with their ids, kinds, titles, traces and settings (use the ids with `ui_action`). Without
+        `project`, every page is listed whatever it shows. Opens no browser."""
+        return link.request("POST", "/ui/state", body={"project": project} if project else {}, timeout=ACTION_TIMEOUT)
+
+    def post_action(body: dict[str, Any], wait: float | None) -> dict[str, Any]:
+        return link.request("POST", "/ui/actions", body={**body, **({"wait_for_page": wait} if wait else {})}, timeout=ACTION_TIMEOUT)
+
+    @server.tool(
+        name="ui_action",
+        description="Carry out an action in the web page(s) showing the project, as the user's own clicks would: "
+        "show a study, add a plot tile, switch units, fit, run. Use `ui_state` for tile ids. `study` or `tile` is the "
+        "target the action names; `params` are its parameters. Opens a browser tab when no page shows the project. "
+        "Never changes the config. Actions:\n" + ui_actions.describe(),
+    )
+    @guard
+    def ui_action(action: str, project: str | None = None, study: str | None = None, tile: str | None = None,
+                  params: dict[str, Any] | None = None) -> dict[str, Any]:
+        problem = ui_actions.validate(action, study, tile, params)
+        if problem:
+            raise ToolError(problem)
+        path = resolve(project)
+        link.ready()
+        body = {"project": path, "action": action, "study": study, "tile": tile, "params": params or {}}
+        answer = post_action(body, None)
+        prefix = ""
+        if not answer["pages"]:
+            key = answer["project"]
+            if any(p.get("project") == key for p in link.request("GET", "/pages")):
+                answer = post_action(body, PAGE_WAIT)  # a record that has just appeared
+            else:
+                recent = key in opened_at and time.monotonic() - opened_at[key] < OPEN_WINDOW
+                url = launcher.ui_url(link.url_port(), key)
+                opened = recent or open_browser(url)
+                if opened and not recent:
+                    opened_at[key] = time.monotonic()
+                    prefix = "opened a browser; "
+                answer = post_action(body, PAGE_WAIT)
+                if not answer["pages"]:
+                    if opened:
+                        summary = f"{prefix or 'a browser was opened earlier; '}no page connected within {PAGE_WAIT:g} seconds ({url})"
+                    else:
+                        summary = f"no page shows {key} and a browser could not be opened; open {url} yourself"
+                    return {"project": key, "action": action, "pages": [], "summary": summary}
+        pages = answer["pages"]
+        return {"project": answer["project"], "action": action, "pages": pages, "summary": prefix + action_summary(pages)}
 
     return server
 

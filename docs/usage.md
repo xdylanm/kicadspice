@@ -1646,7 +1646,7 @@ output, so an agent (Claude Code, or any MCP client) can read a project, change
 its studies, run them and measure the results. `PATH` is resolved as for
 `kicadspice ui`: a `.kicad_pro` or `.kicad_sch` file or a folder; its project
 becomes the default one. The tools call the same background server the UI uses
-(started detached if none runs, never opening a browser), so what the agent
+(started detached if none runs; a browser tab is opened only by `ui_action`, below), so what the agent
 saves or runs shows up in the open page.
 
 Register it with the client:
@@ -1673,6 +1673,9 @@ or, in a generic client's configuration:
 | `run_study(study_id, project?, wait?, timeout?, force?, nominal?)` | run a saved study (a swept one as a sweep unless `nominal`); returns a `run_id` and the summary |
 | `run_status(run_id, wait_seconds?)` | `running`, `done` or `cancelled`, with sweep progress, and the summary once ended |
 | `measure(run_id, probe, kind?, point?, times?, gate?, frequencies?, scale?)` | values at times and gate statistics (`tran`), or magnitude and phase at frequencies (`ac`); `point` selects a sweep point |
+| `ui_actions()` | the catalogue of things the page can be asked to do (read-only) |
+| `ui_state(project?)` | what each open page shows, with the ids of its tiles (read-only; no `project`: every page) |
+| `ui_action(action, project?, study?, tile?, params?)` | do one of those things in the page(s) showing the project |
 
 `project` is the schematic's path relative to the root, as `list_projects`
 gives it; it can be left out when there is a default or only one project.
@@ -1705,3 +1708,35 @@ the call returns `state` `running` and the `run_id`; follow it with `run_status`
 (`wait_seconds` up to 60). Run ids last only for the MCP session, and a
 `measure` after the study was run again (from the UI too) fails saying the
 result was replaced.
+
+### Asking the agent to show things in the page
+
+`ui_action` does in the open page what you do with the mouse, for viewing and
+running: select a study, add or close a plot tile, add, remove, show or hide a
+trace, switch an `ac` plot between `abs`, `db` and `dbm` (and `deg`/`rad`, `log`/`lin`),
+fit, and run, run the sweep or cancel it. It never changes the config (that stays
+with `upsert_study`) and never enters the undo history; layout changes are kept
+as your own clicks are. Every page showing the project follows; a `run` goes to
+one page only (the others show the result as usual). A page in a background tab
+catches up viewing actions when you show it; a `run` is refused there. When no page
+shows the project, a browser tab is opened on it and the action is applied once
+it connects. A run started this way never saves the config: it is refused while
+the page has unsaved edits, and a sweep over the point limit needs `force`.
+
+"Show me the Bode plot" becomes:
+
+```text
+ui_action {"action": "select_study", "study": "bode"}
+-> {"summary": "opened a browser; shown in 1 page", "pages": [{"page_id": "...", "status": "applied"}]}
+ui_action {"action": "add_tile", "study": "bode", "params": {"traces": [{"probe": "/out"}]}}
+-> {"summary": "shown in 1 page", "pages": [{"status": "applied", "tile": "5b1c..."}]}
+ui_action {"action": "set_ac_units", "tile": "5b1c...", "params": {"magnitude": "db"}}
+ui_action {"action": "fit", "tile": "5b1c..."}
+```
+
+`ui_state` lists what is there, so the agent can address tiles by id:
+`{"pages": [{"page_id", "project", "connected", "view": {"selected_study", "unsaved",
+"studies", "panes", "tiles": [{"id", "kind", "study", "title", "traces", "ac"}]}}]}`.
+
+Use `run_study` to run and read the results without a page; use `ui_action`
+`run` when you want to watch the run in the page.

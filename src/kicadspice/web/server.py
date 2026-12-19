@@ -5,6 +5,7 @@ import atexit
 import contextlib
 import logging
 import hmac
+import json
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -12,11 +13,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from kicadspice import ui_actions
 from kicadspice.harness import netlistmod_ready, stimulus_functions_json
 from kicadspice.kicad import kicad_cli_info
 from kicadspice.preview import PreviewError, preview_stimulus
@@ -169,6 +171,22 @@ class CurvesBody(BaseModel):
     scale: str | None = None  # ac sweeps: "log" (default) or "lin"
 
 
+class UiActionBody(BaseModel):
+    project: str
+    action: str
+    study: str | None = None
+    tile: str | None = None
+    params: dict[str, Any] | None = None
+    wait_for_page: float | None = None
+
+
+class UiStateBody(BaseModel):
+    project: str | None = None
+
+
+MAX_REPLY_BYTES = 262144
+
+
 class PreviewBody(BaseModel):
     stimulus: Any
     DC: Any = None
@@ -256,6 +274,12 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     app.state.runs = store
     app.add_middleware(LocalOnlyMiddleware)
     app.state.events = hub
+
+    def stopping() -> bool:
+        server = getattr(app.state, "server", None)
+        return hub.closed or (server is not None and server.should_exit)
+
+    hub.stopping = stopping
 
     @app.exception_handler(projects.ProjectError)
     def _project_error(_: Request, error: projects.ProjectError) -> JSONResponse:
@@ -357,15 +381,11 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         if not events.valid_page_id(page):
             raise projects.BadRequest("A page id of 8 to 64 letters, digits, '-' or '_' is required (page=...).")
 
-        def stopping() -> bool:
-            server = getattr(app.state, "server", None)
-            return hub.closed or (server is not None and server.should_exit)
-
         async def frames() -> AsyncIterator[str]:
             queue: asyncio.Queue[str | None] = asyncio.Queue()
-            hub.attach(page, queue)
+            queued = hub.attach(page, queue)
             try:
-                yield "retry: 2000\n\n" + events.frame("hello", {"page_id": page})
+                yield "retry: 2000\n\n" + events.frame("hello", {"page_id": page}) + "".join(queued)
                 quiet = 0.0
                 while not stopping():
                     try:
@@ -404,6 +424,40 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     @app.post("/api/pages/{page_id}/close")
     def close_page(page_id: str) -> dict[str, str]:
         hub.forget(_page_id(page_id))
+        return {"status": "ok"}
+
+    @app.post("/api/ui/actions")
+    def ui_action(body: UiActionBody) -> dict[str, Any]:
+        problem = ui_actions.validate(body.action, body.study, body.tile, body.params)
+        if problem:
+            raise projects.BadRequest(problem)
+        entry = ui_actions.find(body.action) or {}
+        project = projects.project_key(root, body.project)
+        wait = body.wait_for_page
+        if wait is not None and not 0 <= wait <= events.WAIT_FOR_PAGE_MAX:
+            raise projects.BadRequest(f"wait_for_page must be between 0 and {events.WAIT_FOR_PAGE_MAX:g} seconds.")
+        action = {"action": body.action, "study": body.study or None, "tile": body.tile or None,
+                  "params": body.params or {}}
+        return hub.send_action(project, action, entry["delivery"], wait)
+
+    @app.post("/api/ui/state")
+    def ui_state(body: UiStateBody) -> dict[str, Any]:
+        project = projects.project_key(root, body.project) if body.project else None
+        return hub.request_state(project)
+
+    @app.post("/api/ui/replies/{request_id}")
+    async def ui_reply(request_id: str, request: Request,
+                       page: str | None = Header(default=None, alias="X-Kicadspice-Page")) -> dict[str, str]:
+        raw = await request.body()
+        page_id = _page_header(page)
+        try:
+            body = json.loads(raw) if len(raw) <= MAX_REPLY_BYTES else None
+        except ValueError:
+            body = None
+        if page_id is None or not isinstance(body, dict) or not isinstance(body.get("status"), str):
+            raise projects.BadRequest("A reply needs the X-Kicadspice-Page header and a JSON body with a status.")
+        if not hub.reply(request_id, page_id, body):
+            raise HTTPException(status_code=404, detail="No such request for this page.")
         return {"status": "ok"}
 
     @app.get("/api/pages")

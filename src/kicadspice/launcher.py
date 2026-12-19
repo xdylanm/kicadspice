@@ -300,13 +300,21 @@ def ui_url(port: int, project: str | None) -> str:
     return url + (f"?project={quote(project, safe='')}" if project else "")
 
 
+def open_in_browser(url: str) -> bool:
+    """Open ``url`` in a new tab of the user's browser; false when no browser could be opened."""
+    try:
+        return bool(webbrowser.open(url))
+    except webbrowser.Error:
+        return False
+
+
 def launch(path: str, open_browser: bool = True) -> str:
     """Make sure a server runs for ``path``, open the browser on it, and return the URL."""
     root, project = resolve_target(path)
     record = live_servers().get(str(root))
     port = record["port"] if record else start_server(root)
     url = ui_url(port, project)
-    if open_browser and not webbrowser.open(url):
+    if open_browser and not open_in_browser(url):
         print(f"Could not open a browser; open {url} yourself.", file=sys.stderr)
     return url
 
