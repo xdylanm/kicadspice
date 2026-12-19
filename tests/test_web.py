@@ -615,6 +615,19 @@ def test_serve_binds_loopback_only(root, monkeypatch, capsys):
     assert "http://127.0.0.1:8123/" in capsys.readouterr().out
 
 
+def test_serve_ends_quietly_on_ctrl_c(root, monkeypatch, capsys):
+    import uvicorn
+
+    from kicadspice import launcher
+
+    def interrupted(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(uvicorn.Server, "run", interrupted)
+    assert cli.main(["serve", "--root", str(root), "--port", "8124"]) == 0
+    assert launcher.read_registry()["servers"] == {}
+
+
 def test_serve_has_no_host_option(root):
     with pytest.raises(SystemExit):
         cli.main(["serve", "--root", str(root), "--host", "0.0.0.0"])
