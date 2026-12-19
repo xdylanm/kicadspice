@@ -55,3 +55,15 @@ def _test_client_host(monkeypatch):
     from kicadspice.web import server
 
     monkeypatch.setattr(server, "ALLOWED_HOSTS", server.ALLOWED_HOSTS | {"testserver"})
+
+
+@pytest.fixture(autouse=True)
+def _no_real_browser(monkeypatch):
+    """No test may open a real browser: tests that open a page inject their own opener."""
+    import webbrowser
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test tried to open a real browser (webbrowser.open); inject a fake opener")
+
+    for name in ("open", "open_new", "open_new_tab"):
+        monkeypatch.setattr(webbrowser, name, refuse)

@@ -39,7 +39,7 @@ MAX_WAIT_SECONDS = 60.0
 MAX_JOBS = 200
 WRITE_ATTEMPTS = 3
 PAGE_WAIT = 20.0  # seconds a ui_action waits for a page to connect after the browser is opened
-OPEN_WINDOW = 20.0  # seconds after opening a tab for a project in which another action waits for it instead
+OPEN_WINDOW = 60.0  # seconds after opening a tab for a project in which another action waits for it instead (a slow browser)
 ACTION_TIMEOUT = PAGE_WAIT + 15.0  # the server's own wait (<= 5 s) and a margin
 
 INSTRUCTIONS = """\
@@ -380,6 +380,9 @@ def action_summary(pages: list[dict[str, Any]]) -> str:
         parts.append(text)
     if "no_answer" in groups:
         parts.append(f"no answer from {count(len(groups['no_answer']))}")
+    for status, members in groups.items():  # a status this server does not know: still said
+        if status not in labels and status != "no_answer":
+            parts.append(f"{status} in {count(len(members))}")
     return "; ".join(parts)
 
 
@@ -659,15 +662,15 @@ def build_server(
                 recent = key in opened_at and time.monotonic() - opened_at[key] < OPEN_WINDOW
                 url = launcher.ui_url(link.url_port(), key)
                 opened = recent or open_browser(url)
-                if opened and not recent:
+                if not opened:
+                    summary = f"could not open a browser; open {url} yourself"
+                    return {"project": key, "action": action, "pages": [], "summary": summary}
+                if not recent:
                     opened_at[key] = time.monotonic()
                     prefix = "opened a browser; "
                 answer = post_action(body, PAGE_WAIT)
                 if not answer["pages"]:
-                    if opened:
-                        summary = f"{prefix or 'a browser was opened earlier; '}no page connected within {PAGE_WAIT:g} seconds ({url})"
-                    else:
-                        summary = f"no page shows {key} and a browser could not be opened; open {url} yourself"
+                    summary = f"{prefix or 'a browser was opened earlier; '}no page connected within {PAGE_WAIT:g} seconds ({url})"
                     return {"project": key, "action": action, "pages": [], "summary": summary}
         pages = answer["pages"]
         return {"project": answer["project"], "action": action, "pages": pages, "summary": prefix + action_summary(pages)}

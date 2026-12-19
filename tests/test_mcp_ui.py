@@ -148,19 +148,29 @@ def test_background_tab_queues_and_opens_no_browser(rig):
 
 def test_no_page_connects(rig, monkeypatch):
     monkeypatch.setattr(mcp_server, "PAGE_WAIT", 1.0)
-    monkeypatch.setattr(mcp_server, "OPEN_WINDOW", 30.0)
     rig.connect = False
     failed, result = rig.call("ui_action", action="select_study", study="s")
     assert not failed and result["pages"] == []
     assert result["summary"].startswith("opened a browser; no page connected within 1 seconds")
-    # within the window another action waits for that tab instead of opening a second
+    # after PAGE_WAIT but inside OPEN_WINDOW another action waits for that tab instead of opening a second
     failed, again = rig.call("ui_action", action="select_study", study="s")
     assert len(rig.opened) == 1 and "no page connected" in again["summary"]
 
 
-def test_browser_cannot_be_opened(rig, monkeypatch):
-    monkeypatch.setattr(mcp_server, "PAGE_WAIT", 0.5)
+def test_browser_cannot_be_opened_answers_at_once(rig):
     rig.connect = False
     rig.can_open = False
+    began = time.monotonic()
     failed, result = rig.call("ui_action", action="select_study", study="s")
-    assert not failed and "could not be opened" in result["summary"] and rig.opened[0] in result["summary"]
+    assert time.monotonic() - began < mcp_server.PAGE_WAIT / 2  # PAGE_WAIT is not waited
+    assert not failed and result["pages"] == []
+    assert result["summary"] == f"could not open a browser; open {rig.opened[0]} yourself"
+
+
+def test_window_is_longer_than_the_wait():
+    assert mcp_server.OPEN_WINDOW == 60.0 > mcp_server.PAGE_WAIT
+
+
+def test_summary_lists_an_unexpected_status():
+    pages = [{"page_id": "a", "status": "applied"}, {"page_id": "b", "status": "weird"}, {"page_id": "c", "status": "weird"}]
+    assert mcp_server.action_summary(pages) == "shown in 1 page; weird in 2 pages"

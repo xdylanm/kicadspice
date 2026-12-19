@@ -1720,7 +1720,7 @@ as your own clicks are. Every page showing the project follows; a `run` goes to
 one page only (the others show the result as usual). A page in a background tab
 catches up viewing actions when you show it; a `run` is refused there. When no page
 shows the project, a browser tab is opened on it and the action is applied once
-it connects. A run started this way never saves the config: it is refused while
+it connects (a slow browser gets up to 60 s; a further action in that time waits for the same tab instead of opening another; if no browser can be opened, the answer gives the URL at once). A run started this way never saves the config: it is refused while
 the page has unsaved edits, and a sweep over the point limit needs `force`.
 
 "Show me the Bode plot" becomes:

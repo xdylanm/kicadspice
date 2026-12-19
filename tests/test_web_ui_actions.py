@@ -135,6 +135,21 @@ def test_replies_are_checked(live):
     assert live.http.post("/api/ui/replies/nope", content=b"x" * 300000, headers=headers).status_code == 400
 
 
+def test_reply_status_must_be_known(live):
+    FakePage(live, P1, DIVIDER, reply=False)
+    headers = {"X-Kicadspice-Page": P1}
+    bad = live.http.post("/api/ui/replies/nope", json={"status": "queued"}, headers=headers)
+    assert bad.status_code == 400 and "applied" in bad.text
+    for status in ("applied", "not_found", "refused", "error"):  # known ones reach the request lookup
+        assert live.http.post("/api/ui/replies/nope", json={"status": status}, headers=headers).status_code == 404
+
+
+def test_params_must_be_an_object(live):
+    for params in ([], "x", 3):
+        bad = post(live, "fit", tile="t1", params=params)
+        assert bad.status_code == 400 and "params must be an object" in bad.text
+
+
 def test_state_lists_views_and_background_pages(live):
     view = {"project": DIVIDER, "selected_study": "s", "tiles": []}
     FakePage(live, P1, DIVIDER, answer=lambda n, d: {"status": "applied", "view": view})

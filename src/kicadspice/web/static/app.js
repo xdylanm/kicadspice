@@ -1189,7 +1189,24 @@ const App = {
     // --- UI actions: one dispatcher for the page's controls and for an agent's requests (actions.js) ---
     const workspaceRef = ref(null);
     let catalogue = [];
-    fetch("/actions.json").then((r) => r.json()).then((c) => { catalogue = c.actions || []; }).catch(() => { /* controls still work without it */ });
+    let loadingCatalogue = null;
+    // The action catalogue, fetched once (and again after a failure, twice over); false when it is unavailable.
+    function ensureCatalogue() {
+      if (catalogue.length) return Promise.resolve(true);
+      if (!loadingCatalogue) {
+        loadingCatalogue = (async () => {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const response = await fetch("/actions.json");
+              if (response.ok) { catalogue = (await response.json()).actions || []; if (catalogue.length) return true; }
+            } catch { /* try again */ }
+          }
+          return false;
+        })().finally(() => { loadingCatalogue = null; });
+      }
+      return loadingCatalogue;
+    }
+    ensureCatalogue();
     const actionContext = {
       get catalogue() { return catalogue; },
       get layout() { return layout.value; },
@@ -1211,6 +1228,7 @@ const App = {
     // `params` null means the control has nothing to do (e.g. an unreadable value was typed).
     async function act(name, target, params) {
       if (params === null) return;
+      if (!catalogue.length && !(await ensureCatalogue())) { message.value = "action catalogue unavailable"; messageKind.value = "error"; return; }
       const result = await performAction(actionContext, name, target, params || {}, {});
       if (result.status !== "applied") { message.value = result.message || result.status; messageKind.value = "error"; }
     }
@@ -1219,6 +1237,7 @@ const App = {
       if (!config.value || event.project !== selectedPath.value) {
         return reply(event.id, { status: "not_found", message: `this page shows ${config.value ? selectedPath.value : "no project"}, not ${event.project}` });
       }
+      if (!catalogue.length && !(await ensureCatalogue())) return reply(event.id, { status: "error", message: "action catalogue unavailable" });
       const result = await performAction(actionContext, event.action, event.study || event.tile, event.params || {}, { agent: true });
       return reply(event.id, result);
     }

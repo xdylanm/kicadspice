@@ -34,6 +34,13 @@ export function findTileById(layout, id) {
   return null;
 }
 // The tile's place: { tile, area, index, root, study }, or null.
+class Missing extends Error {}
+// Like locate, but a tile that is not there ends the action with not_found.
+function here(ctx, id) {
+  const found = locate(ctx, id);
+  if (!found) throw new Missing(`no tile ${id}`);
+  return found;
+}
 function locate(ctx, id) {
   for (const study of Object.keys(ctx.layout.trees)) {
     const root = ctx.layout.trees[study];
@@ -127,7 +134,7 @@ function addTileAction(ctx, id, params) {
 }
 
 function closeTileAction(ctx, id) {
-  const { area, index, root, tile } = locate(ctx, id);
+  const { area, index, root, tile } = here(ctx, id);
   ctx.layout.trees[tile.study] = closeTile(root, area, index);
   return applied();
 }
@@ -139,7 +146,7 @@ function traceOf(found, params) {
 }
 
 function addTraceAction(ctx, id, params) {
-  const found = locate(ctx, id);
+  const found = here(ctx, id);
   const kind = kindOf(params.kind);
   const study = found.study;
   const probe = study ? studyProbe(study, params.probe, kind) : null;
@@ -154,7 +161,7 @@ function addTraceAction(ctx, id, params) {
 }
 
 function removeTraceAction(ctx, id, params) {
-  const found = locate(ctx, id);
+  const found = here(ctx, id);
   const { kind, index } = traceOf(found, params);
   if (index < 0) return notFound(`tile ${id} has no ${kind} trace ${params.probe}`);
   if (removeTrace(found.tile, index)) return applied();
@@ -164,7 +171,7 @@ function removeTraceAction(ctx, id, params) {
 
 function setHidden(hidden) {
   return (ctx, id, params) => {
-    const found = locate(ctx, id);
+    const found = here(ctx, id);
     const { kind, index } = traceOf(found, params);
     if (index < 0) return notFound(`tile ${id} has no ${kind} trace ${params.probe}`);
     const trace = found.tile.traces[index];
@@ -175,7 +182,7 @@ function setHidden(hidden) {
 }
 
 function showAcParts(ctx, id, params) {
-  const found = locate(ctx, id);
+  const found = here(ctx, id);
   let traces = found.tile.traces;
   if (params.probe !== undefined) {
     const { kind, index } = traceOf(found, params);
@@ -195,7 +202,7 @@ function showAcParts(ctx, id, params) {
 }
 
 function setAcUnits(ctx, id, params) {
-  const found = locate(ctx, id);
+  const found = here(ctx, id);
   const next = { ...(found.tile.ac || {}) };
   if (params.magnitude !== undefined) next.mag = params.magnitude;
   if (params.reference_ohms !== undefined) next.r = params.reference_ohms;
@@ -205,7 +212,7 @@ function setAcUnits(ctx, id, params) {
 }
 
 function setXScale(ctx, id, params) {
-  const found = locate(ctx, id);
+  const found = here(ctx, id);
   if (params.scale === "log" && ctx.logUnavailable && ctx.logUnavailable(found.tile)) {
     return refused("a logarithmic frequency axis needs a sweep that starts above 0 Hz");
   }
@@ -278,12 +285,14 @@ export const HANDLERS = {
 export async function performAction(ctx, name, target, params = {}, opts = {}) {
   const handler = HANDLERS[name];
   if (!handler) return reply("error", `unknown action ${name}`);
-  const entry = (ctx.catalogue || []).find((e) => e.name === name) || { name, target: "workspace" };
+  const entry = (ctx.catalogue || []).find((e) => e.name === name);
+  if (!entry) return reply("error", "action catalogue unavailable");
   try {
     const problem = checkTarget(entry, ctx, target);
     if (problem) return problem;
     return handler(ctx, target, params || {}, opts);
   } catch (error) {
+    if (error instanceof Missing) return notFound(error.message);
     return reply("error", error && error.message ? error.message : String(error));
   }
 }
