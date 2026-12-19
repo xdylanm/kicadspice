@@ -3,24 +3,25 @@
 KiCad runs this with its own Python environment (KiCad's bundled Python on Windows), so it does
 not import kicadspice. It asks KiCad for the project through the IPC API and runs the user's
 installed `kicadspice ui <project>`, which starts or reuses a server and opens the browser.
-Failures are shown in a dialog (the Windows message box, else wxPython or zenity), or as a page
-in the browser where no dialog can be shown.
+Failures are shown in a dialog (the Windows message box, else wxPython or zenity) and written
+to a log in the temp folder that the dialog names.
 """
 
 from __future__ import annotations  # KiCad's Python may be older than kicadspice's
 
-import html
+import datetime
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import webbrowser
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 ENV_VAR = "KICADSPICE_EXE"
+DIALOG_LINES = 20  # longer launcher output is cut to its last lines in the dialog (the log has it all)
+GUIDE_HINT = "See the kicadspice usage guide, section \"KiCad PCB editor plugin\", for help."
 LAUNCH_TIMEOUT = 90  # seconds; the launcher returns once the browser is open
 # Variables that belong to this plugin's Python or to KiCad's API session, not to kicadspice's.
 DROPPED_VARIABLES = ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "KICAD_API_SOCKET", "KICAD_API_TOKEN")
@@ -127,43 +128,30 @@ def run_launcher(
         raise PluginError("kicadspice could not open the project", output)
 
 
-def download_dir(home: Path) -> Path | None:
-    """The XDG Downloads folder (from ~/.config/user-dirs.dirs, else ~/Downloads), if it exists."""
+def log_path() -> Path:
+    """The plugin's log of its last failure, in the system temp folder."""
+    return Path(tempfile.gettempdir()) / "kicadspice-plugin.log"
+
+
+def write_log(title: str, body: str, path: Path | None = None) -> Path | None:
+    """Record a failure in full (the dialog may shorten it); None when it cannot be written."""
+    path = log_path() if path is None else path
     try:
-        for line in (home / ".config" / "user-dirs.dirs").read_text(encoding="utf-8").splitlines():
-            if line.startswith("XDG_DOWNLOAD_DIR="):
-                folder = Path(line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(home)))
-                if folder.is_dir():
-                    return folder
+        path.write_text(f"{datetime.datetime.now().isoformat(timespec='seconds')} kicadspice: {title}\n\n{body}\n", encoding="utf-8")
     except OSError:
-        pass
-    folder = home / "Downloads"
-    return folder if folder.is_dir() else None
+        return None
+    return path
 
 
-def page_dir(home: Path, platform: str) -> Path:
-    """Where to write an error page the browser can open.
-
-    On Linux a snap or Flatpak browser has its own private /tmp and cannot read hidden folders,
-    so the page goes to the Downloads folder (else the home folder) rather than the temp folder.
-    """
-    if platform.startswith("linux"):
-        return download_dir(home) or home
-    return Path(tempfile.gettempdir())
-
-
-def error_page(title: str, body: str, directory: Path | None = None) -> Path:
-    """Write a small HTML page explaining a failure; returns its path."""
-    directory = page_dir(Path.home(), sys.platform) if directory is None else directory
-    page = directory / "kicadspice-plugin-error.html"
-    page.write_text(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>kicadspice: "
-        f"{html.escape(title)}</title></head><body style=\"font-family: sans-serif; max-width: 48em; margin: 2em auto\">"
-        f"<h1>kicadspice: {html.escape(title)}</h1><pre style=\"white-space: pre-wrap\">{html.escape(body)}</pre>"
-        "<p>See the kicadspice usage guide, section &ldquo;KiCad PCB editor plugin&rdquo;, for help.</p></body></html>",
-        encoding="utf-8",
-    )
-    return page
+def dialog_text(body: str, log: Path | None) -> str:
+    """The dialog's message: the explanation (long output cut to its last lines), the guide and the log."""
+    lines = body.splitlines()
+    if len(lines) > DIALOG_LINES:
+        lines = ["...", *lines[-DIALOG_LINES:]]
+    text = "\n".join(lines) + f"\n\n{GUIDE_HINT}"
+    if log is not None:
+        text += f"\nDetails: {log}"
+    return text
 
 
 def windows_dialog(title: str, body: str) -> bool:
@@ -213,15 +201,11 @@ def show_dialog(title: str, body: str, platform: str, attempts: list[Callable[[s
 
 
 def report(error: PluginError, platform: str | None = None, attempts: list[Callable[[str, str], bool]] | None = None) -> None:
-    """Tell the user: standard error, then a dialog, or a browser page where no dialog can be shown."""
+    """Tell the user in a dialog; the full message also goes to standard error and the log."""
     platform = sys.platform if platform is None else platform
     print(f"kicadspice: {error.title}: {error.body}", file=sys.stderr)
-    if show_dialog(f"kicadspice: {error.title}", error.body, platform, attempts):
-        return
-    try:
-        webbrowser.open(error_page(error.title, error.body).as_uri())
-    except OSError:
-        pass  # the message is on standard error
+    log = write_log(error.title, error.body)
+    show_dialog(f"kicadspice: {error.title}", dialog_text(error.body, log), platform, attempts)
 
 
 def board_project() -> Any:

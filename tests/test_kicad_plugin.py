@@ -136,50 +136,43 @@ def test_launcher_timeout(plugin):
         plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
 
 
-def test_error_page_escapes_and_shows_the_message(plugin, tmp_path):
-    page = plugin.error_page("kicadspice could not open the project", "bad <path> & more", tmp_path)
-    text = page.read_text(encoding="utf-8")
-    assert "kicadspice could not open the project" in text
-    assert "bad &lt;path&gt; &amp; more" in text
-
-
-def test_error_pages_avoid_the_temp_folder_on_linux(plugin, tmp_path):
-    # A snap or Flatpak browser cannot see the real /tmp, nor hidden folders in the home folder.
-    assert plugin.page_dir(tmp_path, "linux") == tmp_path
-    (tmp_path / "Downloads").mkdir()
-    assert plugin.page_dir(tmp_path, "linux") == tmp_path / "Downloads"
-    (tmp_path / "Téléchargements").mkdir()
-    (tmp_path / ".config").mkdir()
-    (tmp_path / ".config" / "user-dirs.dirs").write_text('XDG_DOWNLOAD_DIR="$HOME/Téléchargements"\n', encoding="utf-8")
-    assert plugin.page_dir(tmp_path, "linux") == tmp_path / "Téléchargements"
-
-
-def test_error_pages_use_the_temp_folder_on_windows(plugin, tmp_path):
-    import tempfile
-
-    assert plugin.page_dir(tmp_path, "win32") == Path(tempfile.gettempdir())
-
-
-def test_report_prefers_a_dialog(plugin, tmp_path, monkeypatch, capsys):
-    shown, pages = [], []
-    monkeypatch.setattr(plugin.webbrowser, "open", lambda url: pages.append(url))
+def test_report_shows_a_dialog_and_writes_the_log(plugin, tmp_path, monkeypatch, capsys):
+    log = tmp_path / "kicadspice-plugin.log"
+    monkeypatch.setattr(plugin, "log_path", lambda: log)
+    shown = []
 
     def missing(title, body):
         raise ImportError("no wx")
 
     plugin.report(plugin.PluginError("kicadspice not found", "Install it."), "linux", [missing, lambda t, b: shown.append((t, b)) or True])
-    assert shown == [("kicadspice: kicadspice not found", "Install it.")]
-    assert pages == []
+    [(title, text)] = shown
+    assert title == "kicadspice: kicadspice not found"
+    assert text.startswith("Install it.")
+    assert "usage guide" in text
+    assert str(log) in text
+    assert "Install it." in log.read_text(encoding="utf-8")
     assert "kicadspice not found: Install it." in capsys.readouterr().err
 
 
-def test_report_falls_back_to_a_page(plugin, tmp_path, monkeypatch):
-    pages = []
-    monkeypatch.setattr(plugin.webbrowser, "open", lambda url: pages.append(url))
-    monkeypatch.setattr(plugin, "page_dir", lambda home, platform: tmp_path)
-
+def test_report_without_any_dialog_still_logs(plugin, tmp_path, monkeypatch, capsys):
+    log = tmp_path / "kicadspice-plugin.log"
+    monkeypatch.setattr(plugin, "log_path", lambda: log)
     plugin.report(plugin.PluginError("No board open", "Open a board."), "linux", [lambda t, b: False])
-    assert pages == [(tmp_path / "kicadspice-plugin-error.html").as_uri()]
+    assert "Open a board." in log.read_text(encoding="utf-8")
+    assert "No board open" in capsys.readouterr().err
+
+
+def test_long_output_is_cut_in_the_dialog_only(plugin, tmp_path):
+    body = "\n".join(f"line {n}" for n in range(100))
+    text = plugin.dialog_text(body, tmp_path / "x.log")
+    assert "line 99" in text and "line 0\n" not in text
+    assert text.splitlines()[0] == "..."
+
+
+def test_no_html_page_is_written(plugin):
+    source = (PLUGIN_DIR / "plugin.py").read_text(encoding="utf-8")
+    assert "webbrowser" not in source
+    assert ".html" not in source
 
 
 def test_dialog_order(plugin):

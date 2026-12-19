@@ -36,7 +36,7 @@
   - the project file is built from path and name;
   - an empty path takes the fallback;
   - the launcher's error output appears in the error message;
-  - the error is shown in a dialog, with a browser page only when no dialog works.
+  - the error is shown in a dialog naming the log in the temp folder, and no other file is written.
 - [x] 5.3 Add `kicad_plugin/README.md` with short install steps that link to the docs. Verify that it names the plugins folder for Linux and Windows and the API server setting.
 
 ## 6. Documentation

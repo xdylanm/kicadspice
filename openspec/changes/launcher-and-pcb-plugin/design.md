@@ -93,7 +93,9 @@ On the KiCad side (see proposal.md and #96), KiCad 9 runs IPC API plugins from t
     4. On failure, show an error dialog:
        - **Windows:** the standard message box through `ctypes` (`MessageBoxW`), which is always available.
        - **Linux:** wxPython, which KiCad's Linux packages install (Ubuntu's `kicad` depends on `python3-wxgtk4.0`). KiCad builds the plugin venv with `--system-site-packages`, so wx imports there. If wx is missing, try `zenity`.
-       - **No dialog possible:** write an HTML page and `webbrowser.open` it. On Linux the page goes to the Downloads folder (see "Path check results").
+       - **The dialog's text:** the explanation, with long launcher output cut to its last 20 lines, then a pointer to the user guide's plugin section and the path of the log.
+       - **The log:** the full message goes to `kicadspice-plugin.log` in the system temp folder, overwritten on each failure, and also to stderr.
+       - **No browser page:** the plugin writes no file other than that log. An HTML page outside the plugin's control could have unexpected side effects, and a snap browser can't open one from `/tmp` anyway.
 - **Usual install locations searched on Linux:** `~/.local/bin`, which covers both pipx and uv tool.
 - **Usual install locations searched on Windows:**
   - `%USERPROFILE%\.local\bin`
@@ -115,7 +117,7 @@ On the KiCad side (see proposal.md and #96), KiCad 9 runs IPC API plugins from t
   - what happens with the API server disabled;
   - whether KiCad shows plugin stderr anywhere;
   - what PATH a desktop-launched KiCad passes on.
-- **Recording:** the results go in "Path check results" below before task group 5 starts. If `path` is empty, D8 falls back to the open PCB document's project specifier, and then to an error page asking the user to use `kicadspice ui` directly.
+- **Recording:** the results go in "Path check results" below before task group 5 starts. If `path` is empty, D8 falls back to the open PCB document's project specifier, and then to an error message asking the user to use `kicadspice ui` directly.
 
 ## Risks / Trade-offs
 
@@ -157,7 +159,7 @@ Run on 18 Dec 2026, KiCad 9.0.9 (Ubuntu 24.04 package), with the throwaway plugi
   - The server was off at first (`api.enable_server: false`). With it off and no icons, nothing showed, so the test doesn't separate the two causes.
   - The plugin treats a failed `ping()` as the API being unreachable and reports it.
 - **Browser and console:**
-  - A page opened with `webbrowser.open(file URI)` appeared in the default browser, so error pages work.
-  - Snap Firefox (Ubuntu's default) has a private `/tmp` and cannot read hidden folders, so a page in the temp folder is "file not found". On Linux the plugin writes its error page to the Downloads folder (`XDG_DOWNLOAD_DIR`), falling back to the home folder; other systems use the temp folder.
+  - A page opened with `webbrowser.open(file URI)` appeared in the default browser (but see the next point).
+  - Snap Firefox (Ubuntu's default) has a private `/tmp` and cannot read hidden folders, so a page in the temp folder is "file not found". This is one reason the plugin reports errors in a dialog instead (D8).
   - KiCad 9 did not visibly show the plugin's stdout or stderr. KiCad's docs say that starts in 10.0.1.
 
