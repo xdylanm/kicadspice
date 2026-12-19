@@ -26,6 +26,52 @@ KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
 SWEEP_FILES = {"parquet": "application/vnd.apache.parquet", "sidecar": "application/json", "csv": "text/csv"}
 
 
+# The only Host names the server answers (any port): its own loopback names. A request naming another
+# host, as a page on a rebound domain does (DNS rebinding), is refused. Read per request, so tests can
+# add the test client's host.
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _host_name(host: str) -> str:
+    """The host part of a Host header value, lower-cased, without the port; an IPv6 literal keeps its brackets."""
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host[: host.find("]") + 1] if "]" in host else host
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+class LocalOnlyMiddleware:
+    """Refuse requests that a page on another site could make through the user's browser.
+
+    Every request must name a loopback host (``ALLOWED_HOSTS``); a request that can change state and
+    carries an ``Origin`` must come from the server's own origin, ``http://`` + its Host. Clients that
+    send no ``Origin`` (the launcher, ``kicadspice mcp``, curl) are not refused for it.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            headers = {key.decode("latin-1").lower(): value.decode("latin-1") for key, value in scope["headers"]}
+            host = headers.get("host", "")
+            problem = None
+            if _host_name(host) not in ALLOWED_HOSTS:
+                problem = (
+                    f"This kicadspice server only answers requests for 127.0.0.1, localhost or [::1], "
+                    f"not {host or 'a request without a Host header'!r}."
+                )
+            elif scope["method"] not in SAFE_METHODS:
+                origin = headers.get("origin")
+                if origin is not None and origin.strip().lower() != f"http://{host.strip().lower()}":
+                    problem = f"Requests from {origin!r} may not change anything on this kicadspice server."
+            if problem is not None:
+                await JSONResponse({"error": problem}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 class NoCacheStaticFiles(StaticFiles):
     """Static files that the browser revalidates on every load.
 
@@ -171,6 +217,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.runs = store
+    app.add_middleware(LocalOnlyMiddleware)
 
     @app.exception_handler(projects.ProjectError)
     def _project_error(_: Request, error: projects.ProjectError) -> JSONResponse:

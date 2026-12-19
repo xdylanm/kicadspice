@@ -44,3 +44,14 @@ def assets_stay_clean():
     for folder in stray:
         shutil.rmtree(folder)
     assert not stray, f"test wrote run output into the assets: {[str(p.relative_to(ASSETS_DIR)) for p in stray]}"
+
+
+@pytest.fixture(autouse=True)
+def _test_client_host(monkeypatch):
+    """Let FastAPI's TestClient through the server's Host check: it sends ``Host: testserver``.
+
+    Production never allows that name; tests of the check itself send explicit Host headers.
+    """
+    from kicadspice.web import server
+
+    monkeypatch.setattr(server, "ALLOWED_HOSTS", server.ALLOWED_HOSTS | {"testserver"})
