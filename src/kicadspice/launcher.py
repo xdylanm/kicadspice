@@ -27,6 +27,7 @@ BASE_PORT = 8000  # the first port tried for a root that has no recorded port
 PORT_SPAN = 100  # BASE_PORT .. BASE_PORT + PORT_SPAN - 1
 START_TIMEOUT = 30.0  # seconds to wait for a new server to answer
 START_ATTEMPTS = 3  # ports tried before giving up (a port can be taken between the test and the bind)
+RECORD_GRACE = 5.0  # seconds a new server that answers is given to write its registry record
 PROBE_TIMEOUT = 1.0
 LOCK_WAIT = 2.0
 LOCK_STALE = 10.0
@@ -258,6 +259,17 @@ def _spawn(command: list[str], log: Path) -> subprocess.Popen[bytes]:
         return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **options)
 
 
+def _await_record(root: Path, port: int) -> None:
+    """Wait briefly for a new server's registry record: it writes it from another thread just after it binds,
+    so it can answer before the record exists, and a launch or list in that gap would not find it."""
+    deadline = time.monotonic() + RECORD_GRACE
+    while time.monotonic() < deadline:
+        record = read_registry()["servers"].get(str(root))
+        if isinstance(record, dict) and record.get("port") == port:
+            return
+        time.sleep(0.05)
+
+
 def start_server(root: Path) -> int:
     """Start a detached server for ``root`` and return its port once it answers."""
     log = log_path(root)
@@ -271,6 +283,7 @@ def start_server(root: Path) -> int:
         deadline = time.monotonic() + START_TIMEOUT
         while time.monotonic() < deadline:
             if serves_root(port, str(root)):
+                _await_record(root, port)
                 return port
             if process.poll() is not None:
                 break  # exited before answering: most likely the port was taken, so try the next

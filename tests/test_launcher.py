@@ -420,6 +420,32 @@ def test_port_is_kept_for_a_root(servers, tmp_path, capsys):
     assert run_ui(capsys, "--no-browser", str(pro))[1].splitlines()[0] == first
 
 
+def test_start_waits_for_the_record(cache, tmp_path, monkeypatch):
+    """A new server answers before its record is written; the launcher returns only once the record exists,
+    so a launch or list straight after it finds the server."""
+    root = tmp_path.resolve()
+    port = free_port()
+    monkeypatch.setattr(launcher, "candidate_ports", lambda last: iter([port]))
+    monkeypatch.setattr(launcher, "_spawn", lambda command, log: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(launcher, "serves_root", lambda p, r: True)
+    timer = threading.Timer(0.3, launcher.register_server, (root, port, "late"))
+    timer.start()
+    try:
+        assert launcher.start_server(root) == port
+        assert launcher.read_registry()["servers"][str(root)]["port"] == port
+    finally:
+        timer.cancel()
+
+
+def test_start_does_not_hang_without_a_record(cache, tmp_path, monkeypatch):
+    port = free_port()
+    monkeypatch.setattr(launcher, "RECORD_GRACE", 0.2)
+    monkeypatch.setattr(launcher, "candidate_ports", lambda last: iter([port]))
+    monkeypatch.setattr(launcher, "_spawn", lambda command, log: SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(launcher, "serves_root", lambda p, r: True)
+    assert launcher.start_server(tmp_path.resolve()) == port
+
+
 def test_list_and_stop(servers, tmp_path, capsys):
     amp = make_project(tmp_path / "amp")
     filt = make_project(tmp_path / "filter", "filter")
