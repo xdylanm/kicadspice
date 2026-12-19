@@ -1033,6 +1033,8 @@ def serve(root: str, port: int) -> int:
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)) if hasattr(signal, "SIGTERM") else None
     try:
         server.run()
+    except KeyboardInterrupt:
+        pass  # Ctrl+C: uvicorn has already shut down; end quietly, as `uvicorn.run` did
     finally:
         if previous is not None:
             signal.signal(signal.SIGTERM, previous)
