@@ -114,4 +114,4 @@ Additive only: existing clients ignore `unsaved_pages` and `run_id`; a page from
 
 ## Open Questions
 
-- **Results of `kicadspice run` on the command line.** The issue lists `kicadspice run` among the sources of changes, but that command runs ngspice itself and writes CSV files; the server never holds its results, so a page cannot show them and no `result` event is sent. Config edits made by any process are detected. If CLI runs should appear in open pages, `kicadspice run` would have to forward to a running server for its root (through the launcher registry) — a separate change. This proposal assumes they stay out of scope; please confirm.
+- **Results of `kicadspice run` on the command line.** RESOLVED: out of scope. That command runs ngspice itself and writes CSV files; the server never holds its results, so a page cannot show them and no `result` event is sent. Config edits made by any process are detected. If CLI runs should ever appear in open pages, `kicadspice run` would have to forward to a running server for its root (through the launcher registry), which is a separate change.

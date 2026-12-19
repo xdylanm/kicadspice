@@ -19,12 +19,15 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/projects` | `[{"path", "has_config", "has_netlist"}]` (`has_netlist` is true when `_spice/<name>.cir` exists; a netlist beside the schematic does not count): each `.kicad_sch` with a sibling `<name>.kicad_pro` or `<name>.json` (sub-sheet files and autosave copies are left out, but the other endpoints still accept their paths) |
 | `POST /api/projects` `{"path"}` | `201 {"config", "version"}`: creates `<name>.json` with one `op` study, which starts with one `{"param", "value"}` entry per top-level netlist `.param` when the netlist can be read (no `parameters` otherwise) |
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
-| `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version"}`; validates first; `409` when `version` is stale unless `overwrite` |
+| `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version", "unsaved_pages"}`; validates first; `409` when `version` is stale unless `overwrite`. `unsaved_pages` counts the other open pages showing the project that had unsaved edits and were notified (live updates, below) |
 | `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
 | `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?, "legacy"?}` (below) |
 | `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
-| `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running |
-| `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "state"?}}}`: each study's latest result the server still holds (below) |
+| `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` (optional `X-Kicadspice-Page` header, below) | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running |
+| `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "run_id", "state"?}}}`: each study's latest result the server still holds (below) |
+| `GET /api/events?page=<id>` | server-sent events for an open page (live updates, below) |
+| `PUT /api/pages/{page_id}` `{"project", "version", "unsaved"}` | records the project, config version and unsaved-edits flag of an open page; `DELETE /api/pages/{page_id}` (or `POST …/close`) forgets it |
+| `GET /api/pages` | `[{"page_id", "project", "version", "unsaved", "connected"}]`: the open pages |
 | `GET /api/sweeps/{sweep_id}?since=` | a sweep's progress and its finished points from index `since` (default 0) (below) |
 | `POST /api/sweeps/{sweep_id}/cancel` | stops the sweep after its current point and returns its progress; nothing changes for a sweep that has ended |
 | `GET /api/sweeps/{sweep_id}/files/{kind}` | an ended sweep's data file as a download, with the CLI's file name: `parquet` (`<stem>.parquet`), `sidecar` (`<stem>.sweep.json`) or, for an `op` sweep, `csv` (`<stem>.csv`). `404` while it runs, or for `csv` on a `tran`/`ac` sweep; `400` for another `kind` |
@@ -170,7 +173,9 @@ project's studies that has one, the latest result the server holds, so a page
 can show results again after a reload. `result` is what the run request
 returned: the `op` values, the `tran`/`ac` summary, the error, or for a sweep the
 start response above. `study` is the study as it ran, with `probes` in the
-object form that `config` returns. A sweep's entry adds its current `state`;
+object form that `config` returns. `run_id` identifies this result and is new for
+every kept result: a `tran`/`ac` run's `run_id`, a sweep's `sweep_id`, else one the
+server assigns (live updates, below). A sweep's entry adds its current `state`;
 read its points with `GET /api/sweeps/{sweep_id}`. A project with no results
 gives `{"results": {}}`.
 
@@ -179,6 +184,47 @@ gives `{"results": {}}`.
                       "study": {"id": "bode", "name": "Bode", "type": "ac", …}},
              "step": {"result": {"id": "step", "status": "running", "type": "tran", "sweep": {"sweep_id": "0e6c…", "total": 4}},
                       "study": {"id": "step", …}, "state": "done"}}}
+```
+
+**Live updates.** An open page subscribes to `GET /api/events?page=<id>`
+(`text/event-stream`; the page makes up its id, 8 to 64 characters of
+`[0-9A-Za-z_-]`; anything else is `400`). The stream starts with `retry: 2000`
+and `hello`, sends a `: ping` comment every 15 s, and ends when the server shuts
+down. Events carry JSON:
+
+```
+event: hello
+data: {"page_id": "k3j9x0w2m1q8z7ab"}
+
+event: config
+data: {"project": "amp/amp.kicad_sch", "version": "1760000000123456789", "origin": null}
+
+event: result
+data: {"project": "amp/amp.kicad_sch", "study": "bode", "run_id": "7d01…", "origin": "q8z7abk3j9x0w2m1"}
+```
+
+- `config`: the config of a project the page shows changed, whether saved
+  through the server or written by any other program (checked about once a
+  second). `version` is the new version, `null` once the file is gone.
+- `result`: a run through the server kept a new latest result for a study of
+  that project (for a sweep, at its start). Read it with
+  `GET /api/projects/results`; `run_id` is the entry's.
+- `origin` is the page that caused the event (from its `X-Kicadspice-Page`
+  header on the save or run request), or `null` for any other client, such as
+  the MCP server. A page is never sent events for its own requests.
+
+Each page tells the server what it shows with `PUT /api/pages/{page_id}`
+(`project` is the root-relative schematic path or `null`, `version` the config
+version it holds, `unsaved` whether it has unsaved edits) and forgets itself
+with `DELETE` or, from `pagehide`, `POST /api/pages/{page_id}/close`. A page
+that has had no stream and no report for 5 minutes is dropped. A page that
+reports a version older than the file's is sent a `config` event at once.
+
+```
+curl -s -X PUT localhost:8000/api/pages/k3j9x0w2m1q8z7ab -H 'Content-Type: application/json' \
+  -d '{"project": "amp/amp.kicad_sch", "version": "1760000000123456789", "unsaved": false}'
+curl -s localhost:8000/api/pages
+curl -s -N 'localhost:8000/api/events?page=k3j9x0w2m1q8z7ab'
 ```
 
 `waveform`, `measure` and `csv` name a probe with `probe` and `kind`:

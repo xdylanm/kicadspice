@@ -34,7 +34,7 @@ def test_recorded_tran_response_is_listed(store):
     run = _tran(store)
     response = {"id": "s", "name": "S", "status": "ok", "type": "tran", **run.summary()}
     assert store.record(KEY, response, {"id": "s", "v": 1})
-    assert store.results("p.kicad_sch") == {"s": {"result": response, "study": {"id": "s", "v": 1}}}
+    assert store.results("p.kicad_sch") == {"s": {"result": response, "study": {"id": "s", "v": 1}, "run_id": "r1"}}
     assert store.results("other.kicad_sch") == {}
 
 
@@ -56,7 +56,9 @@ def test_op_record_replaces_a_sweep(store, tmp_path, fake_points):
     point_run = job.point_runs[0]
     assert store.results("p.kicad_sch")["s"]["state"] == "done"
     assert store.record(KEY, {"id": "s", "status": "ok", "probes": {}}, {"v": 2})
-    assert store.results("p.kicad_sch") == {"s": {"result": {"id": "s", "status": "ok", "probes": {}}, "study": {"v": 2}}}
+    kept = store.results("p.kicad_sch")["s"]
+    assert kept.pop("run_id") != job.sweep_id
+    assert kept == {"result": {"id": "s", "status": "ok", "probes": {}}, "study": {"v": 2}}
     with pytest.raises(runs.RunNotFound):
         store.get(point_run)
     with pytest.raises(runs.RunNotFound):
@@ -67,7 +69,8 @@ def test_record_is_a_copy(store):
     response, study = {"status": "error", "error": "x"}, {"v": 1}
     store.record(KEY, response, study)
     response["error"], study["v"] = "changed", 2
-    assert store.results("p.kicad_sch")["s"] == {"result": {"status": "error", "error": "x"}, "study": {"v": 1}}
+    kept = store.results("p.kicad_sch")["s"]
+    assert kept["result"] == {"status": "error", "error": "x"} and kept["study"] == {"v": 1}
 
 
 # --- the run and results requests -----------------------------------------------------------------
@@ -155,3 +158,21 @@ console.log(JSON.stringify([canonical(a) === canonical(b), canonical(a) === cano
 """)
     result = subprocess.run(["node", str(script), (static / "workspace.js").as_uri()], capture_output=True, text=True, check=True)
     assert json.loads(result.stdout) == [True, False, False]  # key order ignored; values and array order count
+
+
+# --- result identifiers ---------------------------------------------------------------------------
+
+
+def test_result_ids(store, tmp_path, fake_points):
+    assert store.result_id(KEY) is None
+    store.record(KEY, {"id": "s", "status": "ok", "probes": {}}, {"v": 1})
+    first = store.results("p.kicad_sch")["s"]["run_id"]
+    assert store.result_id(KEY) == first
+    store.record(KEY, {"id": "s", "status": "ok", "probes": {}}, {"v": 1})
+    assert store.results("p.kicad_sch")["s"]["run_id"] != first
+    run = _tran(store, run_id="r9")
+    store.record(KEY, {"status": "ok", **run.summary()}, {"v": 1})
+    assert store.results("p.kicad_sch")["s"]["run_id"] == "r9" == store.result_id(KEY)
+    job = store.start_sweep(KEY, _study(), tmp_path / "x.cir")
+    _wait(store, job.sweep_id)
+    assert store.results("p.kicad_sch")["s"]["run_id"] == job.sweep_id
