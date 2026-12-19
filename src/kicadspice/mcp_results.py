@@ -1,0 +1,172 @@
+"""Result summaries and data files for the MCP server.
+
+Summaries are built from the web server's own responses (never from samples); the bulk data is
+fetched from the server's download endpoints and saved under the project's ``_spice/data/``
+folder, where ``kicadspice run`` writes its output.
+"""
+
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Any
+
+from kicadspice.cli import study_file_stem
+from kicadspice.currents import label
+
+if TYPE_CHECKING:
+    from kicadspice.mcp_server import ServerLink
+
+UNITS = {"voltage": "V", "current": "A"}
+MAX_FAILED_POINTS = 20
+REPLACED = "The run's data was replaced by a newer run of the study."
+
+
+def probe_pairs(probes: dict[str, Any]) -> list[tuple[str, str]]:
+    """(name, kind) for each probe of a response's ``probes``: voltages first, then currents."""
+    return [(name, kind) for kind in ("voltage", "current") for name in probes.get(kind) or {}]
+
+
+def signal(name: str, kind: str, stats: dict[str, Any] | None = None, magnitude: bool = False) -> dict[str, Any]:
+    """One signal's description: its label, kind, unit and, for a waveform, its minimum and maximum."""
+    out: dict[str, Any] = {"name": label(name) if kind == "current" else name, "kind": kind, "unit": UNITS[kind]}
+    if kind == "current":
+        out["entry"] = name
+    if magnitude:
+        out["quantity"] = "magnitude"
+    if stats is not None:
+        out["min"], out["max"] = stats["min"], stats["max"]
+    return out
+
+
+def study_info(response: dict[str, Any], study_type: str | None) -> dict[str, Any]:
+    return {"id": response.get("id"), "name": response.get("name"), "type": study_type}
+
+
+def x_axis(response: dict[str, Any], study_type: str) -> dict[str, Any]:
+    if study_type == "ac":
+        axis = {"quantity": "frequency", "unit": "Hz", "start": response["f0"], "stop": response["f1"], "points": response["points"]}
+        axis["variation"] = response.get("variation")
+        return axis
+    return {"quantity": "time", "unit": "s", "start": response["t0"], "stop": response["t1"], "points": response["points"]}
+
+
+def summarize_single(response: dict[str, Any], study_type: str | None) -> dict[str, Any]:
+    """The summary of one run's response (no data file yet)."""
+    summary: dict[str, Any] = {"study": study_info(response, study_type), "status": response.get("status", "ok")}
+    if summary["status"] != "ok":
+        summary["error"] = response.get("error", "The run failed.")
+        return summary
+    probes = response.get("probes") or {}
+    if study_type == "op":
+        values = []
+        for name, kind in probe_pairs(probes):
+            item = signal(name, kind)
+            item["value"] = probes[kind][name]
+            values.append(item)
+        summary["values"] = values
+        return summary
+    summary["x"] = x_axis(response, study_type or "tran")
+    summary["signals"] = [signal(name, kind, probes[kind][name], study_type == "ac") for name, kind in probe_pairs(probes)]
+    return summary
+
+
+def summarize_sweep(
+    head: dict[str, Any], progress: dict[str, Any], study_type: str | None
+) -> tuple[dict[str, Any], dict[int, str]]:
+    """The summary of an ended sweep, and the server run id of each ok point of a tran/ac sweep."""
+    results = progress["results"]
+    ok = [entry for entry in results if entry["status"] == "ok"]
+    failed = [entry for entry in results if entry["status"] != "ok"]
+    columns: dict[str, list[Any]] = {}
+    for entry in results:
+        for column, value in entry["values"].items():
+            seen = columns.setdefault(column, [])
+            if value not in seen:
+                seen.append(value)
+    sweep: dict[str, Any] = {
+        "total": progress["total"],
+        "done": len(ok),
+        "failed": len(failed),
+        "columns": columns,
+        "failed_points": [
+            {"point": entry["point"], "values": entry["values"], "error": entry.get("error")} for entry in failed[:MAX_FAILED_POINTS]
+        ],
+    }
+    if len(failed) > MAX_FAILED_POINTS:
+        sweep["failed_points_listed"] = MAX_FAILED_POINTS
+    summary: dict[str, Any] = {"study": study_info(head, study_type), "status": progress.get("status", "ok"), "sweep": sweep}
+    if progress.get("error"):
+        summary["error"] = progress["error"]
+    point_runs = {entry["point"]: entry["run_id"] for entry in ok if "run_id" in entry}
+    # Signal ranges over the points that succeeded.
+    ranges: dict[tuple[str, str], list[float]] = {}
+    order: list[tuple[str, str]] = []
+    for entry in ok:
+        probes = entry.get("probes") or {}
+        for name, kind in probe_pairs(probes):
+            stats = probes[kind][name]
+            low, high = (stats, stats) if study_type == "op" else (stats["min"], stats["max"])
+            if (name, kind) not in ranges:
+                ranges[(name, kind)] = [low, high]
+                order.append((name, kind))
+            else:
+                current = ranges[(name, kind)]
+                current[0], current[1] = min(current[0], low), max(current[1], high)
+    summary["signals"] = [
+        signal(name, kind, {"min": ranges[(name, kind)][0], "max": ranges[(name, kind)][1]}, study_type == "ac") for name, kind in order
+    ]
+    if study_type in ("tran", "ac") and ok:
+        axes = [x_axis(entry, study_type) for entry in ok]
+        axis = dict(axes[0])
+        axis["start"], axis["stop"] = min(a["start"] for a in axes), max(a["stop"] for a in axes)
+        axis["points"] = max(a["points"] for a in axes)
+        summary["x"] = axis
+    return summary, point_runs
+
+
+# --- data files -----------------------------------------------------------------------------------
+
+
+def data_dir(root: Path, project: str) -> Path:
+    """``<root>/<project folder>/_spice/data``, where ``kicadspice run`` writes by default."""
+    return root.joinpath(*PurePosixPath(project).parent.parts, "_spice", "data")
+
+
+def csv_columns(path: Path) -> list[str]:
+    with open(path, encoding="utf-8") as handle:
+        return handle.readline().rstrip("\r\n").split(",")
+
+
+def write_run_csv(link: "ServerLink", root: Path, project: str, run_id: str, study: dict[str, Any], probes: dict[str, Any]) -> dict[str, Any]:
+    """Save one tran/ac run's samples as ``<stem>.csv`` (every probe); the summary fields to add."""
+    from kicadspice.mcp_server import ApiError
+
+    pairs = probe_pairs(probes)
+    if not pairs:
+        return {}
+    query = [("probe", name) for name, _ in pairs] + [("kind", kind) for _, kind in pairs]
+    stem = study_file_stem({"id": study["id"], "name": study["name"] or study["id"], "type": study["type"]})
+    try:
+        path = link.download(f"/runs/{run_id}/csv", query, data_dir(root, project), f"{stem}.csv")
+    except ApiError as error:
+        if error.status == 404:
+            return {"data_file": None, "data_note": REPLACED}
+        raise
+    return {"data_file": {"path": str(path), "format": "csv", "columns": csv_columns(path)}}
+
+
+def write_sweep_files(link: "ServerLink", root: Path, project: str, sweep_id: str, study_type: str | None) -> dict[str, Any]:
+    """Save an ended sweep's Parquet and sidecar (and CSV for an ``op`` sweep) under the server's names."""
+    from kicadspice.mcp_server import ApiError
+
+    kinds = [("parquet", "parquet"), ("sidecar", "json")] + ([("csv", "csv")] if study_type == "op" else [])
+    files = []
+    for kind, fmt in kinds:
+        try:
+            path = link.download(f"/sweeps/{sweep_id}/files/{kind}", None, data_dir(root, project))
+        except ApiError as error:
+            if error.status == 404:
+                continue
+            raise
+        files.append({"path": str(path), "format": fmt})
+    if files:
+        return {"data_files": files}
+    return {"data_files": [], "data_note": REPLACED}

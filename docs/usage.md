@@ -1623,3 +1623,70 @@ names. The messages are:
   normally, so its temporary files are removed.
 * **The browser did not open.** The URL is still printed; open it by hand. Use
   `--no-browser` on a machine without one.
+
+## Driving kicadspice from an agent (`kicadspice mcp`)
+
+`kicadspice mcp [PATH]` serves the Model Context Protocol on standard input and
+output, so an agent (Claude Code, or any MCP client) can read a project, change
+its studies, run them and measure the results. `PATH` is resolved as for
+`kicadspice ui`: a `.kicad_pro` or `.kicad_sch` file or a folder; its project
+becomes the default one. The tools call the same background server the UI uses
+(started detached if none runs, never opening a browser), so what the agent
+saves or runs shows up in the open page.
+
+Register it with the client:
+
+```bash
+claude mcp add kicadspice -- kicadspice mcp /path/to/project
+```
+
+or, in a generic client's configuration:
+
+```json
+{"mcpServers": {"kicadspice": {"command": "kicadspice", "args": ["mcp", "/path/to/project"]}}}
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_projects()` | the root, the default project and each project's `path`, `has_config`, `has_netlist` |
+| `get_config(project?)` | the study configuration |
+| `netlist_info(project?, sheet?)` | nets, components, current probe entries, models, params and values, with the netlist's `status` (`missing`, `stale`, `current`); when it cannot be read, the reason instead |
+| `export_netlist(project?, sheet?)` | export with kicad-cli; returns `status` and `netlist` |
+| `upsert_study(study, project?)` | add a study, or replace the one with the same `id` in place; creates the config when there is none |
+| `delete_study(study_id, project?)` | remove a study |
+| `set_simulator(simulator, project?)` | set the `simulator` object; `null` or `{}` removes it |
+| `run_study(study_id, project?, wait?, timeout?, force?, nominal?)` | run a saved study (a swept one as a sweep unless `nominal`); returns a `run_id` and the summary |
+| `run_status(run_id, wait_seconds?)` | `running`, `done` or `cancelled`, with sweep progress, and the summary once ended |
+| `measure(run_id, probe, kind?, point?, times?, gate?, frequencies?, scale?)` | values at times and gate statistics (`tran`), or magnitude and phase at frequencies (`ac`); `point` selects a sweep point |
+
+`project` is the schematic's path relative to the root, as `list_projects`
+gives it; it can be left out when there is a default or only one project.
+Configs are changed one study at a time and validated by the server exactly as
+the UI does, so an invalid study fails with a message naming the study and the
+field, and the file is left alone. When the user has unsaved edits to the same
+project in the UI, the answer says so (`notice`).
+
+Example (a blocking run, then a measurement):
+
+```text
+run_study  {"study_id": "step"}
+-> {"run_id": "a1b2c3d4", "state": "done", "status": "ok",
+    "study": {"id": "step", "name": "Step response", "type": "tran"},
+    "x": {"quantity": "time", "unit": "s", "start": 0, "stop": 0.002, "points": 412},
+    "signals": [{"name": "/out", "kind": "voltage", "unit": "V", "min": 0, "max": 0.98}],
+    "data_file": {"path": ".../rc/_spice/data/step-response_tran.csv", "format": "csv", "columns": ["time", "/out"]}}
+measure    {"run_id": "a1b2c3d4", "probe": "/out", "times": [0.001]}
+```
+
+A run returns a summary, never samples: the x axis, each signal's unit and
+range (`op`: its values), and, for a sweep, the point counts, the swept values
+and any failed points. The data is written to the project's `_spice/data/`
+folder, where `kicadspice run` writes: a `tran` or `ac` run as one CSV
+`<name>_<type>.csv` (`time` or `frequency` first, then a column per probe; `ac`
+has `_re` and `_im` columns), a sweep as the files `kicadspice run --sweep`
+writes (`.parquet`, `.sweep.json`, and `.csv` for `op`). A later run of the same
+study replaces them. With `wait` false, or when `timeout` (default 120 s) passes,
+the call returns `state` `running` and the `run_id`; follow it with `run_status`
+(`wait_seconds` up to 60). Run ids last only for the MCP session, and a
+`measure` after the study was run again (from the UI too) fails saying the
+result was replaced.
