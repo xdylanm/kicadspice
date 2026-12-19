@@ -31,4 +31,5 @@ Test command: `cd /home/dmcguire/Source/modular/kicadspice && PYTHONPATH=$PWD/sr
 ## 6. Docs and checks
 
 - [x] 6.1 Document the catalogue, the three endpoints and the `action`/`state` events in `docs/api.md`, and the agent UI tools with a "show me the Bode plot" example and the `run_study` vs `ui_action run` difference in `docs/usage.md`; verify the examples match the catalogue names and parameters
-- [ ] 6.2 Run the full test suite with ngspice 47 and check in the browser, with an MCP client, the Bode-plot flow, a two-tab `fit`, a background-tab queue, `run` going to one tab only, and opening a browser when no tab shows the project; verify all pass and record any gap
+- [x] 6.2 Run the full test suite with ngspice 47 and check in the browser, with an MCP client, the Bode-plot flow, a two-tab `fit`, a background-tab queue, `run` going to one tab only, and opening a browser when no tab shows the project; verify all pass and record any gap
+  - Gap found and fixed: a tab that ended without its close beacon kept its page record for 5 minutes, so viewing actions were queued for a page that no longer existed and no browser opened. Records now expire after 150 seconds without a stream or report (hidden tabs report every minute); see the web-ui delta "Page state reporting".
