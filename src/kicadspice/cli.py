@@ -1087,6 +1087,22 @@ def ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def mcp(args: argparse.Namespace) -> int:
+    """The `mcp` subcommand: serve the Model Context Protocol on stdin/stdout for a project root."""
+    from kicadspice import launcher
+
+    try:
+        root, project = launcher.resolve_target(args.path or ".")
+    except launcher.LauncherError as error:
+        print(error, file=sys.stderr)
+        return 1
+    # Imported here so `kicadspice run` does not need the MCP SDK.
+    from kicadspice import mcp_server
+
+    mcp_server.serve_stdio(root, project)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="kicadspice",
@@ -1166,7 +1182,14 @@ def main(argv: list[str] | None = None) -> int:
     ui_parser.add_argument("--list", action="store_true", help="list the running servers (root and URL) and exit")
     ui_parser.add_argument("--stop", action="store_true", help="stop the server for PATH (default: the current directory)")
     ui_parser.add_argument("--all", action="store_true", help="with --stop, stop every running server")
+    mcp_parser = subparsers.add_parser(
+        "mcp",
+        help="serve the Model Context Protocol on stdin/stdout so an agent can drive kicadspice for a project root",
+    )
+    mcp_parser.add_argument("path", nargs="?", help="a .kicad_pro or .kicad_sch file, or a folder (default: the current directory)")
     args = parser.parse_args(argv)
+    if args.command == "mcp":
+        return mcp(args)
     if args.command == "ui":
         return ui(args)
     if args.command == "run":

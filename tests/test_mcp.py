@@ -1,0 +1,528 @@
+"""The MCP server: the link to the web server, project resolution, reads, config writes and run jobs.
+
+Most tests run in-process: a ServerLink over a TestClient of the real app, called through an MCP client.
+"""
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from kicadspice import mcp_results, mcp_server
+from kicadspice.mcp_server import ApiError, ServerLink
+from tests.mcp_support import call, copy_assets, list_tool_names, make_env
+from tests.support import fake_kicad_cli
+
+DIVIDER = "basic_R_divider/basic_R_divider.kicad_sch"
+RC = "rc_lowpass/rc_lowpass.kicad_sch"
+
+BODE = {
+    "id": "bode2", "name": "Bode two", "type": "ac", "probes": {"voltage": ["/out"], "current": []},
+    "analysis": {"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"},
+}
+
+
+@pytest.fixture
+def root(tmp_path):
+    return copy_assets(tmp_path / "root", "basic_R_divider", "rc_lowpass")
+
+
+@pytest.fixture
+def env(root):
+    with make_env(root, DIVIDER) as environment:
+        yield environment
+
+
+def study_ids(root: Path, project: str = DIVIDER) -> list[str]:
+    config = json.loads((root / project).with_suffix(".json").read_text())
+    return [study["id"] for study in config["studies"]]
+
+
+# --- the server and the link ------------------------------------------------------------------------
+
+
+def test_server_lists_its_tools(env):
+    assert list_tool_names(env.server) == [
+        "list_projects", "get_config", "netlist_info", "export_netlist", "upsert_study", "delete_study",
+        "set_simulator", "run_study", "run_status", "measure",
+    ]
+
+
+def fake_transport(handler):
+    """A transport answering with ``handler(method, path, query, body) -> (status, payload, headers)``."""
+    calls = []
+
+    def transport(port, method, path, query, body, timeout, sink=None):
+        calls.append((method, path))
+        status, payload, headers = handler(method, path, query, body)
+        data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        if sink is not None and status < 300:
+            sink.write(data)
+            data = b""
+        return status, headers or {}, data
+
+    transport.calls = calls
+    return transport
+
+
+def test_link_maps_errors(tmp_path):
+    link = ServerLink(tmp_path, fake_transport(lambda *a: (404, {"error": "No study 'x'."}, None)))
+    with pytest.raises(ApiError) as caught:
+        link.request("GET", "/projects")
+    assert (caught.value.status, caught.value.message) == (404, "No study 'x'.")
+    link = ServerLink(tmp_path, fake_transport(lambda *a: (422, {"detail": [{"loc": ["body", "width"], "msg": "bad"}]}, None)))
+    with pytest.raises(ApiError) as caught:
+        link.request("GET", "/projects")
+    assert "width: bad" in caught.value.message
+
+
+def test_link_retries_only_a_refused_connection(tmp_path):
+    attempts = []
+
+    def refused_once(port, method, path, query, body, timeout, sink=None):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ConnectionRefusedError()
+        return 200, {}, b"[]"
+
+    assert ServerLink(tmp_path, refused_once).request("GET", "/projects") == []
+    assert len(attempts) == 2
+
+    attempts.clear()
+
+    def always_refused(*args, **kwargs):
+        attempts.append(1)
+        raise ConnectionRefusedError()
+
+    with pytest.raises(ConnectionRefusedError):
+        ServerLink(tmp_path, always_refused).request("GET", "/projects")
+    assert len(attempts) == 2
+
+    attempts.clear()
+
+    def reset(*args, **kwargs):
+        attempts.append(1)
+        raise ConnectionResetError()
+
+    with pytest.raises(ConnectionResetError):
+        ServerLink(tmp_path, reset).request("GET", "/projects")
+    assert len(attempts) == 1
+
+
+def test_download_is_atomic(tmp_path):
+    headers = {"Content-Disposition": 'attachment; filename="../evil/step_tran.parquet"'}
+    link = ServerLink(tmp_path, fake_transport(lambda *a: (200, b"DATA", headers)))
+    target = link.download("/sweeps/s/files/parquet", None, tmp_path / "out")
+    assert target == tmp_path / "out" / "step_tran.parquet" and target.read_bytes() == b"DATA"
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["step_tran.parquet"]
+
+    failing = ServerLink(tmp_path, fake_transport(lambda *a: (404, {"error": "gone"}, None)))
+    with pytest.raises(ApiError):
+        failing.download("/runs/x/csv", None, tmp_path / "out2", "x.csv")
+    assert list((tmp_path / "out2").iterdir()) == []
+
+
+def test_link_round_trip_through_the_app(env):
+    projects = env.link.request("GET", "/projects")
+    assert {item["path"] for item in projects} == {DIVIDER, RC}
+
+
+# --- projects and reads -------------------------------------------------------------------------------
+
+
+def test_list_projects(env):
+    error, result = env.call("list_projects")
+    assert not error and result["default_project"] == DIVIDER and result["root"] == str(env.root)
+    assert {p["path"]: (p["has_config"], p["has_netlist"]) for p in result["projects"]} == {DIVIDER: (True, True), RC: (True, True)}
+
+
+def test_default_project_is_used(env):
+    error, result = env.call("get_config")
+    assert not error and result["project"] == DIVIDER
+    assert [s["id"] for s in result["config"]["studies"]] == ["op"] and "version" not in result
+
+
+def test_only_project_is_used(tmp_path):
+    root = copy_assets(tmp_path / "one", "basic_R_divider")
+    with make_env(root, None) as env:
+        error, result = env.call("get_config")
+    assert not error and result["project"] == DIVIDER
+
+
+def test_ambiguous_project_lists_the_paths(root):
+    with make_env(root, None) as env:
+        error, message = env.call("get_config")
+    assert error and DIVIDER in message and RC in message
+
+
+def test_explicit_project(env):
+    error, result = env.call("get_config", project=RC)
+    assert not error and result["project"] == RC and [s["id"] for s in result["config"]["studies"]] == ["bode", "three"]
+
+
+def test_netlist_info_available(env):
+    error, result = env.call("netlist_info")
+    assert not error and result["available"] is True and "/Vout" in result["nets"]
+    assert result["status"] in ("current", "stale") and result["netlist"].endswith("basic_R_divider.cir")
+
+
+def test_netlist_info_missing_is_not_an_error(root):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("netlist_info")
+    assert not error and result["available"] is False and result["reason"] and result["status"] == "missing"
+
+
+def test_export_netlist(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("export_netlist")
+    assert not error and result["status"] == "current" and result["netlist"].endswith("basic_R_divider.cir")
+    assert (root / "basic_R_divider" / "_spice" / "basic_R_divider.cir").is_file()
+
+
+def test_export_netlist_without_kicad_cli(env, monkeypatch):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.setenv("PATH", "")
+    error, message = env.call("export_netlist")
+    assert error and "KICAD_CLI" in message
+
+
+# --- study-level writes -------------------------------------------------------------------------------
+
+
+def test_upsert_appends_a_study(env):
+    error, result = env.call("upsert_study", study=BODE, project=RC)
+    assert not error and result["action"] == "added" and result["study_id"] == "bode2" and "notice" not in result
+    assert study_ids(env.root, RC) == ["bode", "three", "bode2"]
+
+
+def test_upsert_replaces_in_place(env):
+    changed = {**BODE, "id": "bode", "name": "Changed"}
+    error, result = env.call("upsert_study", study=changed, project=RC)
+    assert not error and result["action"] == "replaced"
+    config = json.loads((env.root / "rc_lowpass" / "rc_lowpass.json").read_text())
+    assert [s["id"] for s in config["studies"]] == ["bode", "three"] and config["studies"][0]["name"] == "Changed"
+
+
+def test_invalid_study_names_the_field_and_leaves_the_file(env):
+    path = env.root / "basic_R_divider" / "basic_R_divider.json"
+    before = path.read_bytes()
+    bad = {"id": "step", "name": "Step", "type": "tran", "probes": ["/Vout"], "analysis": {"tstep": "1u"}}
+    error, message = env.call("upsert_study", study=bad)
+    assert error and "tstop" in message and "step" in message.lower()
+    assert path.read_bytes() == before
+
+
+def test_upsert_needs_a_study_id(env):
+    error, message = env.call("upsert_study", study={"name": "x"})
+    assert error and "id" in message
+
+
+def test_upsert_creates_a_config(tmp_path):
+    root = copy_assets(tmp_path / "r", "basic_R_divider")
+    (root / "basic_R_divider" / "basic_R_divider.json").unlink()
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("upsert_study", study={"id": "o2", "name": "Second", "type": "op", "probes": ["/Vout"]})
+    assert not error and result["created_config"] is True and result["action"] == "added"
+    assert study_ids(root)[-1] == "o2" and len(study_ids(root)) == 2
+
+
+def test_delete_study(env):
+    env.call("upsert_study", study=BODE, project=RC)
+    error, result = env.call("delete_study", study_id="bode2", project=RC)
+    assert not error and result["action"] == "deleted" and study_ids(env.root, RC) == ["bode", "three"]
+
+
+def test_delete_unknown_study_lists_the_ids(env):
+    path = env.root / "rc_lowpass" / "rc_lowpass.json"
+    before = path.read_bytes()
+    error, message = env.call("delete_study", study_id="nope", project=RC)
+    assert error and "bode" in message and "three" in message and path.read_bytes() == before
+
+
+def test_set_and_remove_simulator(env):
+    error, result = env.call("set_simulator", simulator={"compatibility": "lt"})
+    assert not error and result["action"] == "simulator set"
+    config = json.loads((env.root / "basic_R_divider" / "basic_R_divider.json").read_text())
+    assert config["simulator"] == {"compatibility": "lt"} and [s["id"] for s in config["studies"]] == ["op"]
+    error, result = env.call("set_simulator", simulator=None)
+    assert not error and result["action"] == "simulator removed"
+    assert "simulator" not in json.loads((env.root / "basic_R_divider" / "basic_R_divider.json").read_text())
+
+
+def test_invalid_simulator_gives_the_servers_message(env):
+    error, message = env.call("set_simulator", simulator={"compatibility": "bogus"})
+    assert error and "compatibility" in message
+
+
+def saving_wrapper(client, project, edits):
+    """Wrap a transport: before each of the first ``edits`` config PUTs, save another study through the app."""
+    count = {"n": 0}
+
+    def wrap(transport):
+        def wrapped(port, method, path, query, body, timeout, sink=None):
+            if method == "PUT" and path == "/projects/config" and count["n"] < edits:
+                count["n"] += 1
+                current = client.get("/api/projects/config", params={"path": project}).json()
+                current["config"]["studies"].append({"id": f"user{count['n']}", "name": "User", "type": "op", "probes": ["/out"]})
+                saved = client.put("/api/projects/config", params={"path": project}, json=current)
+                assert saved.status_code == 200
+            return transport(port, method, path, query, body, timeout, sink)
+
+        wrapped.count = count
+        return wrapped
+
+    return wrap
+
+
+def test_conflict_is_retried_and_both_edits_are_kept(root):
+    from fastapi.testclient import TestClient
+
+    from kicadspice.web.server import create_app
+
+    with TestClient(create_app(root)) as client:
+        wrap = saving_wrapper(client, RC, 1)
+        env = make_env_with_client(root, client, wrap)
+        error, result = env.call("upsert_study", study=BODE, project=RC)
+    assert not error and result["action"] == "added"
+    assert study_ids(root, RC) == ["bode", "three", "user1", "bode2"]
+
+
+def test_conflict_gives_up_after_three_attempts(root):
+    from fastapi.testclient import TestClient
+
+    from kicadspice.web.server import create_app
+
+    with TestClient(create_app(root)) as client:
+        env = make_env_with_client(root, client, saving_wrapper(client, RC, 99))
+        error, message = env.call("upsert_study", study=BODE, project=RC)
+    assert error and "kept changing" in message
+    assert "bode2" not in study_ids(root, RC)
+
+
+def make_env_with_client(root, client, wrap):
+    from tests.mcp_support import Env
+
+    return Env(root, client, DIVIDER, wrap)
+
+
+def notice_wrapper(count):
+    def wrap(transport):
+        def wrapped(port, method, path, query, body, timeout, sink=None):
+            status, headers, data = transport(port, method, path, query, body, timeout, sink)
+            if method == "PUT" and status == 200:
+                data = json.dumps({**json.loads(data), "unsaved_pages": count}).encode()
+            return status, headers, data
+
+        return wrapped
+
+    return wrap
+
+
+def test_unsaved_pages_adds_a_notice(root):
+    with make_env(root, DIVIDER, notice_wrapper(2)) as env:
+        error, result = env.call("upsert_study", study={"id": "o2", "name": "O2", "type": "op", "probes": ["/Vout"]})
+        assert not error and "2 open page" in result["notice"] and "unsaved edits" in result["notice"]
+        error, result = env.call("delete_study", study_id="o2")
+        assert not error and result["action"] == "deleted" and "notice" in result
+
+
+def test_no_notice_without_the_field_or_with_zero(root):
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("set_simulator", simulator={"compatibility": "lt"})
+        assert not error and "notice" not in result
+    with make_env(root, DIVIDER, notice_wrapper(0)) as env:
+        error, result = env.call("set_simulator", simulator=None)
+        assert not error and "notice" not in result
+
+
+# --- runs (no simulation) -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("wait", [True, False])
+@pytest.mark.parametrize("status", [404, 409, 422])
+def test_refused_run_is_a_tool_error(root, status, wait):
+    def wrap(transport):
+        def wrapped(port, method, path, *rest):
+            if method == "POST" and path == "/projects/run":
+                return status, {}, json.dumps({"error": f"refused with {status}"}).encode()
+            return transport(port, method, path, *rest)
+
+        return wrapped
+
+    with make_env(root, DIVIDER, wrap) as env:
+        error, message = env.call("run_study", study_id="op", wait=wait)
+    assert error and f"refused with {status}" in message
+
+
+def test_timeout_zero_returns_running_and_run_status_waits(root):
+    gate = threading.Event()
+
+    def wrap(transport):
+        def wrapped(port, method, path, *rest):
+            if method == "POST" and path == "/projects/run":
+                assert gate.wait(30)
+            return transport(port, method, path, *rest)
+
+        return wrapped
+
+    with make_env(root, DIVIDER, wrap) as env:
+        error, result = env.call("run_study", study_id="op", timeout=0)
+        assert not error and result["state"] == "running" and "values" not in result
+        gate.set()
+        error, done = env.call("run_status", run_id=result["run_id"], wait_seconds=30)
+    assert not error and done["state"] in ("done",) and done["run_id"] == result["run_id"]
+
+
+def test_unknown_run_id_mentions_the_session(env):
+    for name, args in (("run_status", {}), ("measure", {"probe": "/out"})):
+        error, message = env.call(name, run_id="deadbeef", **args)
+        assert error and "session" in message
+
+
+def test_error_then_success(env):
+    error, message = env.call("run_study", study_id="nope")
+    assert error and "nope" in message
+    error, result = env.call("list_projects")
+    assert not error and result["projects"]
+
+
+def test_run_registry_is_capped():
+    registry = mcp_server.JobRegistry()
+    jobs = [mcp_server.Job("p", "s") for _ in range(mcp_server.MAX_JOBS + 5)]
+    for job in jobs:
+        registry.add(job)
+    with pytest.raises(Exception):
+        registry.get(jobs[0].run_id)
+    assert registry.get(jobs[-1].run_id) is jobs[-1]
+
+
+# --- summaries and data files -------------------------------------------------------------------------
+
+TRAN = {"id": "step", "name": "Step response", "status": "ok", "type": "tran", "run_id": "r1", "t0": 0, "t1": 0.002, "points": 412,
+        "probes": {"voltage": {"/out": {"min": 0, "max": 0.98}}, "current": {"Q1:c": {"min": 5e-12, "max": 4.9e-4}}}}
+AC = {"id": "bode", "name": "Bode", "status": "ok", "type": "ac", "run_id": "r2", "f0": 10, "f1": 1e6, "points": 101, "variation": "dec",
+      "probes": {"voltage": {"/out": {"min": 0.001, "max": 0.99}}, "current": {}}}
+
+
+def has_long_list(value, limit=3):
+    if isinstance(value, list):
+        return len(value) > limit or any(has_long_list(v, limit) for v in value)
+    if isinstance(value, dict):
+        return any(has_long_list(v, limit) for v in value.values())
+    return False
+
+
+def test_tran_summary():
+    summary = mcp_results.summarize_single(TRAN, "tran")
+    assert summary["x"] == {"quantity": "time", "unit": "s", "start": 0, "stop": 0.002, "points": 412}
+    assert summary["signals"] == [
+        {"name": "/out", "kind": "voltage", "unit": "V", "min": 0, "max": 0.98},
+        {"name": "I(Q1:c)", "entry": "Q1:c", "kind": "current", "unit": "A", "min": 5e-12, "max": 4.9e-4},
+    ]
+    assert not has_long_list(summary, 5)
+
+
+def test_ac_and_op_and_error_summaries():
+    ac = mcp_results.summarize_single(AC, "ac")
+    assert ac["x"]["quantity"] == "frequency" and ac["x"]["unit"] == "Hz" and ac["x"]["variation"] == "dec"
+    assert ac["signals"][0]["quantity"] == "magnitude"
+    op = mcp_results.summarize_single({"id": "op", "name": "DC", "status": "ok", "probes": {"voltage": {"/mid": 2.5}, "current": {}}}, "op")
+    assert op["values"] == [{"name": "/mid", "kind": "voltage", "unit": "V", "value": 2.5}] and "x" not in op
+    err = mcp_results.summarize_single({"id": "s", "name": "S", "status": "error", "error": "boom"}, None)
+    assert err["status"] == "error" and err["error"] == "boom"
+
+
+def test_sweep_summary_reports_failed_points():
+    results = [
+        {"point": i, "values": {"R1": v}, "status": "ok", "run_id": f"p{i}", "t0": 0, "t1": 1e-3, "points": 10 + i,
+         "probes": {"voltage": {"/out": {"min": 0, "max": 1 - i / 10}}, "current": {}}}
+        for i, v in enumerate(["1k", "2k", "4k"])
+    ] + [{"point": 3, "values": {"R1": "8k"}, "status": "error", "error": "no convergence"}]
+    progress = {"total": 4, "done": 4, "failed": 1, "status": "ok", "results": results}
+    head = {"id": "s", "name": "S", "type": "tran"}
+    summary, point_runs = mcp_results.summarize_sweep(head, progress, "tran")
+    assert summary["sweep"]["total"] == 4 and summary["sweep"]["done"] == 3 and summary["sweep"]["failed"] == 1
+    assert summary["sweep"]["columns"] == {"R1": ["1k", "2k", "4k", "8k"]}
+    assert summary["sweep"]["failed_points"] == [{"point": 3, "values": {"R1": "8k"}, "error": "no convergence"}]
+    assert summary["signals"] == [{"name": "/out", "kind": "voltage", "unit": "V", "min": 0, "max": 1}]
+    assert point_runs == {0: "p0", 1: "p1", 2: "p2"} and summary["x"]["points"] == 12
+    assert not has_long_list(summary, 5)
+
+
+def test_failed_points_are_capped():
+    results = [{"point": i, "values": {"a": i}, "status": "error", "error": "x"} for i in range(30)]
+    summary, _ = mcp_results.summarize_sweep({"id": "s", "name": "S"}, {"total": 30, "done": 30, "failed": 30, "status": "error", "results": results}, "op")
+    assert len(summary["sweep"]["failed_points"]) == mcp_results.MAX_FAILED_POINTS and summary["sweep"]["failed"] == 30
+
+
+def csv_link(tmp_path, status=200):
+    def handler(method, path, query, body):
+        if status != 200:
+            return status, {"error": "No run with id"}, None
+        if path.endswith("/csv") and path.startswith("/runs/"):
+            return 200, b"time,/out,I(Q1:c)\n0,0,0\n", {"Content-Disposition": 'attachment; filename="long-name.csv"'}
+        return 200, b"x", {"Content-Disposition": f'attachment; filename="{path.rsplit("/", 1)[1]}-file"'}
+
+    transport = fake_transport(handler)
+    return ServerLink(tmp_path, transport), transport
+
+
+def test_run_csv_is_written_under_spice_data(tmp_path):
+    link, transport = csv_link(tmp_path)
+    study = {"id": "step", "name": "Step response", "type": "tran"}
+    result = mcp_results.write_run_csv(link, tmp_path, "amp/amp.kicad_sch", "r1", study, TRAN["probes"])
+    path = tmp_path / "amp" / "_spice" / "data" / "step-response_tran.csv"
+    assert result == {"data_file": {"path": str(path), "format": "csv", "columns": ["time", "/out", "I(Q1:c)"]}}
+    assert path.read_bytes().startswith(b"time,")
+
+
+def test_replaced_run_gives_a_note_not_a_failure(tmp_path):
+    link, _ = csv_link(tmp_path, status=404)
+    study = {"id": "step", "name": "Step response", "type": "tran"}
+    result = mcp_results.write_run_csv(link, tmp_path, "amp.kicad_sch", "r1", study, TRAN["probes"])
+    assert result["data_file"] is None and "replaced" in result["data_note"]
+    assert mcp_results.write_sweep_files(link, tmp_path, "amp.kicad_sch", "s1", "tran")["data_files"] == []
+
+
+def test_sweep_files_use_the_servers_names(tmp_path):
+    link, _ = csv_link(tmp_path)
+    result = mcp_results.write_sweep_files(link, tmp_path, "amp/amp.kicad_sch", "s1", "op")
+    folder = tmp_path / "amp" / "_spice" / "data"
+    assert [(f["format"], Path(f["path"]).name) for f in result["data_files"]] == [
+        ("parquet", "parquet-file"), ("json", "sidecar-file"), ("csv", "csv-file")]
+    assert all(Path(f["path"]).parent == folder for f in result["data_files"])
+
+
+def test_run_status_reports_sweep_progress(tmp_path):
+    release = threading.Event()
+    head = {"id": "s", "name": "S", "status": "running", "type": "op", "sweep": {"sweep_id": "sw", "total": 4}}
+    points = [{"point": i, "values": {"a": str(i)}, "status": "ok", "probes": {"voltage": {"/o": float(i)}, "current": {}}} for i in range(4)]
+
+    def handler(method, path, query, body):
+        if path == "/projects/run":
+            return 200, head, None
+        if path == "/sweeps/sw":
+            if not release.is_set():
+                return 200, {"sweep_id": "sw", "state": "running", "status": "running", "total": 4, "done": 2, "failed": 0, "results": points[query["since"]:2]}, None
+            return 200, {"sweep_id": "sw", "state": "done", "status": "ok", "total": 4, "done": 4, "failed": 0, "results": points[query["since"]:]}, None
+        return 404, {"error": "no file"}, None
+
+    link = ServerLink(tmp_path, fake_transport(handler))
+    server = mcp_server.build_server(tmp_path, "p/p.kicad_sch", link)
+    error, started = call(server, "run_study", {"study_id": "s", "wait": False})
+    assert not error and started["state"] == "running"
+    error, status = call(server, "run_status", {"run_id": started["run_id"]})
+    assert status["state"] == "running" and status["progress"] == {"done": 2, "failed": 0, "total": 4} and "data_files" not in status
+    release.set()
+    error, done = call(server, "run_status", {"run_id": started["run_id"], "wait_seconds": 30})
+    assert not error and done["state"] == "done" and done["sweep"]["done"] == 4
+    assert [s["name"] for s in done["signals"]] == ["/o"] and (done["signals"][0]["min"], done["signals"][0]["max"]) == (0, 3)
