@@ -165,7 +165,7 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
     study: dict[str, Any] = {"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}
     if parameters := _starter_params(schematic):
         study["parameters"] = parameters
-    config = {"project": schematic.name, "studies": [study]}
+    config = {"project": schematic.stem, "studies": [study]}
     _write_config(config_path, config)
     return {"config": config, "version": version_of(config_path)}
 
@@ -336,7 +336,10 @@ def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[
         except ConfigError:
             project = None
         if isinstance(project, str) and project:
-            source = resolve_schematic(config_path, project)
+            try:
+                source = resolve_schematic(config_path, project)
+            except ConfigError as error:
+                raise InvalidConfig(str(error)) from error
     resolved_root = root.resolve()
     source = source.resolve()
     netlist = sheet_netlist_path(source, sheet)

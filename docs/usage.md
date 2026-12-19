@@ -21,13 +21,13 @@ kicadspice run --output-dir out study.json   # write tran CSV output to out/ (de
 kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
 ```
 
-A configuration declares a `project` (a `.kicad_sch` path) and one or more
+A configuration declares a `project` (the project name) and one or more
 `studies`. Two study types are supported: `"op"` (operating-point) and
 `"tran"` (transient).
 
 ```json
 {
-    "project": "basic_R_divider.kicad_sch",
+    "project": "basic_R_divider",
     "studies": [
         {
             "id": "dc",
@@ -50,9 +50,13 @@ text, edited in the web UI; the command ignores it.
 `"probes": ["/Vout"]`, still works and means voltage probes only; the web UI
 rewrites it in the object form the next time it saves the config.
 
-`project` is resolved to its netlist by convention: the `_spice` folder in the
-schematic's directory, with the schematic's extension swapped for `.cir` (e.g.
-`basic_R_divider.kicad_sch` resolves to `_spice/basic_R_divider.cir`). Each study
+`project` is the project name, relative to the config's folder (or absolute):
+`basic_R_divider` means `basic_R_divider.kicad_sch`. `basic_R_divider.kicad_pro` is
+accepted and means the same, and so is the legacy `basic_R_divider.kicad_sch`. Any other
+value gets `.kicad_sch` appended (`amp.v2` means `amp.v2.kicad_sch`). A missing
+schematic is an error, except for the legacy form. The netlist is found by convention:
+the `_spice` folder in the schematic's directory, with the schematic's extension swapped
+for `.cir` (e.g. `basic_R_divider` resolves to `_spice/basic_R_divider.cir`). Each study
 adds `.op` to an isolated temporary copy of that netlist, leaving the supplied
 file unchanged. See [Project layout](#project-layout).
 
@@ -186,7 +190,7 @@ design.
 
 ```json
 {
-    "project": "slew.kicad_sch",
+    "project": "slew",
     "studies": [
         {
             "id": "dut",
@@ -273,7 +277,7 @@ every study in the config:
 
 ```json
 {
-    "project": "binaryclockdiv.kicad_sch",
+    "project": "binaryclockdiv",
     "simulator": {
         "compatibility": "psa",
         "options": {"reltol": "1e-4", "method": "gear", "itl1": 500, "klu": true}
@@ -328,7 +332,7 @@ with the transient timing parameters ngspice's `.tran` statement needs:
 
 ```json
 {
-    "project": "bjt_inverter.kicad_sch",
+    "project": "bjt_inverter",
     "studies": [
         {
             "id": "tran",
@@ -441,7 +445,7 @@ to set on it (e.g. `47k`):
 
 ```json
 {
-    "project": "basic_R_divider.kicad_sch",
+    "project": "basic_R_divider",
     "studies": [
         {
             "id": "dc",

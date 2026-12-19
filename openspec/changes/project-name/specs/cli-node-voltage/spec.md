@@ -7,7 +7,7 @@ A configuration's `project` SHALL name the project's root schematic in one of th
 - **A `.kicad_pro` path**, such as `clk_pulse.kicad_pro`: the schematic SHALL be the `.kicad_sch` file with the same stem in the same folder. The `.kicad_pro` file itself SHALL NOT be required to exist.
 - **A `.kicad_sch` path**, such as `clk_pulse.kicad_sch` (the legacy form): the schematic SHALL be that path.
 
-The two extensions SHALL be recognized only in lower case, as KiCad writes them. Any other value, including one that contains a `.`, SHALL be read as a project name: `.kicad_sch` SHALL be appended to the whole value, and no part of it SHALL be replaced. No value SHALL be rejected for its extension.
+The two extensions SHALL be recognized only in lower case, as KiCad writes them. Any other value, including one that contains a `.`, SHALL be read as a project name: `.kicad_sch` SHALL be appended to the whole value, and no part of it SHALL be replaced. No value SHALL be rejected for its extension. A `project` that is not a string, or is empty or only whitespace, SHALL fail configuration validation, before running any study, with a diagnostic naming the `project` field.
 
 When the value is a project name or a `.kicad_pro` path and its schematic does not exist, every operation that resolves the project SHALL fail with a diagnostic that names the expected schematic and the `project` value. Those operations are running studies, exporting netlists before a run, choosing the default output folder, and the web UI's netlist status and export. The diagnostic SHALL be given before kicad-cli runs, and `kicadspice run` SHALL fail before running any study. A legacy `.kicad_sch` value SHALL behave as it did before: no new check of the schematic's existence SHALL be made for it. A configuration SHALL NOT be rewritten to another form when it is loaded or saved.
 
@@ -34,6 +34,10 @@ When the value is a project name or a `.kicad_pro` path and its schematic does n
 #### Scenario: Schematic missing for a project name
 - **WHEN** a configuration names `"project": "clk_pulse"` or `"project": "clk_pulse.kicad_pro"` and `clk_pulse.kicad_sch` does not exist
 - **THEN** `kicadspice run` (with or without `--export-netlist`) fails before running any study and before kicad-cli runs, and the diagnostic names `clk_pulse.kicad_sch` and the `project` value
+
+#### Scenario: Empty project
+- **WHEN** a configuration names `"project": ""`, `"project": "  "` or `"project": 5`
+- **THEN** configuration validation fails before running any study, and the diagnostic names the `project` field and says it must be a non-empty project name
 
 #### Scenario: Extension in upper case
 - **WHEN** a configuration names `"project": "amp.KICAD_PRO"`

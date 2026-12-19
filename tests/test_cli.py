@@ -197,6 +197,17 @@ def test_run_rejects_missing_project_field(tmp_path, capsys):
     assert "'project'" in captured.err
 
 
+@pytest.mark.parametrize("project", ["", "  ", 5])
+def test_run_rejects_empty_project(tmp_path, capsys, project):
+    config_path = write_config(tmp_path, {"project": project, "studies": [op_study()]})
+
+    assert main(["run", "--output-dir", str(tmp_path / "out"), str(config_path)]) == 1
+
+    err = capsys.readouterr().err
+    assert "'project'" in err and "non-empty project name" in err
+    assert not (tmp_path / "out").exists()
+
+
 def test_run_rejects_missing_studies_field(tmp_path, capsys):
     config_path = write_config(tmp_path, {"project": str(DIVIDER_SCHEMATIC)})
 
@@ -1521,3 +1532,86 @@ def test_real_run_on_a_sheet(hier_copy, monkeypatch, capsys):
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [study]})
     assert main(["run", "--export-netlist", str(config)]) == 0
     assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.0)
+
+
+# --- the 'project' name ---
+
+def _project_dir(tmp_path, *names):
+    for name in names:
+        (tmp_path / name).touch()
+    return tmp_path / "study.json"
+
+
+@pytest.mark.parametrize(
+    "project, expected",
+    [
+        ("amp", "amp.kicad_sch"),
+        ("amp.kicad_pro", "amp.kicad_sch"),
+        ("amp.kicad_sch", "amp.kicad_sch"),
+        ("amp.v2", "amp.v2.kicad_sch"),
+        ("amp.KICAD_PRO", "amp.KICAD_PRO.kicad_sch"),
+    ],
+)
+def test_resolve_schematic_forms(tmp_path, project, expected):
+    config = _project_dir(tmp_path, "amp.kicad_sch", "amp.v2.kicad_sch", "amp.KICAD_PRO.kicad_sch")
+    assert cli.resolve_schematic(config, project) == tmp_path / expected
+
+
+def test_resolve_schematic_relative_and_absolute(tmp_path):
+    (tmp_path / "board").mkdir()
+    (tmp_path / "board" / "board.kicad_sch").touch()
+    (tmp_path / "cfg").mkdir()
+    config = tmp_path / "cfg" / "study.json"
+    assert cli.resolve_schematic(config, "../board/board") == tmp_path / "cfg" / ".." / "board" / "board.kicad_sch"
+    assert cli.resolve_schematic(config, str(tmp_path / "board" / "board")) == tmp_path / "board" / "board.kicad_sch"
+
+
+@pytest.mark.parametrize("project", ["amp", "amp.kicad_pro"])
+def test_resolve_schematic_missing_is_an_error(tmp_path, project):
+    with pytest.raises(cli.ConfigError) as error:
+        cli.resolve_schematic(tmp_path / "study.json", project)
+    assert str(tmp_path / "amp.kicad_sch") in str(error.value) and repr(project) in str(error.value)
+
+
+def test_resolve_schematic_missing_legacy_is_not_checked(tmp_path):
+    assert cli.resolve_schematic(tmp_path / "study.json", "gone.kicad_sch") == tmp_path / "gone.kicad_sch"
+
+
+@needs_sim
+@pytest.mark.parametrize("project", ["basic_R_divider", "basic_R_divider.kicad_pro"])
+def test_run_with_project_name(divider_copy, capsys, project):
+    config = write_config(divider_copy, {"project": project, "studies": [op_study()]})
+    assert main(["run", str(config)]) == 0
+    assert _parse_voltage_line(capsys.readouterr().out.splitlines()[1]) == pytest.approx(2.5)
+
+
+def test_run_export_passes_the_schematic(tmp_path, monkeypatch, divider_copy):
+    from tests.support import fake_kicad_cli
+
+    runs = _capture_runs(monkeypatch)
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    config = write_config(divider_copy, {"project": "basic_R_divider.kicad_pro", "studies": [op_study()]})
+    assert main(["run", "--export-netlist", str(config)]) == 0
+    assert calls.read_text().split()[-1] == str(divider_copy / "basic_R_divider.kicad_sch")
+    assert runs
+
+
+def test_run_sheet_study_with_kicad_pro_project(hier_copy, monkeypatch):
+    (hier_copy / "_spice" / "hier.amp.cir").write_text(".title x\n.end\n")
+    runs = _capture_runs(monkeypatch)
+    config = write_config(hier_copy, {"project": "hier.kicad_pro", "studies": [_sheet_study("a", "/amp/")]})
+    assert main(["run", str(config)]) == 0
+    assert runs == [("a", "hier.amp.cir")]
+
+
+def test_run_missing_schematic_fails_before_anything_runs(tmp_path, monkeypatch, capsys, divider_copy):
+    from tests.support import fake_kicad_cli
+
+    runs = _capture_runs(monkeypatch)
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    config = write_config(divider_copy, {"project": "gone", "studies": [op_study()]})
+    assert main(["run", "--export-netlist", str(config)]) == 1
+    assert "gone.kicad_sch" in capsys.readouterr().err
+    assert runs == [] and not calls.exists()
