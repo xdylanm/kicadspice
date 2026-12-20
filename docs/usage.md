@@ -169,6 +169,19 @@ kicadspice run --export-netlist study.json             # export the project's ne
 * kicad-cli is taken from the `KICAD_CLI` environment variable if set,
   otherwise from `PATH`. It ships with KiCad 8 and later. Simulation does not
   need it.
+* **KiCad AppImage.** An AppImage can take many seconds to start the first
+  time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
+  kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
+  once and point `KICAD_CLI` at its kicad-cli:
+
+  ```bash
+  ./KiCad-10.0.9-x86_64.AppImage --appimage-extract    # writes ./squashfs-root
+  export KICAD_CLI=$PWD/squashfs-root/usr/bin/kicad-cli
+  ```
+
+  If that kicad-cli doesn't run on its own (it may need the AppImage's
+  libraries), point `KICAD_CLI` at a small wrapper script that starts kicad-cli
+  the way your KiCad install documents, and make the script executable.
 * The export runs `kicad-cli sch export netlist --format spice`, so the netlist
   is the same as the editor's export (including absolute `.include` paths). It
   **replaces** the existing `_spice/<name>.cir`, as KiCad does, so hand edits to
@@ -1223,7 +1236,11 @@ In the UI:
    move it there). Nothing is exported until you click. After an export the
    net and component pickers reload, and unsaved edits are kept. Without
    kicad-cli the button is disabled and its tooltip says why (set
-   `KICAD_CLI` to point at it).
+   `KICAD_CLI` to point at it). The server checks kicad-cli in the
+   background when it starts (allowing 20 s for `kicad-cli version`, since a
+   KiCad AppImage can be slow to start) and again about once a minute. Until
+   that check answers, the banner says **Checking kicad-cli…** and the button
+   stays enabled: an export does not wait for the check.
 7. **Sheet**, below a study's description, appears when the design has
    sheets. Pick the sheet the study simulates, or **Whole design**. The
    pickers, the out-of-date banner and **Export netlist** then work on that

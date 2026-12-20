@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from kicadspice import cli, launcher
 from kicadspice.web.server import create_app
+from tests.support import fake_kicad_cli
 
 # --- fixtures ---------------------------------------------------------------------------------------
 
@@ -178,7 +179,9 @@ def root_server(cache, tmp_path):
     port = free_port()
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    env = {**os.environ, "TMPDIR": str(scratch)}
+    # The server checks kicad-cli at start; a real one leaves its own files in TMPDIR, so use a fake.
+    fake_cli = fake_kicad_cli(tmp_path)
+    env = {**os.environ, "TMPDIR": str(scratch), "KICAD_CLI": str(fake_cli)}
     process = subprocess.Popen(
         [sys.executable, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
