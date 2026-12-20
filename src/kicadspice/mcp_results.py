@@ -32,28 +32,31 @@ def agent_reason(reason: Any) -> Any:
     return reason
 
 
-def netlist_hint(status: dict[str, Any]) -> str | None:
+def netlist_hint(status: dict[str, Any], sheet_field: str = "the study's `sheet`") -> str | None:
     """What an agent should do about a ``missing`` or ``stale`` netlist, from a netlist status response; else None.
 
-    kicad-cli counts as unavailable only when the server says so; otherwise ``export_netlist`` reports for itself.
+    A sheet path that doesn't resolve (the response's ``problem``) is reported as such, naming ``sheet_field``
+    as what to fix: exporting can't help. kicad-cli counts as unavailable only when the server says so and is
+    not still checking it; otherwise ``export_netlist`` reports for itself.
     """
     state = status.get("status")
     if state not in ("missing", "stale"):
         return None
+    problem = status.get("problem")
+    if isinstance(problem, str) and problem:
+        return f"{problem.rstrip('.')}. Fix the sheet path ({sheet_field}); exporting the netlist cannot help until it resolves."
     path = status.get("netlist") or "the project's netlist"
     if state == "missing":
-        problem, action = f"The netlist {path} has not been exported", "export it"
+        what, action = f"The netlist {path} has not been exported", "export it"
     else:
-        problem, action = f"The netlist {path} is older than the schematic", "export it again before relying on it"
+        what, action = f"The netlist {path} is older than the schematic", "export it again before relying on it"
     kicad_cli = status.get("kicad_cli")
-    if isinstance(kicad_cli, dict) and kicad_cli.get("available") is False:
+    if isinstance(kicad_cli, dict) and kicad_cli.get("available") is False and not kicad_cli.get("checking"):
         reason = str(kicad_cli.get("reason") or "kicad-cli was not found").rstrip(".")
-        return (
-            f"{problem}, and export_netlist cannot export it: kicad-cli is unavailable ({reason})."
-            f" Ask the user to export it from KiCad (Export › Netlist › SPICE) and save it as {path},"
-            " or to set KICAD_CLI to the kicad-cli executable."
-        )
-    return f"{problem}: call export_netlist to {action}."
+        advice = f" Ask the user to export it from KiCad (Export › Netlist › SPICE) and save it as {path}"
+        advice += "." if "KICAD_CLI" in reason else ", or to set KICAD_CLI to the kicad-cli executable."
+        return f"{what}, and export_netlist cannot export it: kicad-cli is unavailable ({reason}).{advice}"
+    return f"{what}: call export_netlist to {action}."
 
 
 def missing_note(error: "ApiError", prefix: str) -> str:

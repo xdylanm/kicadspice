@@ -1687,8 +1687,9 @@ project in the UI, the answer says so (`notice`).
 When the netlist is `missing` or `stale`, `netlist_info` adds a `hint` telling
 the agent to call `export_netlist`; when kicad-cli is unavailable, the hint says
 so instead and asks for the netlist to be exported from KiCad (Export › Netlist ›
-SPICE) or for `KICAD_CLI` to be set. A `run_study` refused for a missing
-netlist carries the same hint.
+SPICE) or for `KICAD_CLI` to be set. For a `sheet` that names no sheet of the
+design, the hint gives the `problem` and says to fix the sheet path instead. A
+`run_study` refused for a missing netlist carries the same hint.
 
 Example (a blocking run, then a measurement):
 

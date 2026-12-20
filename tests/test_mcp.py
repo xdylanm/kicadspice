@@ -268,7 +268,7 @@ def test_missing_netlist_hint_says_call_export_netlist(root, tmp_path, monkeypat
         error, result = env.call("netlist_info")
     assert not error and result["status"] == "missing"
     assert "call export_netlist" in result["hint"] and "basic_R_divider/_spice/basic_R_divider.cir" in result["hint"]
-    assert "KiCad" not in result["hint"] and "from KiCad" not in result["reason"]
+    assert "KiCad" not in result["hint"] and "problem" not in result
 
 
 def test_missing_netlist_without_a_config_drops_the_advice_for_people(tmp_path, monkeypatch):
@@ -320,7 +320,66 @@ def test_missing_netlist_hint_without_kicad_cli(root, tmp_path, monkeypatch):
     hint = result["hint"]
     assert not error and result["status"] == "missing"
     assert "export_netlist cannot export it" in hint and "kicad-cli is unavailable" in hint
-    assert "Export › Netlist › SPICE" in hint and "basic_R_divider/_spice/basic_R_divider.cir" in hint and "KICAD_CLI" in hint
+    assert "Export › Netlist › SPICE" in hint and "basic_R_divider/_spice/basic_R_divider.cir" in hint
+    assert hint.count("KICAD_CLI") == 1  # kicad-cli's own reason names it; the advice is not repeated
+
+
+def test_netlist_info_with_a_sheet_that_does_not_resolve(env):
+    error, result = env.call("netlist_info", sheet="/nope/")
+    assert not error and result["status"] == "missing" and "nope" in result["problem"]
+    assert result["hint"].startswith(result["problem"].rstrip("."))
+    assert "Fix the sheet path (the `sheet` argument)" in result["hint"] and "call export_netlist" not in result["hint"]
+
+
+def status_queries(seen: list, fail: bool = False, refusal: tuple[int, str] | None = None):
+    """A transport wrapper recording netlist status queries; it can fail them or refuse every run."""
+
+    def wrap(transport):
+        def wrapped(port, method, path, query, *rest):
+            if path == "/projects/netlist/status":
+                seen.append(dict(query or {}))
+                if fail:
+                    return 500, {}, json.dumps({"error": "status broke"}).encode()
+            if refusal and method == "POST" and path == "/projects/run":
+                return refusal[0], {}, json.dumps({"error": refusal[1]}).encode()
+            return transport(port, method, path, query, *rest)
+
+        return wrapped
+
+    return wrap
+
+
+def test_run_of_a_study_with_a_bad_sheet_says_to_fix_the_sheet(root, tmp_path, monkeypatch):
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    seen: list = []
+    with make_env(root, DIVIDER, status_queries(seen)) as env:
+        study = {"id": "sub", "name": "Sub", "type": "op", "sheet": "/nope/", "probes": {"voltage": ["/Vout"], "current": []}}
+        assert not env.call("upsert_study", study=study)[0]
+        error, message = env.call("run_study", study_id="sub")
+    assert error and "does not exist" in message
+    assert "Fix the sheet path (the study's `sheet`)" in message and "call export_netlist" not in message
+    assert seen[-1] == {"path": DIVIDER, "sheet": "/nope/"}  # the study's sheet reaches the status query
+
+
+def test_run_refused_for_an_invalid_config_has_no_hint_even_without_a_netlist(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER, status_queries([], refusal=(422, "studies[0].type: unknown type."))) as env:
+        error, message = env.call("run_study", study_id="op")
+    assert error and message.endswith("studies[0].type: unknown type.")
+
+
+def test_run_refusal_is_plain_when_the_status_lookup_fails(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    seen: list = []
+    with make_env(root, DIVIDER, status_queries(seen, fail=True)) as env:
+        error, message = env.call("run_study", study_id="op")
+    assert seen and error and message.endswith("basic_R_divider.cir does not exist.")
 
 
 def test_run_refused_for_a_missing_netlist_has_the_hint(root, tmp_path, monkeypatch):
@@ -352,8 +411,15 @@ def test_netlist_hint_text():
     available = {"status": "missing", "netlist": "a/_spice/a.cir", "kicad_cli": {"available": True, "version": "9"}}
     assert mcp_results.netlist_hint(available) == "The netlist a/_spice/a.cir has not been exported: call export_netlist to export it."
     assert mcp_results.netlist_hint({**available, "status": "current"}) is None
-    checking = {**available, "kicad_cli": {"available": None, "state": "checking"}}  # a future state: still advised to export
-    assert "call export_netlist" in mcp_results.netlist_hint(checking)
+    checking = {**available, "kicad_cli": {"available": False, "checking": True, "reason": "kicad-cli is starting."}}
+    assert mcp_results.netlist_hint(checking) == mcp_results.netlist_hint(available)  # the export waits for the check
+    named = {**available, "kicad_cli": {"available": False, "reason": "KICAD_CLI is set to 'x', which is not an executable file."}}
+    assert mcp_results.netlist_hint(named).endswith("and save it as a/_spice/a.cir.")
+    bad_sheet = {**available, "problem": "No sheet named 'nope' in a.kicad_sch."}
+    assert mcp_results.netlist_hint(bad_sheet) == (
+        "No sheet named 'nope' in a.kicad_sch. Fix the sheet path (the study's `sheet`);"
+        " exporting the netlist cannot help until it resolves."
+    )
     unavailable = {**available, "status": "stale", "kicad_cli": {"available": False, "reason": "kicad-cli was not found."}}
     assert mcp_results.netlist_hint(unavailable) == (
         "The netlist a/_spice/a.cir is older than the schematic, and export_netlist cannot export it: kicad-cli is"
