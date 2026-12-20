@@ -4,6 +4,7 @@ Most tests run in-process: a ServerLink over a TestClient of the real app, calle
 """
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -187,6 +188,52 @@ def test_get_config_outside_the_root_fails(root, env):
     outside.write_text("(kicad_sch)")
     error, message = env.call("get_config", project="../outside.kicad_sch")
     assert error and "outside the project root" in message
+
+
+def test_get_config_broken_config_stays_an_error(root, env):
+    (root / "basic_R_divider" / "basic_R_divider.json").write_text("{not json")
+    error, message = env.call("get_config")
+    assert error and "basic_R_divider.json" in message
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads any file")
+def test_get_config_unreadable_config_stays_an_error(root, env):
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.chmod(0)
+    try:
+        error, message = env.call("get_config")
+    finally:
+        config.chmod(0o644)
+    assert error and "Cannot read config file" in message
+
+
+def test_get_config_directory_in_place_of_the_config_stays_an_error(root, env):
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.unlink()
+    config.mkdir()
+    error, message = env.call("get_config")
+    assert error and "basic_R_divider.json" in message
+
+
+def test_get_config_dangling_config_symlink_has_no_config(root, env):
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.unlink()
+    config.symlink_to(root / "missing.json")
+    error, result = env.call("get_config")
+    assert not error and result["has_config"] is False
+
+
+def test_schematic_inside(tmp_path):
+    root = tmp_path / "root"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / "a.kicad_sch").write_text("(kicad_sch)")
+    (tmp_path / "out.kicad_sch").write_text("(kicad_sch)")
+    (root / "link.kicad_sch").symlink_to(tmp_path / "out.kicad_sch")
+    assert mcp_server.schematic_inside(root, "a/a.kicad_sch") == (root / "a" / "a.kicad_sch").resolve()
+    assert mcp_server.schematic_inside(root, "../out.kicad_sch") is None
+    assert mcp_server.schematic_inside(root, "link.kicad_sch") is None
+    assert mcp_server.schematic_inside(root, "a") is None
+    assert mcp_server.schematic_inside(root, "a/missing.kicad_sch") is None
 
 
 def test_netlist_info_available(env):
