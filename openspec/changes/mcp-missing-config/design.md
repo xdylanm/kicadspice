@@ -14,6 +14,7 @@
 ## Decisions
 
 - **Tell the two 404s apart in the MCP server by checking the schematic on disk.** On a 404 from `GET /api/projects/config`, `get_config` resolves the project path under the root (refusing anything that lands outside it) and returns the `has_config: false` result only when that schematic is a file; otherwise it re-raises the 404 as before. The MCP server already reads the root directly (data files under `_spice/data/`), and the 400 for paths outside the root or non-schematics comes before this check.
+  When something already exists at `<name>.json` (a directory, say), the 404 is re-raised too, since `upsert_study` could not create the config there; a dangling symlink counts as no config, as `list_projects` reports it. A config that exists but cannot be read or parsed is not a 404 and stays an error.
   - *Alternative: match the server's message text* — brittle; a wording change would silently turn missing configs back into errors, or unknown projects into `has_config: false`.
   - *Alternative: a new API status or field for "no config"* — would change the web API and the UI's handling for a case the MCP layer can settle on its own.
   - *Alternative: consult `GET /api/projects`* — that list leaves out schematics with neither a `.kicad_pro` nor a config, yet `upsert_study` can create a config for them, so it would misreport them as unknown.

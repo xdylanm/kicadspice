@@ -443,6 +443,8 @@ def build_server(
             schematic = schematic_inside(root, path)
             if error.status != 404 or schematic is None:
                 raise
+            if schematic.with_suffix(".json").exists():  # a directory, say: upsert_study could not create it
+                raise
             return {
                 "project": path, "has_config": False, "config": None,
                 "hint": f"{schematic.with_suffix('.json').name} does not exist yet. Add a study with upsert_study; it creates the config.",
