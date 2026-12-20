@@ -1684,6 +1684,12 @@ the UI does, so an invalid study fails with a message naming the study and the
 field, and the file is left alone. When the user has unsaved edits to the same
 project in the UI, the answer says so (`notice`).
 
+When the netlist is `missing` or `stale`, `netlist_info` adds a `hint` telling
+the agent to call `export_netlist`; when kicad-cli is unavailable, the hint says
+so instead and asks for the netlist to be exported from KiCad (Export › Netlist ›
+SPICE) or for `KICAD_CLI` to be set. A `run_study` refused for a missing
+netlist carries the same hint.
+
 Example (a blocking run, then a measurement):
 
 ```text
