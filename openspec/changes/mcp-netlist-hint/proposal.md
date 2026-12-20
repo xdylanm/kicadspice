@@ -22,6 +22,6 @@ None.
 ## Impact
 
 - `src/kicadspice/mcp_server.py` (`netlist_info`, `run_study`), `src/kicadspice/mcp_results.py` (the hint text).
-- `docs/usage.md` (MCP tool table).
+- `docs/usage.md` (MCP section).
 - Tests in `tests/test_mcp.py`.
 - No change to `web/projects.py`, `web/server.py`, `kicad.py` or `web/static/app.js`.

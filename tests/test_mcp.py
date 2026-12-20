@@ -251,6 +251,119 @@ def test_netlist_info_missing_is_not_an_error(root):
     assert not error and result["available"] is False and result["reason"] and result["status"] == "missing"
 
 
+def with_kicad_cli(monkeypatch, tmp_path, available: bool) -> None:
+    if available:
+        monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    else:
+        monkeypatch.delenv("KICAD_CLI", raising=False)
+        monkeypatch.setenv("PATH", "")
+
+
+def test_missing_netlist_hint_says_call_export_netlist(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("netlist_info")
+    assert not error and result["status"] == "missing"
+    assert "call export_netlist" in result["hint"] and "basic_R_divider/_spice/basic_R_divider.cir" in result["hint"]
+    assert "KiCad" not in result["hint"] and "from KiCad" not in result["reason"]
+
+
+def test_missing_netlist_without_a_config_drops_the_advice_for_people(tmp_path, monkeypatch):
+    import shutil
+
+    root = copy_assets(tmp_path / "bare", "basic_R_divider")
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    (root / "basic_R_divider" / "basic_R_divider.json").unlink()
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER) as env:
+        reason = env.client.get("/api/projects/netlist", params={"path": DIVIDER}).json()["reason"]
+        error, result = env.call("netlist_info")
+    assert reason.endswith("Export it from KiCad.")  # the web UI's wording is unchanged
+    assert not error and result["reason"] == reason[: -len(" Export it from KiCad.")]
+    assert "call export_netlist" in result["hint"]
+
+
+def test_stale_netlist_hint(root, tmp_path, monkeypatch):
+    import os
+
+    schematic = root / DIVIDER
+    netlist = root / "basic_R_divider" / "_spice" / "basic_R_divider.cir"
+    os.utime(netlist, (1_000_000, 1_000_000))
+    os.utime(schematic, (2_000_000, 2_000_000))
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("netlist_info")
+    assert not error and result["available"] is True and result["status"] == "stale"
+    assert "older than the schematic" in result["hint"] and "call export_netlist to export it again" in result["hint"]
+
+
+def test_current_netlist_has_no_hint(root, tmp_path, monkeypatch):
+    import os
+
+    os.utime(root / DIVIDER, (1_000_000, 1_000_000))
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("netlist_info")
+    assert not error and result["status"] == "current" and "hint" not in result
+
+
+def test_missing_netlist_hint_without_kicad_cli(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with_kicad_cli(monkeypatch, tmp_path, available=False)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("netlist_info")
+    hint = result["hint"]
+    assert not error and result["status"] == "missing"
+    assert "export_netlist cannot export it" in hint and "kicad-cli is unavailable" in hint
+    assert "Export › Netlist › SPICE" in hint and "basic_R_divider/_spice/basic_R_divider.cir" in hint and "KICAD_CLI" in hint
+
+
+def test_run_refused_for_a_missing_netlist_has_the_hint(root, tmp_path, monkeypatch):
+    import shutil
+
+    shutil.rmtree(root / "basic_R_divider" / "_spice")
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER) as env:
+        error, message = env.call("run_study", study_id="op")
+    assert error and "does not exist" in message and "call export_netlist to export it" in message
+
+
+def test_run_refused_for_another_reason_has_no_hint(root, tmp_path, monkeypatch):
+    def wrap(transport):
+        def wrapped(port, method, path, *rest):
+            if method == "POST" and path == "/projects/run":
+                return 409, {}, json.dumps({"error": "Study 'op' is already running."}).encode()
+            return transport(port, method, path, *rest)
+
+        return wrapped
+
+    with_kicad_cli(monkeypatch, tmp_path, available=True)
+    with make_env(root, DIVIDER, wrap) as env:
+        error, message = env.call("run_study", study_id="op")
+    assert error and message.endswith("Study 'op' is already running.")
+
+
+def test_netlist_hint_text():
+    available = {"status": "missing", "netlist": "a/_spice/a.cir", "kicad_cli": {"available": True, "version": "9"}}
+    assert mcp_results.netlist_hint(available) == "The netlist a/_spice/a.cir has not been exported: call export_netlist to export it."
+    assert mcp_results.netlist_hint({**available, "status": "current"}) is None
+    checking = {**available, "kicad_cli": {"available": None, "state": "checking"}}  # a future state: still advised to export
+    assert "call export_netlist" in mcp_results.netlist_hint(checking)
+    unavailable = {**available, "status": "stale", "kicad_cli": {"available": False, "reason": "kicad-cli was not found."}}
+    assert mcp_results.netlist_hint(unavailable) == (
+        "The netlist a/_spice/a.cir is older than the schematic, and export_netlist cannot export it: kicad-cli is"
+        " unavailable (kicad-cli was not found). Ask the user to export it from KiCad (Export › Netlist › SPICE)"
+        " and save it as a/_spice/a.cir, or to set KICAD_CLI to the kicad-cli executable."
+    )
+    assert mcp_results.agent_reason("x does not exist. Export it from KiCad.") == "x does not exist."
+    assert mcp_results.agent_reason("other") == "other"
+
+
 def test_export_netlist(root, tmp_path, monkeypatch):
     import shutil
 

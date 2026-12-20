@@ -22,6 +22,40 @@ RUN_NOT_FOUND = "No run with id"  # the start of the server's message for a run 
 SWEEP_NOT_FOUND = "No sweep with id"
 
 
+PEOPLE_EXPORT_ADVICE = " Export it from KiCad."  # ends the server's reason for a missing netlist; meant for the web UI
+
+
+def agent_reason(reason: Any) -> Any:
+    """The server's reason a netlist can't be read, without the advice meant for people (the hint replaces it)."""
+    if isinstance(reason, str) and reason.endswith(PEOPLE_EXPORT_ADVICE):
+        return reason[: -len(PEOPLE_EXPORT_ADVICE)]
+    return reason
+
+
+def netlist_hint(status: dict[str, Any]) -> str | None:
+    """What an agent should do about a ``missing`` or ``stale`` netlist, from a netlist status response; else None.
+
+    kicad-cli counts as unavailable only when the server says so; otherwise ``export_netlist`` reports for itself.
+    """
+    state = status.get("status")
+    if state not in ("missing", "stale"):
+        return None
+    path = status.get("netlist") or "the project's netlist"
+    if state == "missing":
+        problem, action = f"The netlist {path} has not been exported", "export it"
+    else:
+        problem, action = f"The netlist {path} is older than the schematic", "export it again before relying on it"
+    kicad_cli = status.get("kicad_cli")
+    if isinstance(kicad_cli, dict) and kicad_cli.get("available") is False:
+        reason = str(kicad_cli.get("reason") or "kicad-cli was not found").rstrip(".")
+        return (
+            f"{problem}, and export_netlist cannot export it: kicad-cli is unavailable ({reason})."
+            f" Ask the user to export it from KiCad (Export › Netlist › SPICE) and save it as {path},"
+            " or to set KICAD_CLI to the kicad-cli executable."
+        )
+    return f"{problem}: call export_netlist to {action}."
+
+
 def missing_note(error: "ApiError", prefix: str) -> str:
     """Why a download found nothing: replaced by a newer run, or the server's own reason."""
     if error.message.startswith(prefix):

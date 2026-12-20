@@ -455,12 +455,19 @@ def build_server(
     @guard
     def netlist_info(project: str | None = None, sheet: str | None = None) -> dict[str, Any]:
         """The netlist's nets, components, current probe entries, models, params and values, with its freshness
-        (missing, stale or current). When it cannot be read the reason is returned; call export_netlist."""
+        (missing, stale or current). When it cannot be read the reason is returned. A missing or stale netlist
+        has a `hint`: call export_netlist, or, when kicad-cli is unavailable, what to ask the user."""
         path = resolve(project)
         query = {"path": path, **({"sheet": sheet} if sheet else {})}
         info = link.request("GET", "/projects/netlist", query)
         status = link.request("GET", "/projects/netlist/status", query)
-        return {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
+        out = {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
+        if "reason" in out:
+            out["reason"] = mcp_results.agent_reason(out["reason"])
+        hint = mcp_results.netlist_hint(status)
+        if hint:
+            out["hint"] = hint
+        return out
 
     @server.tool(name="export_netlist")
     @guard
@@ -569,7 +576,8 @@ def build_server(
         (at most 3600); with wait=false returns at once with a run_id. Data goes to _spice/data/; see the path."""
         path = resolve(project)
         link.ready()
-        ids = [str(s.get("id")) for s in link.request("GET", "/projects/config", {"path": path})["config"].get("studies") or [] if isinstance(s, dict)]
+        studies = [s for s in link.request("GET", "/projects/config", {"path": path})["config"].get("studies") or [] if isinstance(s, dict)]
+        ids = [str(s.get("id")) for s in studies]
         if study_id not in ids:
             raise ToolError(f"No study with id {study_id!r}. The config's studies: {', '.join(ids) or 'none'}.")
         job = Job(path, study_id)
@@ -580,8 +588,21 @@ def build_server(
         job.finished.wait(seconds)
         if job.refusal is not None:
             jobs.remove(job)
-            raise ToolError(job.refusal)
+            sheet = next((s.get("sheet") for s in studies if str(s.get("id")) == study_id), None)
+            raise ToolError(with_netlist_hint(job.refusal, path, sheet))
         return job.answer()
+
+    def with_netlist_hint(message: str, path: str, sheet: Any) -> str:
+        """``message`` with the netlist hint appended when the netlist is missing; unchanged if that can't be told."""
+        query = {"path": path, **({"sheet": sheet} if isinstance(sheet, str) and sheet else {})}
+        try:
+            status = link.request("GET", "/projects/netlist/status", query)
+        except Exception:  # noqa: BLE001 - the hint is extra; the refusal is reported either way
+            return message
+        if not isinstance(status, dict) or status.get("status") != "missing":
+            return message
+        hint = mcp_results.netlist_hint(status)
+        return f"{message} {hint}" if hint else message
 
     @server.tool(name="run_status", annotations=read_only)
     @guard
