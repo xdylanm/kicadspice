@@ -464,7 +464,9 @@ def build_server(
         out = {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
         if "reason" in out:
             out["reason"] = mcp_results.agent_reason(out["reason"])
-        hint = mcp_results.netlist_hint(status)
+        if status.get("problem"):
+            out["problem"] = status["problem"]
+        hint = mcp_results.netlist_hint(status, "the `sheet` argument")
         if hint:
             out["hint"] = hint
         return out
@@ -593,7 +595,7 @@ def build_server(
         return job.answer()
 
     def with_netlist_hint(message: str, path: str, sheet: Any) -> str:
-        """``message`` with the netlist hint appended when the netlist is missing; unchanged if that can't be told."""
+        """``message`` with the netlist hint appended when it is about the missing netlist; else unchanged."""
         query = {"path": path, **({"sheet": sheet} if isinstance(sheet, str) and sheet else {})}
         try:
             status = link.request("GET", "/projects/netlist/status", query)
@@ -601,6 +603,9 @@ def build_server(
             return message
         if not isinstance(status, dict) or status.get("status") != "missing":
             return message
+        netlist = status.get("netlist")
+        if not isinstance(netlist, str) or not netlist or not (netlist in message or netlist.replace("/", "\\") in message):
+            return message  # refused for something else (an invalid config, say)
         hint = mcp_results.netlist_hint(status)
         return f"{message} {hint}" if hint else message
 
