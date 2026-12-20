@@ -1664,7 +1664,7 @@ or, in a generic client's configuration:
 | Tool | What it does |
 | --- | --- |
 | `list_projects()` | the root, the default project and each project's `path`, `has_config`, `has_netlist` |
-| `get_config(project?)` | the study configuration |
+| `get_config(project?)` | the study configuration and `has_config`; a project with no config yet gives `has_config: false`, `config: null` and a hint to add a study with `upsert_study` |
 | `netlist_info(project?, sheet?)` | nets, components, current probe entries, models, params and values, with the netlist's `status` (`missing`, `stale`, `current`); when it cannot be read, the reason instead |
 | `export_netlist(project?, sheet?)` | export with kicad-cli; returns `status` and `netlist` |
 | `upsert_study(study, project?)` | add a study, or replace the one with the same `id` in place; creates the config when there is none |
