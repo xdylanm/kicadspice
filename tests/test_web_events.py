@@ -338,6 +338,19 @@ def test_outside_edit_is_sent_within_two_seconds(live, root):
     assert stream.next() == ("config", {"project": DIVIDER, "version": None, "origin": None})
 
 
+def test_page_without_a_config_is_told_when_one_is_created(live, root):
+    (root / DIVIDER).with_suffix(".json").unlink()
+    stream = live.stream(P1)
+    assert stream.next()[0] == "hello"
+    _report(live.http, P1, DIVIDER, None)  # the page shows the project and offers to create its config
+    assert live.http.get("/api/pages").json()[0]["project"] == DIVIDER
+    started = time.monotonic()
+    created = live.http.post("/api/projects", json={"path": DIVIDER}).json()  # e.g. the MCP server's create_config
+    event, data = stream.next()
+    assert time.monotonic() - started < 2.0
+    assert event == "config" and data == {"project": DIVIDER, "version": created["version"], "origin": None}
+
+
 @needs_sim
 def test_result_event_for_another_pages_run(live):
     s1, s2 = live.stream(P1), live.stream(P2)

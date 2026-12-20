@@ -36,6 +36,18 @@ def test_config_actions(tmp_path):
                    "removed_dirty": "removed", "other_project": "ignore", "other_origin": "reload"}
 
 
+def test_config_actions_without_a_loaded_config(tmp_path):
+    unloaded = {"pageId": ME, "project": "a.kicad_sch", "version": None, "unsaved": False, "loaded": False}
+    out = _config_action(
+        tmp_path,
+        created={"event": _event(), **unloaded},
+        still_missing={"event": _event(version=None), **unloaded},
+        other_project={"event": _event(project="b.kicad_sch"), **unloaded},
+        own={"event": _event(origin=ME), **unloaded},
+    )
+    assert out == {"created": "load", "still_missing": "ignore", "other_project": "ignore", "own": "ignore"}
+
+
 RESULT = {"event": {"project": "a.kicad_sch", "study": "s", "run_id": "r2", "origin": None}, "pageId": ME,
           "project": "a.kicad_sch", "entry": {"run_id": "r2", "study": {"type": "ac"}}, "shown": None,
           "studyType": "ac", "running": False}
@@ -80,6 +92,7 @@ out.ids = M.newPageId() !== M.newPageId();
 """, "sync.js")
     assert out["clean"] == {"project": "a.kicad_sch", "version": "3", "unsaved": False}
     assert out["dirty"]["unsaved"] and out["drafting"]["unsaved"]
-    assert out["none"] == out["unloaded"] == {"project": None, "version": None, "unsaved": False}
+    assert out["none"] == {"project": None, "version": None, "unsaved": False}
+    assert out["unloaded"] == {"project": "a.kicad_sch", "version": None, "unsaved": False}  # told when a config is created
     assert out["same"] and not out["differs"] and out["ids"]
     assert len(out["id"]) == 16 and out["id"].isalnum()

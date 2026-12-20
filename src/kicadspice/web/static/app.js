@@ -755,11 +755,12 @@ const App = {
     }
 
     async function createConfig() {
+      loadingCreated = true;  // this page's own create: no second load from its config event
       try {
         await api("POST", "/api/projects", { path: selectedPath.value });
         await refreshProjects();
         await loadConfig();
-      } catch (error) { fail(error); }
+      } catch (error) { fail(error); } finally { loadingCreated = false; }
     }
 
     async function reload() {
@@ -1048,14 +1049,14 @@ const App = {
 
     function reportState(force = false) {
       const state = pageState({
-        project: config.value ? selectedPath.value : "", version: config.value ? version.value : null,
+        project: selectedPath.value, version: config.value ? version.value : null,
         dirty: dirty.value, drafting: editingDescription.value,
       });
       if (!force && (!streamOpen || sameState(state, lastReport))) return;
       lastReport = state;
       api("PUT", `/api/pages/${pageId}`, state).catch(() => { lastReport = null; });  // the next report repairs it
     }
-    watch(() => [config.value ? selectedPath.value : "", config.value ? version.value : null, unsavedNow()], () => reportState());
+    watch(() => [selectedPath.value, config.value ? version.value : null, unsavedNow()], () => reportState());
 
     // Reload the config after an outside change, keeping the selection, tabs, tiles, results and runs.
     function refreshConfig(loaded) {
@@ -1100,8 +1101,23 @@ const App = {
       } catch (error) { fail(error); } finally { reloading = false; }
     }
 
+    // A config created elsewhere (the MCP server, another page) for the project this page shows without one.
+    let loadingCreated = false;
+    async function loadCreated(path) {
+      if (loadingCreated) return;
+      loadingCreated = true;
+      try {
+        await refreshProjects();
+        if (path === selectedPath.value && !config.value) await loadConfig();
+      } catch (error) { fail(error); } finally { loadingCreated = false; }
+    }
+
     function onConfig(event) {
-      if (!config.value) return;
+      if (!config.value) {
+        const path = selectedPath.value;
+        if (configAction({ event, pageId, project: path, version: null, unsaved: false, loaded: false }) === "load") loadCreated(path);
+        return;
+      }
       const action = configAction({ event, pageId, project: selectedPath.value, version: version.value, unsaved: unsavedNow() });
       if (action === "reload") reloadQuietly();
       else if (action === "conflict") conflict.value = true;
@@ -1241,7 +1257,8 @@ const App = {
     const reply = (id, body) => api("POST", `/api/ui/replies/${id}`, body).catch(() => { /* the server stopped waiting */ });
     async function onAction(event) {
       if (!config.value || event.project !== selectedPath.value) {
-        return reply(event.id, { status: "not_found", message: `this page shows ${config.value ? selectedPath.value : "no project"}, not ${event.project}` });
+        const shows = !selectedPath.value ? "no project" : config.value ? selectedPath.value : `${selectedPath.value}, which has no config yet`;
+        return reply(event.id, { status: "not_found", message: `this page shows ${shows}${event.project === selectedPath.value ? "" : `, not ${event.project}`}` });
       }
       if (!catalogue.length && !(await ensureCatalogue())) return reply(event.id, { status: "error", message: "action catalogue unavailable" });
       const result = await performAction(actionContext, event.action, event.study || event.tile, event.params || {}, { agent: true });

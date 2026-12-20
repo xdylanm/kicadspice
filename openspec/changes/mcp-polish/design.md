@@ -12,7 +12,7 @@
 - `measure` lists valid values for its options and can answer magnitude in dB.
 
 **Non-Goals:**
-- No change to `POST /api/projects`, the web UI's create-config flow, or `validate_config` (no empty-study configs).
+- No change to `POST /api/projects`, the web UI's own create-config flow, or `validate_config` (no empty-study configs).
 - No dB option in the HTTP measure endpoint; dBm and other references are left to the UI's own units.
 - `get_config` and `netlist_info` are untouched (handled by #110 and #111).
 
@@ -25,6 +25,10 @@
 **dB as a separate `magnitude` option, computed in the MCP server.** `scale` keeps its meaning (interpolation axis). `magnitude: "db"` converts each interpolated magnitude to 20·log10|value| after the server answers; a magnitude of 0 becomes `null`, since −∞ is not valid JSON. The units become `dBV` / `dBA`; phase stays `deg`. This keeps the HTTP API unchanged. dB of the interpolated magnitude equals the interpolated dB exactly at sample frequencies and differs negligibly between them. *Alternative:* add `magnitude` to the HTTP endpoint; not needed yet, and the page has its own dB units.
 
 **Argument checks before the request.** `scale` must be `log` or `lin` and `magnitude` `abs` or `db`; an invalid value fails naming the valid ones. `magnitude` on a `tran` run fails saying it applies only to `ac` runs (the server already refuses `scale` on a `tran` run).
+
+**A page without a config follows a config created elsewhere.** The server only sends `config` events to pages whose record shows the project, and a page with no config loaded used to report `project: null`, so a config the agent created never reached it. The page now reports the project it shows with version `null` (what the "Page state reporting" requirement already describes). The watcher then sees the file's version differ from `null` once the config exists and sends a `config` event; `configAction` answers `load` for a page with no config loaded, and the page refreshes the project list and loads the config. The page's own "Create config" sets a guard so its own event does not load twice. A side effect: such a page now counts as showing the project for UI actions, so `ui_action` no longer opens a second tab for it; the page replies `not_found`, saying the project has no config yet. *Alternative:* poll the project list while no config is loaded; rejected as slower and redundant with the existing event path.
+
+**Losing the create race.** When `POST /api/projects` answers 409 inside `upsert_study` (another client created the config between the 404 and the POST), the write loop re-reads and applies the study to that config; the other creator's starter study is theirs and is kept.
 
 ## Risks / Trade-offs
 
