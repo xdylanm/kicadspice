@@ -13,3 +13,11 @@
 
 - [x] 3.1 Update `INSTRUCTIONS` in `mcp_server.py` (create_config, measure's magnitude) and the MCP section of `docs/usage.md` (tool table, example in dB); verify by reading them back
 - [x] 3.2 Run the full suite with ngspice 47 and verify every test passes with none skipped
+
+## 4. Review follow-ups
+
+- [x] 4.1 Treat a 409 from the create inside `upsert_study` as a lost race and re-read; after a create, say so in the "kept changing" error, and fall back to a plain "config was created" note when the config cannot be read; verify with tests in `tests/test_mcp.py` (race, edited starter kept, retry still drops the starter, `param_divider` starter dropped, unreadable config)
+- [x] 4.2 Accept `magnitude="abs"` on a `tran` run (only `db` is refused) and say what a `null` value means in `measure`'s description; verify with `tests/test_mcp_sim.py` (tran with `abs`, out-of-range frequency, dBA on a current probe)
+- [x] 4.3 Let a page showing a project without a config report the project and load a config created elsewhere (`sync.js` `configAction` "load", `pageState`; `app.js` `onConfig`); verify with `tests/test_web_sync.py` and a live-server test in `tests/test_web_events.py`
+- [x] 4.4 Update the `mcp-server` and `web-ui` deltas and `docs/api.md`; verify with `openspec validate mcp-polish --strict`
+

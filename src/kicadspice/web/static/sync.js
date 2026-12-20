@@ -16,10 +16,12 @@ export function newPageId(random = globalThis.crypto) {
 
 // What to do with a `config` event: "ignore" (not this project, this page's own save, or the version
 // the page already holds), "removed" (the file is gone), "conflict" (unsaved edits: show the banner)
-// or "reload" (no unsaved edits: reload quietly).
-export function configAction({ event, pageId, project, version, unsaved }) {
+// or "reload" (no unsaved edits: reload quietly). A page showing a project with no config loaded
+// (`loaded` false) answers "load" when the config now exists (created elsewhere), else "ignore".
+export function configAction({ event, pageId, project, version, unsaved, loaded = true }) {
   if (!event || event.project !== project) return "ignore";
   if (event.origin && event.origin === pageId) return "ignore";
+  if (!loaded) return event.version === null || event.version === undefined ? "ignore" : "load";
   if (event.version === version) return "ignore";
   if (event.version === null || event.version === undefined) return "removed";
   return unsaved ? "conflict" : "reload";
@@ -47,10 +49,11 @@ export function keepOnReload(oldStudies, newStudies) {
   return { keep, drop };
 }
 
-// The body a page reports with PUT /api/pages/<id>. A page with no config loaded shows no project.
+// The body a page reports with PUT /api/pages/<id>. A page showing a project with no config loaded
+// reports the project with version null, so it is told when the config is created.
 export function pageState({ project, version, dirty, drafting }) {
   const loaded = !!project && version !== null && version !== undefined;
-  return { project: loaded ? project : null, version: loaded ? version : null, unsaved: loaded && !!(dirty || drafting) };
+  return { project: project || null, version: loaded ? version : null, unsaved: loaded && !!(dirty || drafting) };
 }
 
 export function sameState(a, b) {

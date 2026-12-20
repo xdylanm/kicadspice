@@ -501,6 +501,14 @@ def build_server(
     def study_ids(config: dict[str, Any]) -> list[str]:
         return [str(s["id"]) for s in study_list(config)]
 
+    def created_note(project: str) -> str:
+        """Says the config was created, with the studies it holds when they can be read."""
+        try:
+            ids = ", ".join(study_ids(link.request("GET", "/projects/config", {"path": project})["config"])) or "none"
+        except (ApiError, OSError, KeyError, TypeError):
+            return "(The project's config was created.)"
+        return f"(The project's config was created; it holds the studies: {ids}.)"
+
     def modify(
         project: str, change: Callable[[dict[str, Any], list[dict[str, Any]]], str], create: bool = False
     ) -> dict[str, Any]:
@@ -517,7 +525,12 @@ def build_server(
             except ApiError as error:
                 if not (create and error.status == 404):
                     raise
-                loaded = link.request("POST", "/projects", body={"path": project})
+                try:
+                    loaded = link.request("POST", "/projects", body={"path": project})
+                except ApiError as post_error:
+                    if post_error.status == 409:  # created meanwhile by someone else: read theirs
+                        continue
+                    raise
                 created = True
                 seeded = [s for s in loaded["config"].get("studies") or [] if isinstance(s, dict)]
             config = loaded["config"]
@@ -528,9 +541,7 @@ def build_server(
                 if error.status == 409:
                     continue
                 if created:
-                    on_disk = link.request("GET", "/projects/config", {"path": project})["config"]
-                    ids = ", ".join(study_ids(on_disk)) or "none"
-                    raise ToolError(f"{error.message} (The project's config was created; it holds the studies: {ids}.)") from error
+                    raise ToolError(f"{error.message} {created_note(project)}") from error
                 raise
             out: dict[str, Any] = {"project": project, "action": action}
             if created:
@@ -540,7 +551,7 @@ def build_server(
             if isinstance(unsaved, int) and unsaved > 0:
                 out["notice"] = UNSAVED_NOTICE.format(n=unsaved)
             return out
-        raise ToolError("The config kept changing while saving; try again.")
+        raise ToolError("The config kept changing while saving; try again." + (f" {created_note(project)}" if created else ""))
 
     @server.tool(name="create_config", annotations=ToolAnnotations(idempotentHint=True))
     @guard
@@ -692,7 +703,8 @@ def build_server(
         magnitude and phase (deg) at up to 16 `frequencies`. For a sweep, `point` selects the point. `probe` is a
         net, or a current probe entry such as Q1:c with kind=current. ac runs only: `scale` is how values are
         interpolated between frequency points, "log" (in log10 f, default) or "lin" (in f); `magnitude` is "abs"
-        (default; V or A) or "db" (20*log10|value|; dBV or dBA)."""
+        (default; V or A) or "db" (20*log10|value|; dBV or dBA). A null magnitude or phase is a frequency outside
+        the run's range; in dB, also a magnitude of exactly 0."""
         if scale is not None and scale not in MEASURE_SCALES:
             raise ToolError(f"Unknown scale {scale!r}; use 'log' or 'lin' (the frequency interpolation). "
                             "For dB, use magnitude='db'.")
@@ -705,8 +717,8 @@ def build_server(
             raise ToolError(f"Run {run_id} has no result to measure.")
         if job.study_type == "op":
             raise ToolError("op results have no waveform; their values are in the summary.")
-        if magnitude is not None and job.study_type != "ac":
-            raise ToolError("`magnitude` applies only to an ac run.")
+        if magnitude == "db" and job.study_type != "ac":
+            raise ToolError("magnitude='db' applies only to an ac run.")
         if job.kind == "sweep":
             if point is None:
                 raise ToolError(f"Run {run_id} is a sweep; give `point` (0 to {job.summary['sweep']['total'] - 1}).")

@@ -2,6 +2,7 @@
 
 import csv
 import json
+import math
 import threading
 
 import pytest
@@ -85,13 +86,33 @@ def test_ac_measure_in_db(plain_root):
         assert decade["magnitude"] == pytest.approx(-20.0, abs=0.3)
         error, linear = env.call("measure", run_id=result["run_id"], probe="/out", frequencies=[1000], magnitude="abs", scale="lin")
         assert not error and linear["unit"] == "V" and linear["values"][0]["magnitude"] == pytest.approx(0.707, abs=0.02)
+        error, outside = env.call("measure", run_id=result["run_id"], probe="/out", frequencies=[1e9], magnitude="db")
+        assert not error and outside["values"][0]["magnitude"] is None
 
 
-def test_magnitude_on_a_tran_run_is_refused(root):
+def test_ac_current_measure_in_dba(plain_root):
+    study = json.loads((plain_root / "rc_lowpass" / "rc_lowpass.json").read_text())["studies"][0]
+    study = {**study, "id": "bode_i", "probes": {"voltage": ["/out"], "current": ["Vin"]}}
+    with make_env(plain_root, RC) as env:
+        assert not env.call("upsert_study", study=study)[0]
+        _, result = env.call("run_study", study_id="bode_i")
+        assert result.get("status") == "ok", json.dumps(result)
+        error, measured = env.call("measure", run_id=result["run_id"], probe="Vin", kind="current", frequencies=[1000], magnitude="db")
+        assert not error, measured
+        _, linear = env.call("measure", run_id=result["run_id"], probe="Vin", kind="current", frequencies=[1000])
+    # The source feeds both filters in the netlist, so compare with its own linear magnitude (in A).
+    amps = linear["values"][0]["magnitude"]
+    assert linear["unit"] == "A" and 1e-4 < amps < 1e-2
+    assert measured["unit"] == "dBA" and measured["values"][0]["magnitude"] == pytest.approx(20 * math.log10(amps))
+
+
+def test_db_on_a_tran_run_is_refused(root):
     with make_env(root, RC) as env:
         _, result = env.call("run_study", study_id="step_r1", nominal=True)
         error, message = env.call("measure", run_id=result["run_id"], probe="/out", times=[1e-3], magnitude="db")
-    assert error and "ac" in message
+        assert error and "ac" in message
+        error, measured = env.call("measure", run_id=result["run_id"], probe="/out", times=[1e-3], magnitude="abs")
+    assert not error and measured["unit"] == "V"  # the default, harmless on a tran run
 
 
 def test_non_blocking_run_matches_the_blocking_summary(plain_root):

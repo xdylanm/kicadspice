@@ -636,6 +636,104 @@ def make_env_with_client(root, client, wrap):
     return Env(root, client, DIVIDER, wrap)
 
 
+def _with_app(root):
+    from fastapi.testclient import TestClient
+
+    from kicadspice.web.server import create_app
+
+    return TestClient(create_app(root))
+
+
+O2 = {"id": "o2", "name": "Second", "type": "op", "probes": ["/Vout"]}
+
+
+def before_wrapper(method_path, action, times=1):
+    """Wrap a transport: run ``action()`` before each of the first ``times`` requests matching (method, path)."""
+    count = {"n": 0}
+
+    def wrap(transport):
+        def wrapped(port, method, path, query, body, timeout, sink=None):
+            if (method, path) == method_path and count["n"] < times:
+                count["n"] += 1
+                action()
+            return transport(port, method, path, query, body, timeout, sink)
+
+        return wrapped
+
+    return wrap
+
+
+def test_losing_the_create_race_reads_the_other_config(tmp_path):
+    root = no_config_root(tmp_path)
+    with _with_app(root) as client:
+        wrap = before_wrapper(("POST", "/projects"), lambda: client.post("/api/projects", json={"path": DIVIDER}))
+        error, result = make_env_with_client(root, client, wrap).call("upsert_study", study=O2)
+    assert not error and result["action"] == "added" and "created_config" not in result
+    assert study_ids(root) == ["op", "o2"]  # the other creator's starter study is theirs: kept
+
+
+def test_starter_study_edited_before_the_save_is_kept(tmp_path):
+    root = no_config_root(tmp_path)
+    with _with_app(root) as client:
+        def edit():
+            current = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+            current["config"]["studies"][0]["name"] = "Edited"
+            assert client.put("/api/projects/config", params={"path": DIVIDER}, json=current).status_code == 200
+
+        wrap = before_wrapper(("PUT", "/projects/config"), edit)
+        error, result = make_env_with_client(root, client, wrap).call("upsert_study", study=O2)
+    assert not error and result["created_config"] is True and result["studies"] == ["op", "o2"]
+
+
+def test_retry_after_create_still_drops_the_unchanged_starter(tmp_path):
+    root = no_config_root(tmp_path)
+    with _with_app(root) as client:
+        error, result = make_env_with_client(root, client, saving_wrapper(client, DIVIDER, 1)).call("upsert_study", study=O2)
+    assert not error and result["created_config"] is True and result["studies"] == ["user1", "o2"]
+    assert study_ids(root) == ["user1", "o2"]
+
+
+def test_starter_study_with_params_is_dropped(tmp_path):
+    root = copy_assets(tmp_path / "r", "param_divider")
+    (root / "param_divider" / "param_divider.json").unlink()
+    project = "param_divider/param_divider.kicad_sch"
+    with make_env(root, project) as env:
+        _, created = env.call("create_config")
+        starter = json.loads((root / "param_divider" / "param_divider.json").read_text())["studies"][0]
+        assert created["created"] and starter.get("parameters")  # the netlist's .param entries
+        (root / "param_divider" / "param_divider.json").unlink()
+        error, result = env.call("upsert_study", study={"id": "o2", "name": "Second", "type": "op", "probes": ["/out"]})
+    assert not error and result["studies"] == ["o2"] and study_ids(root, project) == ["o2"]
+
+
+def test_kept_changing_after_a_create_says_the_config_was_created(tmp_path):
+    root = no_config_root(tmp_path)
+    with _with_app(root) as client:
+        error, message = make_env_with_client(root, client, saving_wrapper(client, DIVIDER, 99)).call("upsert_study", study=O2)
+    assert error and "kept changing" in message and "config was created" in message and "op" in message
+
+
+def test_refused_save_without_a_readable_config_still_says_it_was_created(tmp_path):
+    root = no_config_root(tmp_path)
+    bad = {"id": "step", "name": "Step", "type": "tran", "probes": ["/Vout"], "analysis": {"tstep": "1u"}}
+    refused = {"put": False}
+
+    def wrap(transport):
+        def wrapped(port, method, path, query, body, timeout, sink=None):
+            if refused["put"] and method == "GET":
+                return 500, {}, json.dumps({"error": "boom"}).encode()
+            status, headers, data = transport(port, method, path, query, body, timeout, sink)
+            if method == "PUT" and status >= 400:
+                refused["put"] = True
+            return status, headers, data
+
+        return wrapped
+
+    with _with_app(root) as client:
+        error, message = make_env_with_client(root, client, wrap).call("upsert_study", study=bad)
+    assert error and "tstop" in message and message.endswith("(The project's config was created.)")
+
+
 def notice_wrapper(count):
     def wrap(transport):
         def wrapped(port, method, path, query, body, timeout, sink=None):

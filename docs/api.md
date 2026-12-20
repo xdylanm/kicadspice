@@ -220,7 +220,8 @@ data: {"project": "amp/amp.kicad_sch", "study": "bode", "run_id": "7d01…", "or
 
 Each page tells the server what it shows with `PUT /api/pages/{page_id}`
 (`project` is the root-relative schematic path or `null`, `version` the config
-version it holds, `unsaved` whether it has unsaved edits) and forgets itself
+version it holds, `null` while the project has no config, so the page is sent a
+`config` event when one is created, `unsaved` whether it has unsaved edits) and forgets itself
 with `DELETE` or, from `pagehide`, `POST /api/pages/{page_id}/close`. A page
 that has had no stream and no report for 150 seconds is dropped (a hidden
 tab keeps reporting every minute, so only a page that is gone goes silent that long). A page that
