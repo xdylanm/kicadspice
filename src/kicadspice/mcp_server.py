@@ -8,6 +8,7 @@ validates a config. Results come back as small summaries; the samples go to file
 import contextlib
 import functools
 import json
+import math
 import os
 import re
 import secrets
@@ -45,9 +46,11 @@ ACTION_TIMEOUT = PAGE_WAIT + 15.0  # the server's own wait (<= 5 s) and a margin
 INSTRUCTIONS = """\
 Drive kicadspice for one project root. Typical workflow: list_projects, then get_config and
 netlist_info to see the studies and the netlist's nets, components and current probes; change studies
-with upsert_study (delete_study, set_simulator); export_netlist when the netlist is missing or stale;
-run_study to simulate and measure to read values off a finished tran or ac run. A new project has no
-config (get_config says has_config false) until upsert_study adds its first study. A run returns a short
+with upsert_study (delete_study, set_simulator). A new project has no config (get_config says
+has_config false): upsert_study on it creates one holding only that study, and create_config creates
+one with the starter op study. export_netlist when the netlist is missing or stale; run_study to
+simulate and measure to read values off a finished tran or ac run (magnitude="db" for an ac
+magnitude in dBV or dBA). A run returns a short
 summary (ranges, not samples) and the path of a data file under the project's _spice/data/ folder:
 post-process that file instead of asking for samples. Run ids last only for this session. Results
 appear in the web UI too, so the user sees what you run.
@@ -358,6 +361,17 @@ def schematic_inside(root: Path, project: str) -> Path | None:
     return schematic
 
 
+MEASURE_SCALES = ("log", "lin")
+MEASURE_MAGNITUDES = ("abs", "db")
+
+
+def to_db(magnitude: float | None) -> float | None:
+    """20*log10 of a magnitude; None for a missing or zero one (-inf is not JSON)."""
+    if magnitude is None or magnitude <= 0:
+        return None
+    return 20 * math.log10(magnitude)
+
+
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -479,8 +493,23 @@ def build_server(
         status = link.request("POST", "/projects/netlist/export", body={"path": path, **({"sheet": sheet} if sheet else {})})
         return {"project": path, "status": status.get("status"), "netlist": status.get("netlist")}
 
-    def modify(project: str, change: Callable[[dict[str, Any]], str], create: bool = False) -> dict[str, Any]:
-        """Read the config, apply ``change`` to the fresh copy and save it with the version; retry on a conflict."""
+    def study_list(config: dict[str, Any]) -> list[dict[str, Any]]:
+        """Each study's id, name and type, in order."""
+        studies = config.get("studies") or []
+        return [{key: s.get(key) for key in ("id", "name", "type")} for s in studies if isinstance(s, dict)]
+
+    def study_ids(config: dict[str, Any]) -> list[str]:
+        return [str(s["id"]) for s in study_list(config)]
+
+    def modify(
+        project: str, change: Callable[[dict[str, Any], list[dict[str, Any]]], str], create: bool = False
+    ) -> dict[str, Any]:
+        """Read the config, apply ``change`` to the fresh copy and save it with the version; retry on a conflict.
+
+        ``change(config, seeded)`` gets the studies the server seeded when this call created the config
+        (an empty list otherwise).
+        """
+        seeded: list[dict[str, Any]] = []
         created = False
         for _ in range(WRITE_ATTEMPTS):
             try:
@@ -490,34 +519,62 @@ def build_server(
                     raise
                 loaded = link.request("POST", "/projects", body={"path": project})
                 created = True
+                seeded = [s for s in loaded["config"].get("studies") or [] if isinstance(s, dict)]
             config = loaded["config"]
-            action = change(config)
+            action = change(config, seeded)
             try:
                 saved = link.request("PUT", "/projects/config", {"path": project}, {"config": config, "version": loaded["version"]})
             except ApiError as error:
                 if error.status == 409:
                     continue
+                if created:
+                    on_disk = link.request("GET", "/projects/config", {"path": project})["config"]
+                    ids = ", ".join(study_ids(on_disk)) or "none"
+                    raise ToolError(f"{error.message} (The project's config was created; it holds the studies: {ids}.)") from error
                 raise
             out: dict[str, Any] = {"project": project, "action": action}
             if created:
                 out["created_config"] = True
+                out["studies"] = study_ids(config)
             unsaved = (saved or {}).get("unsaved_pages")
             if isinstance(unsaved, int) and unsaved > 0:
                 out["notice"] = UNSAVED_NOTICE.format(n=unsaved)
             return out
         raise ToolError("The config kept changing while saving; try again.")
 
+    @server.tool(name="create_config", annotations=ToolAnnotations(idempotentHint=True))
+    @guard
+    def create_config(project: str | None = None) -> dict[str, Any]:
+        """Create the project's config as the web UI does. A config needs at least one study, so it starts with the
+        starter `op` study; the answer lists the studies it holds. When the project has a config already, nothing
+        changes and the answer says so (created: false). upsert_study also creates a config when there is none."""
+        path = resolve(project)
+        try:
+            config = link.request("POST", "/projects", body={"path": path})["config"]
+        except ApiError as error:
+            if error.status != 409:
+                raise
+            config = link.request("GET", "/projects/config", {"path": path})["config"]
+            return {"project": path, "created": False, "studies": study_list(config),
+                    "note": "The project already had a config; nothing was changed."}
+        return {"project": path, "created": True, "studies": study_list(config),
+                "note": "A config needs at least one study, so it starts with the starter study. Add studies with "
+                "upsert_study; delete_study removes the starter study once another exists."}
+
     @server.tool(name="upsert_study", annotations=ToolAnnotations(idempotentHint=True))
     @guard
     def upsert_study(study: dict[str, Any], project: str | None = None) -> dict[str, Any]:
         """Add a study, or replace the one with the same id in place. `study` is one study object (id, name,
-        type op|tran|ac, probes, sources, analysis, ...). Creates the project's config when it has none."""
+        type op|tran|ac, probes, sources, analysis, ...). When the project has no config, creates one holding only this
+        study (created_config: true, with the config's `studies`)."""
         if not isinstance(study, dict) or not isinstance(study.get("id"), str) or not study["id"]:
             raise ToolError("`study` must be an object with a non-empty string `id`.")
         path = resolve(project)
 
-        def change(config: dict[str, Any]) -> str:
-            studies = config.setdefault("studies", [])
+        def change(config: dict[str, Any], seeded: list[dict[str, Any]]) -> str:
+            # A config this call created holds the server's starter study: drop it unless it was edited since.
+            studies = [s for s in config.setdefault("studies", []) if s not in seeded]
+            config["studies"] = studies
             for index, existing in enumerate(studies):
                 if isinstance(existing, dict) and existing.get("id") == study["id"]:
                     studies[index] = study
@@ -535,7 +592,7 @@ def build_server(
         """Remove the study with this id from the project's config."""
         path = resolve(project)
 
-        def change(config: dict[str, Any]) -> str:
+        def change(config: dict[str, Any], seeded: list[dict[str, Any]]) -> str:
             studies = config.get("studies") or []
             kept = [s for s in studies if not (isinstance(s, dict) and s.get("id") == study_id)]
             if len(kept) == len(studies):
@@ -554,7 +611,7 @@ def build_server(
         """Replace the config's `simulator` settings (e.g. {"compatibility": "lt"}); null or {} removes them."""
         path = resolve(project)
 
-        def change(config: dict[str, Any]) -> str:
+        def change(config: dict[str, Any], seeded: list[dict[str, Any]]) -> str:
             if simulator:
                 config["simulator"] = simulator
                 return "simulator set"
@@ -629,10 +686,18 @@ def build_server(
         gate: dict[str, float] | None = None,
         frequencies: list[float] | None = None,
         scale: str | None = None,
+        magnitude: str | None = None,
     ) -> dict[str, Any]:
         """Measure a finished tran or ac run: values at up to 16 `times` and gate statistics (`gate` {t0, t1}), or
-        magnitude and phase at up to 16 `frequencies`. For a sweep, `point` selects the point. `probe` is a net,
-        or a current probe entry such as Q1:c with kind=current."""
+        magnitude and phase (deg) at up to 16 `frequencies`. For a sweep, `point` selects the point. `probe` is a
+        net, or a current probe entry such as Q1:c with kind=current. ac runs only: `scale` is how values are
+        interpolated between frequency points, "log" (in log10 f, default) or "lin" (in f); `magnitude` is "abs"
+        (default; V or A) or "db" (20*log10|value|; dBV or dBA)."""
+        if scale is not None and scale not in MEASURE_SCALES:
+            raise ToolError(f"Unknown scale {scale!r}; use 'log' or 'lin' (the frequency interpolation). "
+                            "For dB, use magnitude='db'.")
+        if magnitude is not None and magnitude not in MEASURE_MAGNITUDES:
+            raise ToolError(f"Unknown magnitude {magnitude!r}; use 'abs' or 'db'.")
         job = jobs.get(run_id)
         if not job.finished.is_set():
             raise ToolError(f"Run {run_id} is still running; wait for it with run_status.")
@@ -640,6 +705,8 @@ def build_server(
             raise ToolError(f"Run {run_id} has no result to measure.")
         if job.study_type == "op":
             raise ToolError("op results have no waveform; their values are in the summary.")
+        if magnitude is not None and job.study_type != "ac":
+            raise ToolError("`magnitude` applies only to an ac run.")
         if job.kind == "sweep":
             if point is None:
                 raise ToolError(f"Run {run_id} is a sweep; give `point` (0 to {job.summary['sweep']['total'] - 1}).")
@@ -662,6 +729,11 @@ def build_server(
         out["unit"] = mcp_results.UNITS.get(kind, "")
         if job.study_type == "ac":
             out["phase_unit"] = "deg"
+            if magnitude == "db":
+                out["magnitude"] = "db"
+                out["unit"] = "dB" + out["unit"]
+                for value in out.get("values") or []:
+                    value["magnitude"] = to_db(value.get("magnitude"))
         return out
 
     # --- what the web page shows: the UI action catalogue, the pages' views and actions ---

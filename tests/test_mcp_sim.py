@@ -75,6 +75,25 @@ def test_ac_measure(plain_root):
         assert error and "times" in message
 
 
+def test_ac_measure_in_db(plain_root):
+    with make_env(plain_root, RC) as env:
+        _, result = env.call("run_study", study_id="bode")
+        error, measured = env.call("measure", run_id=result["run_id"], probe="/out", frequencies=[1000, 10000], magnitude="db")
+        assert not error and measured["unit"] == "dBV" and measured["magnitude"] == "db" and measured["phase_unit"] == "deg"
+        corner, decade = measured["values"]
+        assert corner["magnitude"] == pytest.approx(-3.0, abs=0.2) and corner["phase"] == pytest.approx(-45, abs=3)
+        assert decade["magnitude"] == pytest.approx(-20.0, abs=0.3)
+        error, linear = env.call("measure", run_id=result["run_id"], probe="/out", frequencies=[1000], magnitude="abs", scale="lin")
+        assert not error and linear["unit"] == "V" and linear["values"][0]["magnitude"] == pytest.approx(0.707, abs=0.02)
+
+
+def test_magnitude_on_a_tran_run_is_refused(root):
+    with make_env(root, RC) as env:
+        _, result = env.call("run_study", study_id="step_r1", nominal=True)
+        error, message = env.call("measure", run_id=result["run_id"], probe="/out", times=[1e-3], magnitude="db")
+    assert error and "ac" in message
+
+
 def test_non_blocking_run_matches_the_blocking_summary(plain_root):
     with make_env(plain_root, RC) as env:
         _, blocking = env.call("run_study", study_id="bode")

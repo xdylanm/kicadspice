@@ -1684,12 +1684,13 @@ or, in a generic client's configuration:
 | `get_config(project?)` | the study configuration and `has_config`; a project with no config yet gives `has_config: false`, `config: null` and a hint to add a study with `upsert_study` |
 | `netlist_info(project?, sheet?)` | nets, components, current probe entries, models, params and values, with the netlist's `status` (`missing`, `stale`, `current`); when it cannot be read, the reason instead |
 | `export_netlist(project?, sheet?)` | export with kicad-cli; returns `status` and `netlist` |
-| `upsert_study(study, project?)` | add a study, or replace the one with the same `id` in place; creates the config when there is none |
+| `create_config(project?)` | create the config as the UI does, with the starter `op` study; lists its studies; an existing config is left as it is (`created: false`) |
+| `upsert_study(study, project?)` | add a study, or replace the one with the same `id` in place; when there is no config, creates one holding only this study (`created_config: true`, `studies`) |
 | `delete_study(study_id, project?)` | remove a study |
 | `set_simulator(simulator, project?)` | set the `simulator` object; `null` or `{}` removes it |
 | `run_study(study_id, project?, wait?, timeout?, force?, nominal?)` | run a saved study (a swept one as a sweep unless `nominal`); returns a `run_id` and the summary |
 | `run_status(run_id, wait_seconds?)` | `running`, `done` or `cancelled`, with sweep progress, and the summary once ended |
-| `measure(run_id, probe, kind?, point?, times?, gate?, frequencies?, scale?)` | values at times and gate statistics (`tran`), or magnitude and phase at frequencies (`ac`); `point` selects a sweep point |
+| `measure(run_id, probe, kind?, point?, times?, gate?, frequencies?, scale?, magnitude?)` | values at times and gate statistics (`tran`), or magnitude and phase (deg) at frequencies (`ac`); `point` selects a sweep point; `ac` only: `scale` `log` (default) or `lin` is how values are interpolated between frequency points, `magnitude` `abs` (default, V or A) or `db` (20·log10, dBV or dBA) |
 | `ui_actions()` | the catalogue of things the page can be asked to do (read-only) |
 | `ui_state(project?)` | what each open page shows, with the ids of its tiles (read-only; no `project`: every page) |
 | `ui_action(action, project?, study?, tile?, params?)` | do one of those things in the page(s) showing the project |
@@ -1718,6 +1719,14 @@ run_study  {"study_id": "step"}
     "signals": [{"name": "/out", "kind": "voltage", "unit": "V", "min": 0, "max": 0.98}],
     "data_file": {"path": ".../rc/_spice/data/step-response_tran_step.csv", "format": "csv", "columns": ["time", "/out"]}}
 measure    {"run_id": "a1b2c3d4", "probe": "/out", "times": [0.001]}
+```
+
+An `ac` run measured in dB:
+
+```text
+measure    {"run_id": "e5f6a7b8", "probe": "/out", "frequencies": [1000], "magnitude": "db"}
+-> {"run_id": "e5f6a7b8", "probe": "/out", "kind": "voltage", "magnitude": "db", "unit": "dBV", "phase_unit": "deg",
+    "values": [{"f": 1000, "magnitude": -3.0, "phase": -45.0}]}
 ```
 
 A run returns a summary, never samples: the x axis, each signal's unit and

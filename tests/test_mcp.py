@@ -46,7 +46,7 @@ def study_ids(root: Path, project: str = DIVIDER) -> list[str]:
 
 def test_server_lists_its_tools(env):
     assert list_tool_names(env.server) == [
-        "list_projects", "get_config", "netlist_info", "export_netlist", "upsert_study", "delete_study",
+        "list_projects", "get_config", "netlist_info", "export_netlist", "create_config", "upsert_study", "delete_study",
         "set_simulator", "run_study", "run_status", "measure", "ui_actions", "ui_state", "ui_action",
     ]
 
@@ -492,13 +492,69 @@ def test_upsert_needs_a_study_id(env):
     assert error and "id" in message
 
 
-def test_upsert_creates_a_config(tmp_path):
+def no_config_root(tmp_path):
     root = copy_assets(tmp_path / "r", "basic_R_divider")
     (root / "basic_R_divider" / "basic_R_divider.json").unlink()
+    return root
+
+
+def test_upsert_creates_a_config_holding_only_its_study(tmp_path):
+    root = no_config_root(tmp_path)
     with make_env(root, DIVIDER) as env:
         error, result = env.call("upsert_study", study={"id": "o2", "name": "Second", "type": "op", "probes": ["/Vout"]})
     assert not error and result["created_config"] is True and result["action"] == "added"
-    assert study_ids(root)[-1] == "o2" and len(study_ids(root)) == 2
+    assert result["studies"] == ["o2"] and study_ids(root) == ["o2"]
+
+
+def test_upsert_op_on_a_new_config(tmp_path):
+    root = no_config_root(tmp_path)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("upsert_study", study={"id": "op", "name": "Mine", "type": "op", "probes": ["/Vout"]})
+    assert not error and result["studies"] == ["op"]
+    config = json.loads((root / "basic_R_divider" / "basic_R_divider.json").read_text())
+    assert config["studies"][0]["name"] == "Mine"
+
+
+def test_refused_study_on_a_new_config_says_the_config_was_created(tmp_path):
+    root = no_config_root(tmp_path)
+    bad = {"id": "step", "name": "Step", "type": "tran", "probes": ["/Vout"], "analysis": {"tstep": "1u"}}
+    with make_env(root, DIVIDER) as env:
+        error, message = env.call("upsert_study", study=bad)
+    assert error and "tstop" in message and "config was created" in message and "op" in message
+    assert study_ids(root) == ["op"]
+
+
+def test_create_config(tmp_path):
+    root = no_config_root(tmp_path)
+    with make_env(root, DIVIDER) as env:
+        error, result = env.call("create_config")
+        assert not error and result["created"] is True
+        assert result["studies"] == [{"id": "op", "name": "Operating point", "type": "op"}]
+        path = root / "basic_R_divider" / "basic_R_divider.json"
+        before = path.read_bytes()
+        error, again = env.call("create_config")
+    assert not error and again["created"] is False and again["studies"] == result["studies"]
+    assert path.read_bytes() == before
+
+
+def test_create_config_when_one_exists_changes_nothing(env):
+    path = env.root / "rc_lowpass" / "rc_lowpass.json"
+    before = path.read_bytes()
+    error, result = env.call("create_config", project=RC)
+    assert not error and result["created"] is False and [s["id"] for s in result["studies"]] == ["bode", "three"]
+    assert path.read_bytes() == before
+
+
+def test_create_config_for_a_missing_schematic_fails(env):
+    error, message = env.call("create_config", project="nope/nope.kicad_sch")
+    assert error and "nope" in message
+
+
+def test_measure_lists_valid_scale_and_magnitude(env):
+    error, message = env.call("measure", run_id="x", probe="/out", frequencies=[1000], scale="db")
+    assert error and "'log'" in message and "'lin'" in message and "magnitude" in message
+    error, message = env.call("measure", run_id="x", probe="/out", frequencies=[1000], magnitude="dbm")
+    assert error and "'abs'" in message and "'db'" in message
 
 
 def test_delete_study(env):
