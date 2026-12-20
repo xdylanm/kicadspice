@@ -46,7 +46,8 @@ INSTRUCTIONS = """\
 Drive kicadspice for one project root. Typical workflow: list_projects, then get_config and
 netlist_info to see the studies and the netlist's nets, components and current probes; change studies
 with upsert_study (delete_study, set_simulator); export_netlist when the netlist is missing or stale;
-run_study to simulate and measure to read values off a finished tran or ac run. A run returns a short
+run_study to simulate and measure to read values off a finished tran or ac run. A new project has no
+config (get_config says has_config false) until upsert_study adds its first study. A run returns a short
 summary (ranges, not samples) and the path of a data file under the project's _spice/data/ folder:
 post-process that file instead of asking for samples. Run ids last only for this session. Results
 appear in the web UI too, so the user sees what you run.
@@ -348,6 +349,15 @@ def guarded(function: Callable[..., Any], link: "ServerLink | None" = None) -> C
     return wrapper
 
 
+def schematic_inside(root: Path, project: str) -> Path | None:
+    """The project's schematic when it is a file inside ``root``, else None."""
+    resolved_root = root.resolve()
+    schematic = (resolved_root / project).resolve()
+    if not schematic.is_relative_to(resolved_root) or not schematic.is_file():
+        return None
+    return schematic
+
+
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -424,9 +434,20 @@ def build_server(
     @server.tool(name="get_config", annotations=read_only)
     @guard
     def get_config(project: str | None = None) -> dict[str, Any]:
-        """The project's study configuration (studies, simulator settings)."""
+        """The project's study configuration (studies, simulator settings), with has_config. A project with no
+        config yet gives has_config false and a hint: add a study with upsert_study, which creates the config."""
         path = resolve(project)
-        return {"project": path, "config": link.request("GET", "/projects/config", {"path": path})["config"]}
+        try:
+            config = link.request("GET", "/projects/config", {"path": path})["config"]
+        except ApiError as error:
+            schematic = schematic_inside(root, path)
+            if error.status != 404 or schematic is None:
+                raise
+            return {
+                "project": path, "has_config": False, "config": None,
+                "hint": f"{schematic.with_suffix('.json').name} does not exist yet. Add a study with upsert_study; it creates the config.",
+            }
+        return {"project": path, "has_config": True, "config": config}
 
     @server.tool(name="netlist_info", annotations=read_only)
     @guard

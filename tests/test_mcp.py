@@ -162,6 +162,33 @@ def test_explicit_project(env):
     assert not error and result["project"] == RC and [s["id"] for s in result["config"]["studies"]] == ["bode", "three"]
 
 
+def test_get_config_reports_has_config(env):
+    error, result = env.call("get_config", project=RC)
+    assert not error and result["has_config"] is True and "hint" not in result
+
+
+def test_get_config_without_a_config_is_not_an_error(root, env):
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.unlink()
+    error, result = env.call("get_config")
+    assert not error
+    assert result["project"] == DIVIDER and result["has_config"] is False and result["config"] is None
+    assert "upsert_study" in result["hint"] and "basic_R_divider.json" in result["hint"]
+    assert not config.exists()
+
+
+def test_get_config_unknown_project_fails(env):
+    error, message = env.call("get_config", project="nothing/nothing.kicad_sch")
+    assert error and "does not exist" in message
+
+
+def test_get_config_outside_the_root_fails(root, env):
+    outside = root.parent / "outside.kicad_sch"
+    outside.write_text("(kicad_sch)")
+    error, message = env.call("get_config", project="../outside.kicad_sch")
+    assert error and "outside the project root" in message
+
+
 def test_netlist_info_available(env):
     error, result = env.call("netlist_info")
     assert not error and result["available"] is True and "/Vout" in result["nets"]
