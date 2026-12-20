@@ -21,8 +21,8 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/projects/config?path=` | `{"config", "version"}` |
 | `PUT /api/projects/config?path=` `{"config", "version", "overwrite"?}` | `{"version", "unsaved_pages"}`; validates first; `409` when `version` is stale unless `overwrite`. `unsaved_pages` counts the other open pages showing the project that had unsaved edits and were notified (live updates, below) |
 | `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
-| `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason"}, "problem"?, "legacy"?}` (below) |
-| `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found |
+| `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason", "checking"?}, "problem"?, "legacy"?}` (below) |
+| `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found. A successful export records kicad-cli as available |
 | `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` (optional `X-Kicadspice-Page` header, below) | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running |
 | `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "run_id", "state"?}}}`: each study's latest result the server still holds (below) |
 | `GET /api/events?page=<id>` | server-sent events for an open page (live updates, below) |
@@ -46,8 +46,12 @@ invalid or failing stimulus preview (or a `width` out of range).
 `stale` means the schematic, or a sub-sheet it references, is newer than the
 netlist. The project's schematic is the config's `project` when the config names
 one, otherwise `path`; a schematic outside the root is refused. `netlist` is
-the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). `legacy` is present only when `status` is `missing` and an old netlist of the same name exists beside the schematic: its path relative to the root (netlists used to live there; kicadspice never reads it). `kicad_cli` is re-checked at most once
-a minute. `netlist/export` creates `_spice/` when missing, replaces the netlist atomically (a failure leaves it
+the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). `legacy` is present only when `status` is `missing` and an old netlist of the same name exists beside the schematic: its path relative to the root (netlists used to live there; kicadspice never reads it). `kicad_cli` is
+`{"available": true, "version"}`, `{"available": false, "reason"}` when kicad-cli can't be found or run (or
+`kicad-cli version` fails), or `{"available": false, "checking": true, "reason"}` while the server's background
+`kicad-cli version` check (20 s timeout) has not answered yet or timed out; an export is not held back by
+`checking`. The server checks at start and re-checks about once a minute without making the request wait; a
+check that times out is retried on the next request instead of being reported as unavailable. `netlist/export` creates `_spice/` when missing, replaces the netlist atomically (a failure leaves it
 unchanged) and returns the new status.
 
 `sheet` (optional on `netlist`, `netlist/status` and `netlist/export`) is a

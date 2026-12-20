@@ -7,7 +7,9 @@ import pytest
 from netlistmod import Dialect, Netlist
 
 from kicadspice.kicad import (
+    CHECKING,
     TEMP_SUFFIX,
+    VERSION_TIMEOUT,
     KicadCliError,
     NetlistExportError,
     export_netlist,
@@ -77,6 +79,23 @@ def test_kicad_cli_env_pointing_nowhere(tmp_path, monkeypatch):
 def test_kicad_cli_info_reports_version(tmp_path, monkeypatch):
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     assert kicad_cli_info() == {"available": True, "version": "9.9.9"}
+
+
+def test_kicad_cli_version_timeout_is_checking_not_unavailable(tmp_path, monkeypatch):
+    slow = shell_exe(tmp_path / "slow-kicad-cli", 'if [ "$1" = version ]; then exec sleep 3; fi\n')
+    monkeypatch.setenv("KICAD_CLI", str(slow))
+    info = kicad_cli_info(timeout=0.3)
+    assert info == {"available": False, "checking": True, "reason": CHECKING}
+
+
+def test_kicad_cli_version_failure_is_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv("KICAD_CLI", str(shell_exe(tmp_path / "bad-kicad-cli", "exit 4\n")))
+    info = kicad_cli_info()
+    assert info["available"] is False and "status 4" in info["reason"] and "checking" not in info
+
+
+def test_version_timeout_allows_a_slow_appimage_start():
+    assert VERSION_TIMEOUT >= 20
 
 
 # --- export ---

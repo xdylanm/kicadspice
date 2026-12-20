@@ -15,13 +15,13 @@
 
 ## Decisions
 
-**A `KicadCliMonitor` object owns the check.** A small class in `src/kicadspice/web/cli_status.py` holds the last answer, the time it was taken, and the running thread, behind a lock. `create_app` builds one per app with `check=lambda: kicad_cli_info(timeout)`, `ttl`, `grace` and `clock` arguments, so tests can inject a short timeout and TTL. `lifespan` calls `monitor.start()` next to the netlistmod warm-up. Alternative considered: keep the dict cache in `create_app` and add a thread there; rejected because the state machine (running / definitive / timed-out, stale-while-revalidate) is easier to test in isolation.
+**A `KicadCliMonitor` object owns the check.** A small class in `src/kicadspice/web/cli_status.py` holds the last answer, the time it was taken, and the running thread, behind a lock. `create_app` builds one per app with `check=kicad_cli_info` (which reads `VERSION_TIMEOUT` at call time), `ttl`, `grace` and `clock` arguments, so tests can inject a short timeout and TTL. `lifespan` calls `monitor.start()` next to the netlistmod warm-up. Alternative considered: keep the dict cache in `create_app` and add a thread there; rejected because the state machine (running / definitive / timed-out, stale-while-revalidate) is easier to test in isolation.
 
 **`status()` semantics.**
 - With a definitive answer (available or unavailable) younger than the TTL: return it.
 - With a definitive answer older than the TTL: start a background check if none runs, and return the old answer at once (stale while revalidating).
-- With no definitive answer (first check running, or the last check timed out): start a check if none runs, wait for it up to `grace` (1 s), then return its answer or the checking state.
-- The short grace wait keeps a fast kicad-cli (0.2 s) answering definitively on the first request, which matters when a request arrives right at start or in a `TestClient` without lifespan, and caps a slow one at about a second per poll. This is the one place a request waits; it never waits for the full check.
+- With no definitive answer (first check running, or the last check timed out): start a check if none runs, wait for it until `grace` (1 s) after it started, then return its answer or the checking state. Polls that arrive later in a slow check return at once.
+- The short grace wait keeps a fast kicad-cli (0.2 s) answering definitively on the first request, which matters when a request arrives right at start or in a `TestClient` without lifespan, and costs a slow one at most a second, once per check. This is the one place a request waits; it never waits for the full check.
 
 **Timeouts are not answers.** `kicad_cli_info(timeout)` returns `{"available": False, "checking": True, "reason": CHECKING}` on `subprocess.TimeoutExpired`. The monitor stores it without a timestamp of a definitive answer: if a previous answer was "available" it keeps that (its age stays old, so the next request re-checks); otherwise the checking state stands and the next request starts a new check. A missing executable, `OSError`, or non-zero exit stays a definitive unavailable answer cached for the TTL. `VERSION_TIMEOUT` becomes 20 s.
 

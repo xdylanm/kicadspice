@@ -19,7 +19,8 @@ from kicadspice.ngspice import NO_WINDOW
 from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
 
 EXPORT_TIMEOUT = 60.0
-VERSION_TIMEOUT = 5.0
+# A KiCad AppImage's first start can take well over 5 s (issue #115).
+VERSION_TIMEOUT = 20.0
 OUTPUT_TAIL_LINES = 20
 TEMP_SUFFIX = ".kicadspice-tmp"
 # Sub-folder of the project schematic's directory that holds everything kicadspice generates.
@@ -27,6 +28,7 @@ SPICE_DIR = "_spice"
 # Temporary schematic copies made while a sheet is exported; kicad-cli only loads names ending in .kicad_sch.
 SCHEMATIC_TEMP_SUFFIX = TEMP_SUFFIX + ".kicad_sch"
 NOT_FOUND = "kicad-cli was not found; install KiCad 8 or later, or set KICAD_CLI to its path."
+CHECKING = "kicad-cli is starting or slow to respond; checking again."
 
 
 class KicadCliError(RuntimeError):
@@ -54,16 +56,26 @@ def find_kicad_cli() -> str:
     return found
 
 
-def kicad_cli_info() -> dict[str, Any]:
-    """``{"available": True, "version"}`` from ``kicad-cli version``, or ``{"available": False, "reason"}``."""
+def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
+    """``{"available": True, "version"}`` from ``kicad-cli version``, or ``{"available": False, "reason"}``.
+
+    A version check that outlasts ``timeout`` (default ``VERSION_TIMEOUT``) says nothing about whether
+    kicad-cli works, so it gives ``{"available": False, "checking": True, "reason"}`` instead.
+    """
     try:
         executable = find_kicad_cli()
         completed = subprocess.run(
-            [executable, "version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, creationflags=NO_WINDOW
+            [executable, "version"],
+            capture_output=True,
+            text=True,
+            timeout=VERSION_TIMEOUT if timeout is None else timeout,
+            creationflags=NO_WINDOW,
         )
     except KicadCliError as error:
         return {"available": False, "reason": str(error)}
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except subprocess.TimeoutExpired:
+        return {"available": False, "checking": True, "reason": CHECKING}
+    except OSError as error:
         return {"available": False, "reason": f"kicad-cli could not be run: {error}"}
     if completed.returncode != 0:
         return {"available": False, "reason": f"kicad-cli version exited with status {completed.returncode}."}

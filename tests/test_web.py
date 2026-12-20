@@ -1129,6 +1129,82 @@ def test_netlist_export_without_kicad_cli(root, tmp_path, monkeypatch):
     assert response.status_code == 503 and "KICAD_CLI" in response.json()["error"]
 
 
+def _slow_cli_client(root, tmp_path, monkeypatch, delay, calls=None):
+    """A server whose kicad-cli takes ``delay`` s to answer ``version``; status requests wait at most 0.1 s."""
+    from tests.support import fake_kicad_cli
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls, version_delay=delay)))
+    monkeypatch.setattr("kicadspice.web.server.KICAD_CLI_GRACE", 0.1)
+    return TestClient(create_app(root))
+
+
+def _cli_status(client):
+    return client.get("/api/projects/netlist/status", params={"path": DIVIDER}).json()["kicad_cli"]
+
+
+def _until(predicate, seconds=10.0):
+    import time
+
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise AssertionError("condition not met in time")
+
+
+def test_slow_kicad_cli_reports_checking_then_available(root, tmp_path, monkeypatch):
+    calls = tmp_path / "calls.txt"
+    client = _slow_cli_client(root, tmp_path, monkeypatch, 1.0, calls)
+    first = _cli_status(client)
+    assert first["available"] is False and first["checking"] is True and "slow to respond" in first["reason"]
+    assert all(_cli_status(client)["checking"] for _ in range(5))  # polling starts no second check
+    assert _until(lambda: _cli_status(client).get("available")) is True
+    assert _cli_status(client) == {"available": True, "version": "9.9.9"}
+    assert calls.read_text().splitlines() == ["version"]
+
+
+def test_kicad_cli_version_timeout_is_checked_again(root, tmp_path, monkeypatch):
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setattr("kicadspice.kicad.VERSION_TIMEOUT", 0.3)
+    client = _slow_cli_client(root, tmp_path, monkeypatch, 2, calls)
+    assert _cli_status(client)["checking"] is True
+    # Each request after a timed-out check starts a new one; the answer stays "checking", never unavailable.
+    _until(lambda: _cli_status(client)["checking"] and calls.exists() and len(calls.read_text().splitlines()) >= 2)
+    status = _cli_status(client)
+    assert status["available"] is False and status["checking"] is True
+
+
+def test_netlist_export_while_kicad_cli_is_checking(root, tmp_path, monkeypatch):
+    client = _slow_cli_client(root, tmp_path, monkeypatch, 3)
+    assert _cli_status(client)["checking"] is True
+    _age(root / "basic_R_divider" / "_spice" / "basic_R_divider.cir", 100)
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 200 and response.json()["status"] == "current"
+    assert response.json()["kicad_cli"]["available"] is True
+    assert _cli_status(client)["available"] is True
+
+
+def test_page_shows_checking_kicad_cli_and_keeps_export_enabled():
+    app = _static("app.js")
+    assert '<span v-if="cliChecking">Checking kicad-cli&hellip;</span>' in app
+    assert '<span v-else-if="!cliAvailable">Export it from KiCad' in app
+    # Export stays enabled while checking: only a kicad-cli known to be missing disables it.
+    assert "netlistStatus.value.kicad_cli.available || cliChecking.value" in app
+    assert ':disabled="!cliAvailable || exporting"' in app
+    assert "if (status.kicad_cli.checking) return `${status.kicad_cli.reason} Export" in app
+
+
+def test_kicad_cli_checked_at_server_start(root, tmp_path, monkeypatch):
+    from tests.support import fake_kicad_cli
+
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    with TestClient(create_app(root)):
+        _until(lambda: calls.exists() and calls.read_text().splitlines() == ["version"])
+
+
 def test_netlist_export_refuses_project_outside_root(root, tmp_path, monkeypatch):
     from tests.support import fake_kicad_cli
 

@@ -112,7 +112,8 @@ const App = {
     <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.<template v-if="netlistStatus.legacy"> Found {{ netlistStatus.legacy }} beside the schematic: netlists now live in the _spice folder. Export the netlist again, or move that file into _spice/.</template></span>
     <span v-else>The schematic was saved after the netlist was exported, so studies would run on the old circuit.</span>
     <span v-if="netlistStatus.problem">{{ netlistStatus.problem }}</span>
-    <span v-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE) and save it as {{ netlistStatus.netlist }}: {{ netlistStatus.kicad_cli.reason }}</span>
+    <span v-if="cliChecking">Checking kicad-cli&hellip;</span>
+    <span v-else-if="!cliAvailable">Export it from KiCad (Export &rsaquo; Netlist &rsaquo; SPICE) and save it as {{ netlistStatus.netlist }}: {{ netlistStatus.kicad_cli.reason }}</span>
     <span class="spacer"></span>
     <button v-if="cliAvailable" class="primary" :disabled="exporting" @click="exportNetlist">{{ exporting ? "Exporting\u2026" : "Export netlist" }}</button>
   </div>
@@ -447,7 +448,10 @@ const App = {
     const simulatorChoices = ref({});
 
     const current = computed(() => projects.value.find((p) => p.path === selectedPath.value));
-    const cliAvailable = computed(() => !!(netlistStatus.value && netlistStatus.value.kicad_cli.available));
+    // kicad-cli can export unless it is known to be missing: while its first (slow) version check runs,
+    // the server reports "checking", and an export still goes ahead.
+    const cliChecking = computed(() => !!(netlistStatus.value && netlistStatus.value.kicad_cli.checking));
+    const cliAvailable = computed(() => !!(netlistStatus.value && (netlistStatus.value.kicad_cli.available || cliChecking.value)));
     const needsExport = computed(() => !!netlistStatus.value && netlistStatus.value.status !== "current");
     const exportTitle = computed(() => {
       const status = netlistStatus.value;
@@ -456,8 +460,10 @@ const App = {
           ? `The netlist status could not be checked: ${statusError.value}`
           : "Export the SPICE netlist from the schematic with kicad-cli";
       }
+      if (status.kicad_cli.checking) return `${status.kicad_cli.reason} Export ${status.netlist} from the schematic with kicad-cli.`;
       if (!status.kicad_cli.available) return status.kicad_cli.reason;
-      return `Export ${status.netlist} from the schematic with kicad-cli ${status.kicad_cli.version}`;
+      const version = status.kicad_cli.version ? ` ${status.kicad_cli.version}` : "";
+      return `Export ${status.netlist} from the schematic with kicad-cli${version}`;
     });
     const dirty = computed(() => !!config.value && JSON.stringify(config.value) !== snapshot.value);
     const study = computed(() => (config.value ? config.value.studies.find((s) => s.id === selectedId.value) : null));
@@ -1267,7 +1273,7 @@ const App = {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary, sweepSummary: (st) => pointSummary(st.sweep), POINT_LIMIT,
       undoMessage, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
-      netlistStatus, exporting, cliAvailable, needsExport, exportTitle, exportNetlist,
+      netlistStatus, exporting, cliAvailable, cliChecking, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,
       current, dirty, study, editable, runnable, checkedRunnable, statusOf, STATUS_ICON, EDITABLE_TYPES, isRunnable, isSwept,
       refreshProjects, openProject, createConfig, reload, save, addStudy, addStudyFrom, copyStudy, changeType, deleteInvalidAcProbes, invalidAcBanner, showAcHint, deleteStudy, toggleChecked, runStudies, cancelSweep, isSweeping, startDrag, act, workspaceRef,

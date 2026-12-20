@@ -7,7 +7,6 @@ import logging
 import hmac
 import json
 import threading
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,9 +23,11 @@ from kicadspice.kicad import kicad_cli_info
 from kicadspice.preview import PreviewError, preview_stimulus
 from kicadspice.simulator import compatibility_json
 from kicadspice.web import events, projects, runs
+from kicadspice.web.cli_status import KicadCliMonitor
 
 STATIC_DIR = Path(__file__).parent / "static"
 KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
+KICAD_CLI_GRACE = 1.0  # how long a status request waits for a check while nothing is known yet
 # A sweep's data files, as `kicadspice run --sweep` writes them, and their media types.
 SWEEP_FILES = {"parquet": "application/vnd.apache.parquet", "sidecar": "application/json", "csv": "text/csv"}
 
@@ -247,6 +248,9 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     hub = events.EventHub(lambda project: projects.config_version(root, project))
 
+    # kicad-cli availability, checked in the background so status polling stays cheap (see cli_status).
+    cli_monitor = KicadCliMonitor(kicad_cli_info, ttl=KICAD_CLI_TTL, grace=KICAD_CLI_GRACE)
+
     async def watch() -> None:
         while True:
             await asyncio.sleep(WATCH_SECONDS)
@@ -260,6 +264,8 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         # netlistmod builds its grammar on first use (~10 s); do it now so the first preview or
         # save does not wait for it.
         threading.Thread(target=netlistmod_ready, daemon=True).start()
+        # A KiCad AppImage can take many seconds to answer its first `kicad-cli version`.
+        cli_monitor.start()
         hub.loop = asyncio.get_running_loop()
         watcher = asyncio.create_task(watch())
         try:
@@ -273,6 +279,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.runs = store
+    app.state.kicad_cli = cli_monitor
     app.add_middleware(LocalOnlyMiddleware)
     app.state.events = hub
 
@@ -336,18 +343,9 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     def get_netlist(path: str, sheet: str | None = None) -> dict[str, Any]:
         return projects.netlist_info(root, path, sheet)
 
-    # kicad-cli availability, re-checked at most once a minute so status polling stays cheap.
-    cli_cache: dict[str, Any] = {"at": -1e9, "info": None}
-
-    def kicad_cli(fresh: bool = False) -> dict[str, Any]:
-        now = time.monotonic()
-        if fresh or cli_cache["info"] is None or now - cli_cache["at"] > KICAD_CLI_TTL:
-            cli_cache.update(at=now, info=kicad_cli_info())
-        return cli_cache["info"]
-
     @app.get("/api/projects/netlist/status")
     def get_netlist_status(path: str, sheet: str | None = None) -> dict[str, Any]:
-        return projects.netlist_status_info(root, path, kicad_cli(), sheet)
+        return projects.netlist_status_info(root, path, cli_monitor.status(), sheet)
 
     @app.get("/api/projects/sheets")
     def get_sheets(path: str) -> list[dict[str, Any]]:
@@ -355,11 +353,14 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     @app.post("/api/projects/netlist/export")
     def post_netlist_export(body: ExportBody) -> dict[str, Any]:
+        # The export goes ahead whatever the last check said ("checking" included); it has its own timeout.
         try:
-            return projects.export_project_netlist(root, body.path, kicad_cli(), body.sheet)
-        except projects.Unavailable:
-            kicad_cli(fresh=True)
+            projects.export_project_netlist(root, body.path, cli_monitor.status(), body.sheet)
+        except projects.Unavailable as error:
+            cli_monitor.record_unavailable(str(error))
             raise
+        cli_monitor.record_available()
+        return projects.netlist_status_info(root, body.path, cli_monitor.status(), body.sheet)
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
     def run(body: RunBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")) -> dict[str, Any]:

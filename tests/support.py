@@ -111,12 +111,18 @@ needs_kicad = pytest.mark.skipif(shutil.which("kicad-cli") is None and not os.en
 FAKE_EXPORT = 'if [ -f "${IN%.kicad_sch}.src.cir" ]; then cp "${IN%.kicad_sch}.src.cir" "$OUT"; else printf ".title fake\\nR1 a 0 1k\\n.end\\n" > "$OUT"; fi\n'
 
 
-def fake_kicad_cli(directory: Path, body: str = FAKE_EXPORT, calls: Path | None = None) -> Path:
-    """Write a fake kicad-cli script into ``directory``; each call is appended to ``calls`` if given."""
+def fake_kicad_cli(
+    directory: Path, body: str = FAKE_EXPORT, calls: Path | None = None, version_delay: float = 0
+) -> Path:
+    """Write a fake kicad-cli script into ``directory``; each call is appended to ``calls`` if given.
+
+    ``version_delay`` makes ``kicad-cli version`` sleep first, like an AppImage's slow first start.
+    """
     log = f'echo "$@" >> "{calls.as_posix()}"\n' if calls else ""
+    delay = f"sleep {version_delay:g}; " if version_delay else ""
     return shell_exe(
         directory / "fake-kicad-cli",
-        log + 'if [ "$1" = version ]; then echo 9.9.9; exit 0; fi\n' + 'OUT=$7; IN=$8\n' + body,
+        log + f'if [ "$1" = version ]; then {delay}echo 9.9.9; exit 0; fi\n' + 'OUT=$7; IN=$8\n' + body,
     )
 
 
