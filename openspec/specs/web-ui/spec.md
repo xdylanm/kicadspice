@@ -4352,7 +4352,7 @@ The server SHALL send a comment line at least every 15 seconds while the stream 
 - **THEN** the stream's first event is `hello` and the next is that `action` event
 
 ### Requirement: Page state reporting
-Each page SHALL report its state to the server with `PUT /api/pages/<page id>` and a body `{"project", "version", "unsaved"}`: the root-relative schematic path of the project it shows (`null` when none), the config version it holds (`null` when it has no config loaded), and whether it has unsaved edits. A page SHALL report when its stream opens and whenever any of the three values changes. The server SHALL reject a project path that resolves outside the root, as for other requests.
+Each page SHALL report its state to the server with `PUT /api/pages/<page id>` and a body `{"project", "version", "unsaved"}`: the root-relative schematic path of the project it shows (`null` when none), the config version it holds (`null` when it has no config loaded), and whether it has unsaved edits. A page showing a project that has no config yet (offering to create one) SHALL report that project with version `null`, so it is sent a `config` event when the config is created. Such a page counts as a page showing the project; it SHALL reply `not_found` to a UI action, saying the project has no config yet. A page SHALL report when its stream opens and whenever any of the three values changes. The server SHALL reject a project path that resolves outside the root, as for other requests.
 
 The server SHALL keep a record for each page: its page id, project, version, unsaved flag, and whether its stream is open. A record SHALL be removed when the page reports that it closes (`DELETE /api/pages/<page id>`, also accepted as `POST /api/pages/<page id>/close` so a closing page can send it as a beacon), or when the page has had no open stream and sent no report for 150 seconds. A page in a hidden tab SHALL keep reporting its state at least once a minute while its stream is closed, so that only a page that is gone stays silent that long. `GET /api/pages` SHALL list the records as `[{"page_id", "project", "version", "unsaved", "connected"}]`. These records SHALL be the server's single source for which open pages show a project.
 
@@ -4373,6 +4373,10 @@ A page SHALL count as having unsaved edits when its config differs from the one 
 #### Scenario: Page gone without closing
 - **WHEN** page `p1`'s tab ends without reporting that it closes (the browser crashed or was killed), and 150 seconds pass with no stream and no report from `p1`
 - **THEN** `p1` is no longer listed by `GET /api/pages`, and a UI action for its project is neither queued for it nor counted as a page showing the project
+
+#### Scenario: Page without a config reports its project
+- **WHEN** page `p1` shows `a.kicad_sch`, which has no config, and offers to create one
+- **THEN** `GET /api/pages` lists `p1` with project `a.kicad_sch` and version `null`
 
 ### Requirement: Detecting config changes
 The server SHALL send a `config` event to every page whose record shows a project and holds a version that differs from that project's config file's current version, and SHALL then record that version for the page, so each change is sent to a page once. The saving page itself SHALL be recorded with the saved version and no unsaved edits, and SHALL NOT be sent an event for its own save.
@@ -4416,6 +4420,7 @@ When the page receives a `config` event for the project it shows whose origin is
 - **No unsaved edits:** the page SHALL reload the config without asking and without showing a banner. It SHALL keep the selected study while that study is still in the config (else select as loading does), the tabs, panes and tiles (removing the tabs of studies no longer in the config), and the results, run statuses, checked state and followed sweeps of studies still in the config with the same type. A run or batch in progress SHALL continue. The undo history SHALL be cleared, as when the config is loaded. The page SHALL show the brief status note "Config reloaded: changed on disk" where undo messages appear.
 - **Unsaved edits:** the page SHALL keep its edits and SHALL show the "changed on disk" banner, with Reload and Overwrite, at once. Its Save SHALL still be refused as a conflict until the user chooses one of them.
 - **Config removed** (`version` `null`): the page SHALL keep what it shows and report in the message area that the config no longer exists on disk.
+- **Config created** (the page shows the project without a config, and the version is not `null`): the page SHALL refresh the project list and load the config as when the project is selected, so it no longer offers to create one.
 
 The page's own saves SHALL NOT cause a reload or a banner on that page, whatever order the event and the save's response arrive in.
 
@@ -4438,6 +4443,10 @@ The page's own saves SHALL NOT cause a reload or a banner on that page, whatever
 #### Scenario: Undo after a quiet reload
 - **WHEN** the user made and saved edits, then the config was changed outside the page and reloaded quietly
 - **THEN** Ctrl+Z does nothing until the user makes a new change
+
+#### Scenario: Config created by the agent
+- **WHEN** the page shows `a.kicad_sch` without a config, offering to create one, and the MCP server creates its config
+- **THEN** within 2 seconds the page loads the new config and shows its studies, and no longer offers to create it
 
 ### Requirement: Following results in the page
 When the page receives a `result` event for a study of the project it shows, it SHALL request the project's latest results and show the entry for that study as "Restoring results on open" does, replacing the result the page showed for the study, when the entry's `run_id` is the event's and differs from the result the page shows. Tiles SHALL be added only where a run adds them, and a running sweep SHALL be followed. The page SHALL ignore the event when the study is not in its config, when the entry's study type differs from the config's, or when the page is itself running that study.
