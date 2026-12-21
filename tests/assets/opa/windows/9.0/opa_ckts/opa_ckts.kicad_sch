@@ -1,0 +1,268 @@
+(kicad_sch
+	(version 20250114)
+	(generator "eeschema")
+	(generator_version "9.0")
+	(uuid "95899ddf-70ce-47ab-9027-a4ffe91ba163")
+	(paper "A4")
+	(lib_symbols)
+	(wire
+		(pts
+			(xy 156.21 71.12) (xy 85.09 71.12)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2cfa4225-d3e2-4f52-a59c-2d0c81fa956e")
+	)
+	(wire
+		(pts
+			(xy 85.09 97.79) (xy 92.71 97.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "31d76ab1-2eae-498c-82d7-50a9e296fe1c")
+	)
+	(wire
+		(pts
+			(xy 140.97 44.45) (xy 156.21 44.45)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "5458acaf-8425-45ba-aeb9-c610f0fbfa90")
+	)
+	(wire
+		(pts
+			(xy 156.21 44.45) (xy 156.21 71.12)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6462d6c0-f01f-4603-8f59-26a385e97271")
+	)
+	(wire
+		(pts
+			(xy 76.2 50.8) (xy 91.44 50.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "6bd99077-0bcd-4490-9121-d9446e76ae6b")
+	)
+	(wire
+		(pts
+			(xy 85.09 71.12) (xy 85.09 97.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "8a1f7410-02ae-4169-97a1-fa78803aa717")
+	)
+	(wire
+		(pts
+			(xy 147.32 97.79) (xy 177.8 97.79)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "cc62af6e-08a9-4d1c-abed-2ee802c62d66")
+	)
+	(wire
+		(pts
+			(xy 76.2 44.45) (xy 91.44 44.45)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "d9ad7f60-5400-445a-a5b6-fb18a0729d81")
+	)
+	(label "POS_A_PLUS_B"
+		(at 154.94 97.79 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "3a68fe65-99b2-47a2-b42a-d746c44e0880")
+	)
+	(label "A_PLUS_B"
+		(at 146.05 44.45 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "41d8b079-7e2d-4808-bed3-f40db1ff4fe2")
+	)
+	(label "IN_A"
+		(at 80.01 44.45 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "67b288d7-ba91-4c52-8d2e-29d9b3352cc7")
+	)
+	(label "IN_B"
+		(at 80.01 50.8 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "d69706c5-b072-4258-bfd7-38f2430ec4f5")
+	)
+	(sheet
+		(at 91.44 33.655)
+		(size 49.53 29.21)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "4c022011-e2c7-4d96-9346-eb16652829da")
+		(property "Sheetname" "Inverting Sum"
+			(at 91.44 32.9434 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "inv_sum.kicad_sch"
+			(at 91.44 63.4496 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "B" input
+			(at 91.44 50.8 180)
+			(uuid "76acabbc-b0ad-47f3-9b41-ba8e5a3c4181")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "Y" output
+			(at 140.97 44.45 0)
+			(uuid "ecb31bf0-4130-4774-8f9d-a1c626d2a8c2")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "A" input
+			(at 91.44 44.45 180)
+			(uuid "0a7de88a-5f89-4279-8f91-522faf1e44fb")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "opa_ckts"
+				(path "/95899ddf-70ce-47ab-9027-a4ffe91ba163"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 92.71 77.47)
+		(size 54.61 40.005)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0.0000)
+		)
+		(uuid "51b11971-45d0-42b0-84cf-1c9dc1d6d3c1")
+		(property "Sheetname" "Active Rectifier"
+			(at 92.71 76.7584 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "active_rectifier.kicad_sch"
+			(at 92.71 118.0596 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "Z" output
+			(at 147.32 97.79 0)
+			(uuid "615acd1b-d2b4-4909-ad99-feb5d79bce4b")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "C" input
+			(at 92.71 97.79 180)
+			(uuid "2a22afab-7a76-4010-bea4-766b51736a4f")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "opa_ckts"
+				(path "/95899ddf-70ce-47ab-9027-a4ffe91ba163"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
