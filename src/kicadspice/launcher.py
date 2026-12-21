@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -370,15 +371,18 @@ SESSION_VARIABLES = (
     "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_DATA_DIRS",
 )
 RUNTIME_BASE = Path("/run/user")  # systemd's per-user runtime folders, /run/user/<uid>
-SESSION_QUERY_TIMEOUT = 5.0  # seconds for `systemctl --user show-environment`
+SESSION_QUERY_TIMEOUT = 2.0  # seconds for `systemctl --user show-environment`
 OPENER_WAIT = 5.0  # seconds xdg-open is given to exit; still running after that counts as opened
-# What runs `systemctl --user show-environment` and xdg-open unless a caller injects its own (tests replace them).
+# What runs `systemctl --user show-environment`, finds xdg-open and starts it, unless a caller injects its
+# own (tests replace them).
 session_query: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 opener_popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen
+opener_lookup: Callable[..., str | None] = shutil.which
 
 
 class BrowserUnavailable(Exception):
-    """No browser could be opened, for the reason given (lower case, to follow "could not open a browser (")."""
+    """Raised by ``open_in_browser`` when no browser opened and the reason is known. The message is that
+    reason, in lower case, as it follows "could not open a browser (" in the messages people see."""
 
 
 def _has_display(env: Mapping[str, str]) -> bool:
@@ -387,8 +391,11 @@ def _has_display(env: Mapping[str, str]) -> bool:
 
 def needs_session(env: Mapping[str, str], platform: str) -> bool:
     """True when the desktop session's variables must be recovered to open a browser: on Linux, with no
-    display in ``env``, outside an SSH session (where a tab on the machine's own screen is not expected)."""
-    return platform.startswith("linux") and not _has_display(env) and not (env.get("SSH_CONNECTION") or env.get("SSH_TTY"))
+    display in ``env``, outside an SSH session (where a tab on the machine's own screen is not expected),
+    and with no ``BROWSER`` set (the user's own choice of browser command, which ``webbrowser`` honours)."""
+    if not platform.startswith("linux") or _has_display(env) or env.get("BROWSER"):
+        return False
+    return not (env.get("SSH_CONNECTION") or env.get("SSH_TTY"))
 
 
 def session_environment(
@@ -415,7 +422,7 @@ def session_environment(
     if answer is not None and answer.returncode == 0:
         for line in answer.stdout.splitlines():
             name, sep, value = line.partition("=")
-            if sep and name in SESSION_VARIABLES and value and not value.startswith("$'"):  # $'…': escaped, skipped
+            if sep and name in SESSION_VARIABLES and value and not value.startswith(("$'", '"')):  # quoted or escaped: skipped
                 found[name] = value
     merged = {**defaults, **found}
     return {name: value for name, value in merged.items() if not env.get(name)}
@@ -423,7 +430,7 @@ def session_environment(
 
 def _xdg_open(url: str, env: Mapping[str, str], popen: Callable[..., subprocess.Popen[bytes]]) -> bool:
     """Open ``url`` with xdg-open under ``env``, detached from this process's stdio (the MCP protocol runs on it)."""
-    opener = shutil.which("xdg-open", path=env.get("PATH"))
+    opener = opener_lookup("xdg-open", path=env.get("PATH"))
     if not opener:
         raise BrowserUnavailable("xdg-open is not installed")
     try:
@@ -433,8 +440,9 @@ def _xdg_open(url: str, env: Mapping[str, str], popen: Callable[..., subprocess.
         raise BrowserUnavailable(f"xdg-open could not be started: {error}") from error
     try:
         status = process.wait(timeout=OPENER_WAIT)
-    except subprocess.TimeoutExpired:
-        return True  # it runs the browser in the foreground: opened, and left running
+    except subprocess.TimeoutExpired:  # it runs the browser in the foreground: opened, and left running
+        threading.Thread(target=process.wait, daemon=True).start()  # reaped when it exits
+        return True
     if status != 0:
         raise BrowserUnavailable(f"xdg-open failed with exit status {status}")
     return True
@@ -449,14 +457,21 @@ def open_in_browser(
 
     A Linux process started without the desktop session's variables (by an app launcher, say) recovers
     them (``session_environment``) and opens the URL with xdg-open under them; this process's own
-    environment is left alone. Raises ``BrowserUnavailable`` when no browser opened for a known reason.
+    environment is left alone. When that finds no display, ``webbrowser`` is tried as before. Raises
+    ``BrowserUnavailable`` when no browser opened for a known reason.
     """
     env = os.environ if env is None else env
     if needs_session(env, sys.platform if platform is None else platform):
         merged = {**env, **session_environment(env, run=run)}
-        if not _has_display(merged):
+        if _has_display(merged):
+            return _xdg_open(url, merged, opener_popen if popen is None else popen)
+        if not _webbrowser_open(url):
             raise BrowserUnavailable("no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set")
-        return _xdg_open(url, merged, opener_popen if popen is None else popen)
+        return True
+    return _webbrowser_open(url)
+
+
+def _webbrowser_open(url: str) -> bool:
     try:
         return bool(webbrowser.open(url))
     except webbrowser.Error:
