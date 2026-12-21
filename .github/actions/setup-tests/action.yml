@@ -9,20 +9,26 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: "3.13"
         cache: pip
         cache-dependency-path: pyproject.toml
 
     # Ubuntu's packaged ngspice is older than the 47 the openjellybean models
-    # need (VDMOS), so build the release from source and cache the install.
+    # need (VDMOS), so build the release from source and cache the install. The
+    # cache is per runner image: a build may not run on an older Ubuntu.
+    - name: Name the runner image
+      id: image
+      shell: bash
+      run: echo "name=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+
     - name: Cache ngspice
       id: ngspice-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/ngspice
-        key: ngspice-${{ inputs.ngspice-version }}-${{ runner.os }}
+        key: ngspice-${{ inputs.ngspice-version }}-${{ steps.image.outputs.name }}
 
     - name: Build ngspice
       if: steps.ngspice-cache.outputs.cache-hit != 'true'

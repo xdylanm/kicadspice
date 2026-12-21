@@ -13,11 +13,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-tests
         with:
           ngspice-version: ${{ env.NGSPICE_VERSION }}
+
+      # The web tests run the page's JavaScript modules with node.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
 
       # The tests that run the real kicad-cli are in the kicad job.
       - name: Run tests
@@ -49,7 +54,7 @@ jobs:
           - version: "11.0"
             variable: KICAD_CLI_11_0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Without the recommended packages: the symbol, footprint and 3D libraries aren't needed.
       - name: Install KiCad
