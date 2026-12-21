@@ -1,0 +1,3 @@
+# Assets saved by KiCad on Windows keep their CRLF line endings, so the tests read
+# them as KiCad wrote them whatever core.autocrlf is set to.
+tests/assets/opa/windows/** -text
