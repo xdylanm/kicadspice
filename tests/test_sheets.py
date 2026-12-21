@@ -22,7 +22,7 @@ from kicadspice.kicad import (
     sheet_netlist_path,
 )
 from kicadspice.schematic import Schematic
-from tests.support import fake_kicad_cli, needs_kicad
+from tests.support import FAKE_EXPORT, fake_kicad_cli
 
 ASSETS = Path(__file__).parent / "assets"
 HIER = ASSETS / "hier"
@@ -244,6 +244,25 @@ def test_failed_sheet_export_leaves_nothing(tmp_path, monkeypatch, hier):
     assert _no_temp(hier.parent)
 
 
+@pytest.mark.parametrize("ending", ["", "exit 3\n"], ids=["exported", "failed"])
+def test_settings_file_written_by_kicad_is_removed(tmp_path, monkeypatch, hier, ending):
+    """KiCad 10 and later save a .kicad_prl beside the schematic copy they load."""
+    body = 'echo "{}" > "${IN%.kicad_sch}.kicad_prl"\n' + ending + FAKE_EXPORT
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, body)))
+    other = hier.parent / ".amp.0badcafe-0.kicadspice-tmp.kicad_prl"  # another export's file, perhaps still running
+    other.write_text("{}")
+    own = hier.with_suffix(".kicad_prl")
+    own.write_text("mine")
+    before = _digest(hier.parent)
+    if ending:
+        with pytest.raises(NetlistExportError):
+            export_netlist(hier, sheet="/amp/")
+    else:
+        export_netlist(hier, sheet="/amp/").unlink()
+    assert {p.name for p in hier.parent.glob("*.kicad_prl")} == {own.name, other.name}
+    assert own.read_text() == "mine" and _digest(hier.parent) == before
+
+
 def test_unknown_path_runs_no_export(tmp_path, monkeypatch, hier):
     calls = tmp_path / "calls.txt"
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
@@ -364,9 +383,7 @@ AMP = {"R1", "R2", "R3", "R7", "C1", "C2", "D1", "Q1"}
 BIAS = {"R4", "R5", "R6"}
 
 
-@needs_kicad
-def test_real_sheet_exports(tmp_path, monkeypatch, hier):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_sheet_exports(tmp_path, monkeypatch, hier, kicad_cli):
     full = _pins(export_netlist(hier))
     before = _digest(hier.parent)
 
@@ -386,9 +403,7 @@ def test_real_sheet_exports(tmp_path, monkeypatch, hier):
     assert netlist_status(hier, sheet="/amp/") == "current"
 
 
-@needs_kicad
-def test_real_sub_sheet_project_export(tmp_path, monkeypatch, hier):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_sub_sheet_project_export(tmp_path, monkeypatch, hier, kicad_cli):
     full = _pins(export_netlist(hier))
     _assert_matches_full(export_netlist(hier.parent / "amp.kicad_sch"), full, AMP | BIAS)
     assert _no_temp(hier.parent)

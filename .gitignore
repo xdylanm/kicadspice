@@ -15,6 +15,7 @@ build/
 *.kicad_pcb-bak
 *.kicad_sch-bak
 *-backups
+.history/
 *.kicad_prl
 *.sch-bak
 *~

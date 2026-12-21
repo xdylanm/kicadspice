@@ -91,3 +91,51 @@ def test_sim_available_with_ngspice_47(tmp_path, monkeypatch):
 def test_sim_unavailable_when_ngspice_missing(monkeypatch):
     monkeypatch.setenv("NGSPICE_EXE", "/nonexistent/ngspice")
     assert ">= 47" in support.sim_unavailable_reason()
+
+
+# --- choosing the kicad-cli of a KiCad version ---
+
+
+def _cli(directory: Path, output: str) -> str:
+    directory.mkdir()
+    return str(support.shell_exe(directory / "kicad-cli", f"echo '{output}'\n"))
+
+
+@pytest.fixture
+def no_kicad(monkeypatch):
+    for name in ("KICAD_CLI", *map(support.kicad_cli_variable, support.KICAD_VERSIONS)):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(support.shutil, "which", lambda name: None)
+
+
+def test_version_variable_wins_over_the_default(tmp_path, monkeypatch, no_kicad):
+    monkeypatch.setenv("KICAD_CLI", _cli(tmp_path / "default", "9.0.9"))
+    ten = _cli(tmp_path / "ten", "10.0.9")
+    monkeypatch.setenv("KICAD_CLI_10_0", ten)
+    assert support.kicad_cli_for("10.0") == ten
+
+
+def test_default_kicad_cli_covers_its_own_version_only(tmp_path, monkeypatch, no_kicad):
+    default = _cli(tmp_path / "default", "9.0.9")
+    monkeypatch.setenv("KICAD_CLI", default)
+    assert support.kicad_cli_for("9.0") == default
+    with pytest.raises(pytest.skip.Exception, match="KICAD_CLI_10_0 is not set.*KiCad 9.0"):
+        support.kicad_cli_for("10.0")
+
+
+def test_no_kicad_skips(no_kicad):
+    with pytest.raises(pytest.skip.Exception, match="KICAD_CLI_11_0"):
+        support.kicad_cli_for("11.0")
+
+
+@pytest.mark.parametrize("output, message", [("10.0.9", "is KiCad 10.0, not 11.0"), ("nothing", "gave no version")])
+def test_requested_version_that_does_not_match_fails(tmp_path, monkeypatch, no_kicad, output, message):
+    monkeypatch.setenv("KICAD_CLI_11_0", _cli(tmp_path / "eleven", output))
+    with pytest.raises(pytest.fail.Exception, match=message):
+        support.kicad_cli_for("11.0")
+
+
+def test_requested_version_that_is_missing_fails(tmp_path, monkeypatch, no_kicad):
+    monkeypatch.setenv("KICAD_CLI_11_0", str(tmp_path / "nope"))
+    with pytest.raises(pytest.fail.Exception, match="could not be run"):
+        support.kicad_cli_for("11.0")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import library_path, localized_project
+from tests.support import KICAD_VERSIONS, kicad_cli_for, library_path, localized_project
 
 ASSETS_DIR = Path(__file__).parent / "assets"
 
@@ -14,6 +14,20 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 def _private_cache_dir(tmp_path_factory, monkeypatch):
     """No test reads or writes the user's real kicadspice cache (server registry, logs)."""
     monkeypatch.setenv("KICADSPICE_CACHE_DIR", str(tmp_path_factory.mktemp("kicadspice-cache")))
+
+
+@pytest.fixture(params=[pytest.param(version, id=f"kicad-{version}", marks=pytest.mark.kicad) for version in KICAD_VERSIONS])
+def kicad_cli(request, monkeypatch):
+    """Run the test once per KiCad version with that version's real kicad-cli as KICAD_CLI; gives the version.
+
+    See ``kicad_cli_for`` for which kicad-cli is used, and when a version is skipped or fails.
+    """
+    monkeypatch.setenv("KICAD_CLI", kicad_cli_for(request.param))
+    library = library_path()
+    if library is not None:
+        # Overrides the path variable in each KiCad version's own settings, so results don't depend on them.
+        monkeypatch.setenv("OPENJELLYBEAN_DIR", str(library.parent))
+    return request.param
 
 
 @pytest.fixture

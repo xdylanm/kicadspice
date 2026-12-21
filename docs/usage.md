@@ -180,8 +180,18 @@ kicadspice run --export-netlist study.json             # export the project's ne
   ```
 
   If that kicad-cli doesn't run on its own (it may need the AppImage's
-  libraries), point `KICAD_CLI` at a small wrapper script that starts kicad-cli
-  the way your KiCad install documents, and make the script executable.
+  libraries), point `KICAD_CLI` at a small wrapper script that starts the
+  AppImage's own kicad-cli, and make the script executable:
+
+  ```sh
+  #!/bin/sh
+  exec "$HOME/.local/bin/KiCad-10.0.9-x86_64.AppImage" kicad-cli "$@"
+  ```
+* **Path variables.** Each KiCad version keeps its own path variables
+  (Preferences › Configure Paths), so one that a model library's path uses must
+  be defined in every version you export with. Otherwise the export fails with
+  "Simulation model library not found". An environment variable of the same name
+  also works.
 * The export runs `kicad-cli sch export netlist --format spice`, so the netlist
   is the same as the editor's export (including absolute `.include` paths). It
   **replaces** the existing `_spice/<name>.cir`, as KiCad does, so hand edits to

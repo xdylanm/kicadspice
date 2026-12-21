@@ -1,5 +1,6 @@
 """Shared test helpers."""
 
+import functools
 import os
 import re
 import shutil
@@ -109,7 +110,52 @@ def run_node(*args) -> subprocess.CompletedProcess:
     return subprocess.run(["node", *map(str, args)], capture_output=True, encoding="utf-8", check=True)
 
 
-needs_kicad = pytest.mark.skipif(shutil.which("kicad-cli") is None and not os.environ.get("KICAD_CLI"), reason="kicad-cli is not installed")
+# The KiCad versions the real kicad-cli tests run on (the ``kicad_cli`` fixture in conftest.py).
+KICAD_VERSIONS = ("9.0", "10.0", "11.0")
+
+
+def kicad_cli_variable(version: str) -> str:
+    """The environment variable that names the kicad-cli of KiCad ``version``: ``KICAD_CLI_10_0`` for 10.0."""
+    return "KICAD_CLI_" + version.replace(".", "_")
+
+
+@functools.lru_cache
+def kicad_cli_version(executable: str) -> str:
+    """``X.Y`` of the X.Y.Z that ``executable version`` prints; raises ValueError when it gives none."""
+    try:
+        # Generous: an AppImage's first start is slow.
+        result = subprocess.run(
+            [executable, "version"], capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError(f"{executable} could not be run: {error}") from error
+    match = re.search(r"^(\d+\.\d+)\.\d+", result.stdout, re.M)
+    if result.returncode != 0 or match is None:
+        raise ValueError(f"{executable} version gave no version (exit status {result.returncode}): {result.stdout + result.stderr}")
+    return match.group(1)
+
+
+def kicad_cli_for(version: str) -> str:
+    """The kicad-cli to test KiCad ``version`` with.
+
+    When ``KICAD_CLI_<X>_<Y>`` is set, that version was asked for, so an executable that is missing, does
+    not run or is another version fails the test. When it is unset, ``KICAD_CLI`` or the kicad-cli on PATH
+    is used if it is that version; otherwise the test is skipped.
+    """
+    variable = kicad_cli_variable(version)
+    configured = os.environ.get(variable)
+    executable = configured or os.environ.get("KICAD_CLI") or shutil.which("kicad-cli")
+    if executable is None:
+        pytest.skip(f"KiCad {version} is not available: {variable} is not set and kicad-cli is not on PATH")
+    try:
+        found = kicad_cli_version(executable)
+    except ValueError as error:
+        pytest.fail(f"KiCad {version}: {error}")
+    if found != version:
+        if configured:
+            pytest.fail(f"{variable} is set to {configured}, which is KiCad {found}, not {version}")
+        pytest.skip(f"KiCad {version} is not available: {variable} is not set and the default kicad-cli is KiCad {found}")
+    return executable
 
 # A fake kicad-cli: `version` prints 9.9.9; `sch export netlist --format spice -o OUT IN` runs `body`
 # with OUT and IN set. The default body copies IN's sibling `<IN stem>.src.cir` (or a stub) to OUT.

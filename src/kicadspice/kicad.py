@@ -380,6 +380,17 @@ def _export_patched(
     finally:
         for path in written:
             path.unlink(missing_ok=True)
+        _remove_companions(directory, token)
+
+
+def _remove_companions(directory: Path, token: str) -> None:
+    """Remove files that kicad-cli wrote beside this export's copies: KiCad 10 and later save a ``.kicad_prl``.
+
+    ``token`` is random for each export, so only files named after this export's own copies match.
+    """
+    for path in directory.iterdir():
+        if f".{token}-" in path.name and TEMP_SUFFIX in path.name and path.is_file():
+            path.unlink(missing_ok=True)
 
 
 def _project_file(schematic: Path, sub_sheet: bool) -> Path | None:

@@ -9,7 +9,7 @@ import pytest
 from kicadspice import cli
 from kicadspice.cli import main
 from kicadspice.rawfile import RawReadError
-from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, library_path, localized_project, needs_kicad, needs_sim, shell_exe
+from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, library_path, localized_project, needs_sim, shell_exe
 
 
 ASSETS_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
@@ -1515,18 +1515,14 @@ def test_export_netlist_command_with_sheet(tmp_path, hier_copy, monkeypatch, cap
     assert written.is_file()
 
 
-@needs_kicad
-def test_real_export_netlist_command_with_sheet(hier_copy, monkeypatch, capsys):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_export_netlist_command_with_sheet(hier_copy, monkeypatch, capsys, kicad_cli):
     assert main(["export-netlist", str(hier_copy / "hier.kicad_sch"), "--sheet", "/amp/bias/"]) == 0
     text = (hier_copy / "_spice" / "hier.amp.bias.cir").read_text()
     assert "R6 /BIAS" in text and "_NO_NET_" not in text
 
 
 @needs_sim
-@needs_kicad
-def test_real_run_on_a_sheet(hier_copy, monkeypatch, capsys):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_run_on_a_sheet(hier_copy, monkeypatch, capsys, kicad_cli):
     study = _sheet_study("bias", "/amp/bias/", probes=["/BIAS"])
     study["sources"] = [{"name": "half", "type": "V", "nets": ["V_HALF", "GND"], "DC": 4}]
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": [study]})
