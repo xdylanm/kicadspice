@@ -354,11 +354,16 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     @app.post("/api/projects/netlist/export")
     def post_netlist_export(body: ExportBody) -> dict[str, Any]:
         # The export goes ahead whatever the last check said ("checking" included); it has its own timeout.
+        # Its returned status is discarded (built again below with the outcome recorded), so don't
+        # ask the monitor here: that could wait for a check that has just started.
         try:
-            projects.export_project_netlist(root, body.path, cli_monitor.status(), body.sheet)
+            projects.export_project_netlist(root, body.path, {}, body.sheet)
         except projects.Unavailable as error:
             cli_monitor.record_unavailable(str(error))
             raise
+        # With nothing known yet this starts a check (waiting at most the grace after it started), so a
+        # fast kicad-cli's version is in the response; a slow one is recorded as available without it.
+        cli_monitor.status()
         cli_monitor.record_available()
         return projects.netlist_status_info(root, body.path, cli_monitor.status(), body.sheet)
 

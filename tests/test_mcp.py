@@ -445,7 +445,7 @@ def test_export_netlist_while_kicad_cli_is_slow_to_start(root, tmp_path, monkeyp
     import shutil
 
     shutil.rmtree(root / "basic_R_divider" / "_spice")
-    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, version_delay=5)))
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, version_delay=2)))
     with make_env(root, DIVIDER) as env:
         error, info = env.call("netlist_info")
         assert not error and info["status"] == "missing"

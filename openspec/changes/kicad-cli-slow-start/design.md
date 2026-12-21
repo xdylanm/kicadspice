@@ -27,7 +27,7 @@
 
 **Status shapes.** Available `{"available": true, "version": "10.0.9"}`; unavailable `{"available": false, "reason": "..."}`; checking `{"available": false, "checking": true, "reason": "kicad-cli is starting or slow to respond; checking again."}`. Keeping `available: false` for checking means an old client treats it as before (disabled), never as falsely available; new clients look at `checking`.
 
-**Export records the outcome.** The export endpoint no longer re-checks the cache before exporting; it calls `export_project_netlist` and then reports through the monitor. On success it calls `monitor.record_available()`: the known version is kept if there is one; without one it records `{"available": true, "version": ""}` as stale so the next status request fetches the version in the background. On `Unavailable` (kicad-cli not found) it records `{"available": false, "reason": <message>}`. A running check that later finishes overwrites the record with its own answer, except that a timeout never replaces an available answer.
+**Export records the outcome.** The export endpoint no longer re-checks the cache before exporting; it calls `export_project_netlist` and then reports through the monitor. It does not ask the monitor before exporting, so an export never waits for a check. On success it calls `monitor.status()` (with nothing known yet this starts a check and waits at most the grace after it started, so a fast kicad-cli's version is in the response) and then `monitor.record_available()`: the known version is kept if there is one; without one it records `{"available": true, "version": ""}` as stale so the next status request fetches the version in the background. On `Unavailable` (kicad-cli not found) it records `{"available": false, "reason": <message>}`. A running check that later finishes overwrites the record with its own answer, except that a timeout never replaces an available answer.
 
 **Page.** `cliAvailable` becomes "can export" (`available || checking`); a new `cliChecking` computed drives the banner text "Checking kicad-cli…" and the tooltip. The existing 5 s poll and focus re-check pick up the answer; no new timer is needed. An empty `version` tooltip falls back to "Export … with kicad-cli".
 
@@ -35,6 +35,7 @@
 
 - [A kicad-cli that always takes over 20 s keeps being re-run every ~25 s while a page polls] → Only one check runs at a time; the export still works; the docs point AppImage users at an extracted kicad-cli or a wrapper.
 - [A check thread outlives the app in tests] → Daemon threads; the check is bounded by its timeout and the fake scripts sleep only a few seconds.
+- [Leftover processes] A timed-out `kicad-cli version` kills only the direct child, so a child an AppImage starts may keep running until it ends by itself, and a check still running at shutdown is left to finish on its own (its daemon thread does not hold the server up) → Accepted: the version command ends on its own once KiCad has started, and it is run at most once at a time.
 - [Old clients see `available: false` while checking and keep the button disabled] → Same as today; only the shipped page is updated, and it ships with the server.
 
 ## Migration Plan
