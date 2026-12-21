@@ -104,6 +104,11 @@ def localized_project(source_dir: Path, destination: Path, name: str, library: P
     return destination / f"{name}.kicad_sch"
 
 
+def run_node(*args) -> subprocess.CompletedProcess:
+    """Run ``node`` with ``args``; its output is read as UTF-8 (``text=True`` would use cp1252 on Windows)."""
+    return subprocess.run(["node", *map(str, args)], capture_output=True, encoding="utf-8", check=True)
+
+
 needs_kicad = pytest.mark.skipif(shutil.which("kicad-cli") is None and not os.environ.get("KICAD_CLI"), reason="kicad-cli is not installed")
 
 # A fake kicad-cli: `version` prints 9.9.9; `sch export netlist --format spice -o OUT IN` runs `body`

@@ -1,14 +1,13 @@
 """Family-of-curves requests on a sweep: one probe's curves at several points, and an ac family as a CSV table."""
 
 import json
-import subprocess
 import threading
 from pathlib import Path
 
 import pytest
 
 from kicadspice.web import runs
-from tests.support import needs_sim
+from tests.support import needs_sim, run_node
 from tests.test_web_sweep_runs import (  # noqa: F401 - fixtures
     KEY,
     RC,
@@ -197,7 +196,7 @@ STATIC = Path(runs.__file__).parent / "static"
 def _node(tmp_path, body, module="family.js"):
     script = tmp_path / "t.mjs"
     script.write_text(f"const M = await import(process.argv[2]);\nglobalThis.window ??= {{ crypto: globalThis.crypto }};\nconst out = {{}};\n{body}\nconsole.log(JSON.stringify(out));\n")
-    result = subprocess.run(["node", str(script), (STATIC / module).as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, (STATIC / module).as_uri())
     return json.loads(result.stdout)
 
 

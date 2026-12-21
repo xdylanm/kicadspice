@@ -186,7 +186,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from kicadspice.web import projects  # noqa: E402
 from kicadspice.web.server import create_app  # noqa: E402
-from tests.support import needs_sim  # noqa: E402
+from tests.support import needs_sim, run_node  # noqa: E402
 
 ASSETS = Path(__file__).parent / "assets"
 DIVIDER = "basic_R_divider/basic_R_divider.kicad_sch"
@@ -366,8 +366,6 @@ STATIC = Path(projects.__file__).parent / "static"
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_values_tile_sweep_helpers(tmp_path):
-    import subprocess
-
     progress = {
         "sweep_id": "x", "state": "done", "total": 3, "done": 3, "failed": 1,
         "results": [
@@ -406,7 +404,7 @@ out.opProbes = ws.sweepProbes("o");
 out.opValues = [ws.probeValue({json.dumps(op_point)}, "voltage", "/out"), ws.probeValue({json.dumps(op_point)}, "current", "R1")];
 console.log(JSON.stringify(out));
 """)
-    result = subprocess.run(["node", str(script), (STATIC / "workspace.js").as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, (STATIC / "workspace.js").as_uri())
     out = json.loads(result.stdout)
     assert out["columns"] == ["R5"]
     assert out["family"] == [["1k", "error"], ["2k", "ok"], ["3k", "ok"]]

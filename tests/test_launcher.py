@@ -182,9 +182,19 @@ def root_server(cache, tmp_path):
     # The server checks kicad-cli at start; a real one leaves its own files in TMPDIR, so use a fake.
     fake_cli = fake_kicad_cli(tmp_path)
     env = {**os.environ, "TMPDIR": str(scratch), "KICAD_CLI": str(fake_cli)}
+    python, flags = sys.executable, 0
+    if sys.platform == "win32":
+        # CTRL_BREAK_EVENT is sent to a process group: give the server its own, as `kicadspice ui` does,
+        # or the break also reaches every process on the test's console.
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+        if sys.prefix != sys.base_prefix:
+            # A venv's python.exe is a launcher that runs the base interpreter as a child. Run that interpreter
+            # directly, as the launcher (and multiprocessing) does, so the Popen pid is the server's own.
+            python = sys._base_executable
+            env["__PYVENV_LAUNCHER__"] = sys.executable
     process = subprocess.Popen(
-        [sys.executable, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+        [python, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=flags,
     )
     try:
         assert wait_for(lambda: answers(port) and str(root.resolve()) in launcher.read_registry()["servers"], 30)
@@ -210,7 +220,7 @@ def test_serve_registers_and_unregisters(root_server):
     assert record["port"] == root_server["port"] and record["pid"] == root_server["process"].pid
     assert launcher.read_registry()["last_ports"][str(root_server["root"])] == root_server["port"]
     root_server["process"].send_signal(signal.SIGTERM if sys.platform != "win32" else signal.CTRL_BREAK_EVENT)
-    assert root_server["process"].wait(timeout=20) is not None
+    assert root_server["process"].wait(timeout=20) == (149 if sys.platform == "win32" else 143)  # 128 + SIGBREAK / SIGTERM
     assert launcher.read_registry()["servers"] == {}
 
 
