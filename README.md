@@ -36,7 +36,7 @@ Every pull request to `main` runs the test suite via GitHub Actions (`.github/wo
 pip install -e ".[dev]" && pytest
 ```
 
-The dev extra installs [`openjellybean`](https://pypi.org/project/openjellybean/) (>= 0.6.0), the SPICE model library used by the `clk_pulse` test asset. The simulation tests also need **ngspice 47 or later** (the library's VDMOS models require it; Ubuntu's packaged ngspice is older, so CI builds 47 from source). With an older or missing ngspice, those tests are skipped with a reason; in CI a skip fails the job.
+The dev extra installs [`openjellybean`](https://pypi.org/project/openjellybean/) (>= 0.6.0), the SPICE model library used by the `clk_pulse` test asset. The simulation tests also need **ngspice 47 or later** (the library's VDMOS models require it; Ubuntu's packaged ngspice is older, so CI builds 47 from source). With an older or missing ngspice, those tests are skipped with a reason; in CI a skip fails the job. The web tests also need **Node.js**, to run the page's JavaScript modules; CI uses Node 24.
 
 Tests resolve the library from `OPENJELLYBEAN_LIB` if set (e.g. to test a working copy of openjellybean), otherwise from the installed package. Each simulation test runs on a temporary copy of the asset whose `jellybean.lib` include is rewritten to that path, so the checked-in netlist (in each asset's `_spice/` folder) needs no machine-specific path (any `.include` ending in `jellybean.lib` is substituted). To use a non-default ngspice, set `NGSPICE_EXE`. On Windows, kicadspice looks for `ngspice_con` on PATH before `ngspice`, because the Windows `ngspice.exe` is a GUI program that opens a window on every run; if you set `NGSPICE_EXE` there, point it at `ngspice_con.exe`.
 
