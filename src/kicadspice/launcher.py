@@ -240,9 +240,20 @@ def candidate_ports(last: int | None, base: int | None = None, is_free: Callable
                 yield port
 
 
+def server_interpreter() -> str:
+    """The interpreter that runs a detached server: the one kicadspice runs under, except that on Windows
+    it is the ``pythonw.exe`` beside it when there is one. That is a GUI program, so no console window
+    opens, also not for the base interpreter a venv's ``python.exe`` redirector would start."""
+    if sys.platform == "win32":
+        windowless = Path(sys.executable).with_name("pythonw.exe")
+        if windowless.is_file():
+            return str(windowless)
+    return sys.executable
+
+
 def server_command(root: Path, port: int) -> list[str]:
-    """The command that runs the server, with the interpreter kicadspice itself runs under."""
-    return [sys.executable, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)]
+    """The command that runs the server, with the interpreter kicadspice itself runs under (see ``server_interpreter``)."""
+    return [server_interpreter(), "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)]
 
 
 def _spawn(command: list[str], log: Path) -> subprocess.Popen[bytes]:
@@ -250,9 +261,10 @@ def _spawn(command: list[str], log: Path) -> subprocess.Popen[bytes]:
     log.parent.mkdir(parents=True, exist_ok=True)
     options: dict[str, Any] = {}
     if sys.platform == "win32":
-        options["creationflags"] = (
-            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
-        )
+        # A new, windowless console rather than DETACHED_PROCESS: Windows ignores CREATE_NO_WINDOW with
+        # DETACHED_PROCESS, and a console program started by a console-less process (a venv's python.exe
+        # starting the base interpreter) gets a visible console. Children inherit the hidden one instead.
+        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
     else:
         options["start_new_session"] = True
     with open(log, "wb") as output:

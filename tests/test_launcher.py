@@ -475,3 +475,81 @@ def test_stop_with_nothing_running(cache, tmp_path, capsys):
 
 def test_all_needs_stop(cache, capsys):
     assert run_ui(capsys, "--all")[0] == 2
+
+
+# --- no console window on Windows -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("platform", "present", "expected"), [("win32", True, "pythonw.exe"), ("win32", False, "python.exe"), ("linux", True, "python.exe")])
+def test_server_interpreter(tmp_path, monkeypatch, platform, present, expected):
+    (tmp_path / "python.exe").write_text("")
+    if present:
+        (tmp_path / "pythonw.exe").write_text("")
+    monkeypatch.setattr(launcher.sys, "platform", platform)
+    monkeypatch.setattr(launcher.sys, "executable", str(tmp_path / "python.exe"))
+    assert launcher.server_interpreter() == str(tmp_path / expected)
+    assert launcher.server_command(tmp_path, 8123)[:3] == [str(tmp_path / expected), "-m", "kicadspice.cli"]
+
+
+# Run in a separate process, since attaching to another process's console detaches from your own.
+CONSOLE_PROBE = r"""
+import ctypes, sys
+from ctypes import wintypes
+kernel32, user32 = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32")
+kernel32.GetConsoleWindow.restype = wintypes.HWND
+user32.GetAncestor.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+kernel32.FreeConsole()
+if not kernel32.AttachConsole(int(sys.argv[1])):
+    print("error", ctypes.get_last_error())
+    raise SystemExit
+window = kernel32.GetConsoleWindow()
+GA_ROOTOWNER = 3  # Windows Terminal: the console's pseudo window is owned by the terminal's window
+print("visible" if window and any(user32.IsWindowVisible(w) for w in (window, user32.GetAncestor(window, GA_ROOTOWNER)) if w) else "hidden")
+"""
+ERROR_INVALID_HANDLE = 6  # AttachConsole: the process has no console
+
+
+def has_visible_console(pid: int) -> bool:
+    """Whether process ``pid`` is attached to a console that shows a window (classic console or Windows Terminal).
+    Any failure to attach other than "the process has no console" (a wrong pid, access denied) fails the test."""
+    probe = subprocess.run(
+        [sys.executable, "-c", CONSOLE_PROBE, str(pid)], capture_output=True, text=True, timeout=30,
+        creationflags=subprocess.CREATE_NO_WINDOW,  # type: ignore[attr-defined]
+    )
+    assert probe.returncode == 0, probe.stderr
+    result = probe.stdout.strip()
+    if result == f"error {ERROR_INVALID_HANDLE}":
+        return False
+    assert result in ("visible", "hidden"), f"could not inspect the console of process {pid}: {result}"
+    return result == "visible"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="console windows are a Windows matter")
+@pytest.mark.parametrize("interpreter", ["pythonw", "python"])
+def test_server_opens_no_console_window(servers, tmp_path, monkeypatch, interpreter):
+    """A server started by the launcher shows no console window. The check is per process (the server's
+    console, if any, and whether it has a visible window) rather than a before/after list of windows, which
+    anything else on the desktop opening a console would upset. The ``python`` case is the fallback for an
+    install without ``pythonw.exe``, where the server runs in a hidden console. The regression (#122) only
+    shows when the suite runs from a venv, whose ``python.exe`` is a redirector to the base interpreter."""
+    if interpreter == "python":
+        monkeypatch.setattr(launcher, "server_interpreter", lambda: sys.executable)
+    pro = make_project(tmp_path / "amp")
+    url = launcher.launch(str(pro), open_browser=False)
+    port = int(url.split(":")[2].split("/")[0])
+    root = (tmp_path / "amp").resolve()
+    try:
+        assert info(port)["root"] == str(root)
+        record = launcher.read_registry()["servers"][str(root)]
+        assert record["port"] == port
+        # The server itself (behind a venv's redirector, its child) and the process the launcher started.
+        for pid in {record["pid"], servers[0].pid}:
+            assert not has_visible_console(pid), f"process {pid} has a visible console window"
+        assert "kicadspice UI:" in launcher.log_path(root).read_text(errors="replace")
+    finally:
+        stopped = launcher.stop_servers(str(pro))
+    assert stopped == 0
+    assert not answers(port)
+    assert str(root) not in launcher.read_registry()["servers"]

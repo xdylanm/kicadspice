@@ -2,9 +2,7 @@
 
 ## Purpose
 Opens the kicadspice web UI for a KiCad project with one command. It reuses a server that is already running for that folder, or starts one in the background, and opens the browser at the project.
-
 ## Requirements
-
 ### Requirement: Launch the UI for a path
 The CLI SHALL provide a `ui` subcommand taking an optional `PATH`, which defaults to the current directory.
 
@@ -77,7 +75,7 @@ When the registry holds a live record whose root equals the resolved root, `kica
 ### Requirement: Start a detached server
 When no live server serves the resolved root, `kicadspice ui` SHALL start one listening on the loopback interface only.
 
-It SHALL detach the server from the launching process. The server SHALL keep running after the command exits or its terminal closes, and SHALL open no console window on Windows.
+It SHALL detach the server from the launching process. The server SHALL keep running after the command exits or its terminal closes, and SHALL open no console window on Windows, including when kicadspice runs from a virtual environment (such as a venv, pipx or uv tool install). The server's output SHALL still go to its log file.
 
 It SHALL choose the port in this order, using the first that is free:
 1. the port last recorded for that root;
@@ -89,6 +87,10 @@ It SHALL wait until the server answers before opening the browser. When the serv
 #### Scenario: Server outlives the command
 - **WHEN** `kicadspice ui` starts a server and exits
 - **THEN** the UI stays reachable at the printed URL
+
+#### Scenario: No console window on Windows
+- **WHEN** a user on Windows, with kicadspice installed in a virtual environment, runs `kicadspice ui` and it starts a server
+- **THEN** no console window appears while the server runs, the server answers at the printed URL, its output goes to its log file, and `kicadspice ui --stop` stops it
 
 #### Scenario: Port stays the same for a root
 - **WHEN** a server for `boards/amp` ran on port 8001, was stopped, and the user runs `kicadspice ui boards/amp` while 8001 is free
@@ -116,3 +118,4 @@ Stopping SHALL ask the server to shut down using its stop token, so the server e
 #### Scenario: Nothing to stop
 - **WHEN** a user runs `kicadspice ui --stop` in a folder with no running server
 - **THEN** the command says no server is running for that folder and exits with status 0
+
