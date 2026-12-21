@@ -39,3 +39,43 @@ pip install -e ".[dev]" && pytest
 The dev extra installs [`openjellybean`](https://pypi.org/project/openjellybean/) (>= 0.6.0), the SPICE model library used by the `clk_pulse` test asset. The simulation tests also need **ngspice 47 or later** (the library's VDMOS models require it; Ubuntu's packaged ngspice is older, so CI builds 47 from source). With an older or missing ngspice, those tests are skipped with a reason; in CI a skip fails the job.
 
 Tests resolve the library from `OPENJELLYBEAN_LIB` if set (e.g. to test a working copy of openjellybean), otherwise from the installed package. Each simulation test runs on a temporary copy of the asset whose `jellybean.lib` include is rewritten to that path, so the checked-in netlist (in each asset's `_spice/` folder) needs no machine-specific path (any `.include` ending in `jellybean.lib` is substituted). To use a non-default ngspice, set `NGSPICE_EXE`. On Windows, kicadspice looks for `ngspice_con` on PATH before `ngspice`, because the Windows `ngspice.exe` is a GUI program that opens a window on every run; if you set `NGSPICE_EXE` there, point it at `ngspice_con.exe`.
+
+### Testing KiCad versions
+
+The tests marked `kicad` run the real `kicad-cli`, once per supported KiCad version (9.0, 10.0 and 11.0). Name each version's `kicad-cli` in its own environment variable:
+
+| Variable | KiCad version |
+|---|---|
+| `KICAD_CLI_9_0` | 9.0 |
+| `KICAD_CLI_10_0` | 10.0 |
+| `KICAD_CLI_11_0` | 11.0 |
+
+```bash
+export KICAD_CLI_10_0=~/.local/bin/kicad-cli-k10
+pytest -m kicad                    # every version that is available
+pytest -m kicad -k kicad-10.0      # one version
+pytest -m "not kicad"              # none
+```
+
+* The tests check the X.Y of the X.Y.Z that `kicad-cli version` prints. If a variable is set and its `kicad-cli` is missing, doesn't run or is another version, the tests **fail**.
+* When a version's variable is unset, `KICAD_CLI` or the `kicad-cli` on PATH is used if it is that version. Otherwise that version is **skipped**, with a reason.
+* A release candidate or nightly build can print the same version as the release (11.0.0-rc1 prints `11.0.0`), so check which build you installed.
+* The tests set `OPENJELLYBEAN_DIR` to the model library's folder, so it needn't be defined in each KiCad version's settings.
+
+**Workflow tests.** `tests/test_workflows.py` runs the standard workflow end to end in each mode: `kicadspice run`, `serve`, `ui` (started by the KiCad plugin's launcher code) and `mcp`. Each test copies the `opa_ckts` project saved by that KiCad version (`tests/assets/opa/<linux or windows>/<version>/`), exports its netlists, runs `op` at the root, `tran` on the Active Rectifier sheet and `ac` on the Inverting Sum sheet, and compares the results with the circuit's calculated values. Keep those projects as KiCad saves them, with no `_spice` folder or study config. On a platform with no saved project, that version is skipped.
+
+```bash
+pytest tests/test_workflows.py                  # every mode and available version
+pytest tests/test_workflows.py -k "mcp and kicad-11.0"
+```
+
+They don't click the plugin's button in KiCad or use the page in a real browser, so check those by hand.
+
+**AppImages.** An AppImage has no separate `kicad-cli` file, so give each version a wrapper script and make it executable (`chmod +x`). For example, `~/.local/bin/kicad-cli-k10`:
+
+```sh
+#!/bin/sh
+exec "$HOME/.local/bin/kicad-10.0.9-x86_64.AppImage" kicad-cli "$@"
+```
+
+**Windows.** Point each variable at that version's `bin\kicad-cli.exe`, for example `%LOCALAPPDATA%\Programs\KiCad\10.0\bin\kicad-cli.exe`.

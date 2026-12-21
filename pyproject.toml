@@ -47,3 +47,4 @@ python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-ra -q"
+markers = ["kicad: runs the real kicad-cli, once per KiCad version (see README, Testing KiCad versions)"]

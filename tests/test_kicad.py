@@ -21,7 +21,7 @@ from kicadspice.kicad import (
     schematic_files,
     sheet_netlist_path,
 )
-from tests.support import fake_kicad_cli, needs_kicad, shell_exe, symlink_or_skip
+from tests.support import fake_kicad_cli, shell_exe, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
 OLD = ".title old\nR9 x 0 1\n.end\n"
@@ -248,9 +248,7 @@ def test_sub_sheets_followed_recursively(tmp_path):
 # --- the real kicad-cli ---
 
 
-@needs_kicad
-def test_real_export_of_basic_divider(tmp_path, monkeypatch):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_export_of_basic_divider(tmp_path, monkeypatch, kicad_cli):
     import shutil
 
     shutil.copytree(ASSETS / "basic_R_divider", tmp_path / "d")
@@ -263,9 +261,7 @@ def test_real_export_of_basic_divider(tmp_path, monkeypatch):
     assert netlist_status(schematic) == "current"
 
 
-@needs_kicad
-def test_real_export_of_unloadable_schematic(tmp_path, monkeypatch):
-    monkeypatch.delenv("KICAD_CLI", raising=False)
+def test_real_export_of_unloadable_schematic(tmp_path, monkeypatch, kicad_cli):
     bad = tmp_path / "bad.kicad_sch"
     bad.write_text("garbage")
     _netlist(bad).write_text(OLD)
