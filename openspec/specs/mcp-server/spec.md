@@ -261,7 +261,7 @@ These tools SHALL NOT change the config: config changes stay with `create_config
 - **THEN** the first answer gives the new tile's id, and `ui_state` lists that tile with trace `/out`
 
 ### Requirement: Open a browser for a UI action
-When `ui_action` finds no page record that shows the project, the MCP server SHALL open the project's deep link (`http://127.0.0.1:<port>/?project=<root-relative .kicad_sch>`) in a new browser tab on the machine it runs on, and SHALL then post the action with a wait of 20 seconds for the page to connect (see "Delivering an action to pages" in `ui-actions`). A page showing another project SHALL never be switched to this one. The summary SHALL begin "opened a browser". When no page connects in time, the summary SHALL say that a browser was opened but no page connected within 20 seconds; when the browser cannot be opened, it SHALL answer at once, without waiting, giving the URL for the user to open. Within 60 seconds of opening a tab for a project, a further `ui_action` for that project SHALL wait for that tab instead of opening another. `ui_state` and `ui_actions` SHALL never open a browser. A page record in a background tab counts as a page showing the project: the action is queued for it, and no browser is opened.
+When `ui_action` finds no page record that shows the project, the MCP server SHALL open the project's deep link (`http://127.0.0.1:<port>/?project=<root-relative .kicad_sch>`) in a new browser tab on the machine it runs on, and SHALL then post the action with a wait of 20 seconds for the page to connect (see "Delivering an action to pages" in `ui-actions`). The browser SHALL be opened as "Open the browser without the desktop session's variables" in `ui-launcher` describes, so a server started by an app without the desktop session's variables still opens it. A page showing another project SHALL never be switched to this one. The summary SHALL begin "opened a browser". When no page connects in time, the summary SHALL say that a browser was opened but no page connected within 20 seconds; when the browser cannot be opened, it SHALL answer at once, without waiting, giving the URL for the user to open and, when it is known, why the browser could not be opened. Within 60 seconds of opening a tab for a project, a further `ui_action` for that project SHALL wait for that tab instead of opening another. `ui_state` and `ui_actions` SHALL never open a browser. A page record in a background tab counts as a page showing the project: the action is queued for it, and no browser is opened.
 
 #### Scenario: Browser opened
 - **WHEN** no page shows `a.kicad_sch` and the agent calls `ui_action` `select_study` for it, and the opened page connects 4 seconds later
@@ -278,6 +278,14 @@ When `ui_action` finds no page record that shows the project, the MCP server SHA
 #### Scenario: No page connects
 - **WHEN** a browser tab is opened but no page connects within 20 seconds
 - **THEN** the summary says a browser was opened and no page connected within 20 seconds
+
+#### Scenario: Started by the desktop app without session variables
+- **WHEN** the MCP server was started on a Linux desktop by an app that passed no `DISPLAY`, `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS`, and no page shows the project
+- **THEN** `ui_action` opens a browser tab on the project's deep link using the desktop session's variables, and the summary begins "opened a browser"
+
+#### Scenario: Browser cannot be opened
+- **WHEN** no page shows the project, no desktop session can be found and no other browser can be opened
+- **THEN** `ui_action` answers at once with a summary that says it could not open a browser because no desktop session was found, and gives the URL to open
 
 ### Requirement: Netlist hints for agents
 When a project's netlist is `missing` or `stale`, `netlist_info` SHALL add a `hint` telling the agent what to do; a `current` netlist SHALL have no `hint`. The hint SHALL name the netlist's root-relative path and:
@@ -332,3 +340,22 @@ The server SHALL provide `create_config(project?)`, which creates the project's 
 #### Scenario: Config already exists
 - **WHEN** the agent calls `create_config` for a project whose config has studies `op` and `bode`
 - **THEN** the file is unchanged, and the answer says `created: false` and lists `op` and `bode`
+
+### Requirement: Project files outside the root
+When the web server refuses a project's config because it resolves outside the root (see the `web-ui` capability's "Derived project files stay inside the root"), `list_projects` SHALL report the project's `has_config` as the server lists it (`true`, as for a config that fails to load), `get_config` SHALL fail with the server's message instead of returning `has_config: false`, and `create_config`, `upsert_study`, `delete_study`, `set_simulator` and `run_study` SHALL fail with that message and SHALL NOT create or change any file. When the server refuses the netlist status (for example a `_spice` netlist or folder that resolves outside the root), `netlist_info` SHALL still succeed, with the netlist unavailable and its reason, a `null` status and the server's message as `problem`. The MCP server SHALL write a run's or sweep's data files only into a `_spice/data/` folder that resolves inside the root; when the folder resolves outside it (for example through a linked `_spice` or `data` folder), it SHALL write nothing and the summary SHALL say the data file could not be saved and why, instead of failing the run.
+
+#### Scenario: get_config on an outside config
+- **WHEN** a project's `<name>.json` is a symbolic link to a JSON file outside the root and the agent calls `get_config`
+- **THEN** the call fails with a message saying `<name>.json` resolves outside the project root and what to do about it, the file's content is not in the result, and `list_projects` gives the project `has_config: true`
+
+#### Scenario: Config tools do not touch an outside config
+- **WHEN** a project's `<name>.json` is a symbolic link to a file outside the root and the agent calls `upsert_study`, `create_config`, `delete_study`, `set_simulator` or `run_study`
+- **THEN** the call fails with that message, and the link and the outside file are unchanged
+
+#### Scenario: netlist_info on an outside netlist
+- **WHEN** a project's `_spice` folder is a symbolic link to a folder outside the root and the agent calls `netlist_info`
+- **THEN** the call succeeds with `available: false`, a reason saying the netlist resolves outside the project root, `status: null` and that message as `problem`, and no nets or components
+
+#### Scenario: Data folder linked outside the root
+- **WHEN** a project's `_spice/data` is a symbolic link to a folder outside the root and a `tran` study run by the agent finishes
+- **THEN** the summary has no data file and a note saying it could not be saved because the folder resolves outside the root, and nothing is written in the outside folder

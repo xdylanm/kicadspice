@@ -11,6 +11,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -117,7 +118,11 @@ def export_netlist(
 def _run_export(executable: str, source: Path, label: str, target: Path, timeout: float) -> Path:
     """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}{TEMP_SUFFIX}")
+    # A fresh, private name (mkstemp creates it with O_EXCL): a fixed name could be planted as a symlink
+    # that kicad-cli would write through. kicad-cli overwrites the empty file, on Windows too.
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=TEMP_SUFFIX)
+    os.close(handle)
+    temporary = Path(name)
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(source)]
     try:
         try:

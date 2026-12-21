@@ -474,7 +474,12 @@ def build_server(
         path = resolve(project)
         query = {"path": path, **({"sheet": sheet} if sheet else {})}
         info = link.request("GET", "/projects/netlist", query)
-        status = link.request("GET", "/projects/netlist/status", query)
+        try:
+            status = link.request("GET", "/projects/netlist/status", query)
+        except ApiError as error:
+            if error.status != 400:  # e.g. a netlist or config that resolves outside the root: say why, softly
+                raise
+            status = {"status": None, "netlist": None, "problem": error.message}
         out = {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
         if "reason" in out:
             out["reason"] = mcp_results.agent_reason(out["reason"])
@@ -794,10 +799,12 @@ def build_server(
             else:
                 recent = key in opened_at and time.monotonic() - opened_at[key] < OPEN_WINDOW
                 url = launcher.ui_url(link.url_port(), key)
-                opened = recent or open_browser(url)
-                if not opened:
-                    summary = f"could not open a browser; open {url} yourself"
-                    return {"project": key, "action": action, "pages": [], "summary": summary}
+                try:
+                    failure = None if recent or open_browser(url) else launcher.browser_failure(url)
+                except launcher.BrowserUnavailable as error:
+                    failure = launcher.browser_failure(url, error)
+                if failure:
+                    return {"project": key, "action": action, "pages": [], "summary": failure}
                 if not recent:
                     opened_at[key] = time.monotonic()
                     prefix = "opened a browser; "

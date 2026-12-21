@@ -5,6 +5,7 @@ Most tests run in-process: a ServerLink over a TestClient of the real app, calle
 
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -221,6 +222,60 @@ def test_get_config_dangling_config_symlink_has_no_config(root, env):
     symlink_or_skip(config, root / "missing.json")
     error, result = env.call("get_config")
     assert not error and result["has_config"] is False
+
+
+def outside_config_link(root: Path, tmp_path: Path) -> tuple[Path, Path]:
+    """The divider's config as a symlink to a JSON file outside the root (#128)."""
+    outside = tmp_path / "secrets.json"
+    outside.write_text('{"token": "s3cret"}')
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.unlink()
+    symlink_or_skip(config, outside)
+    return config, outside
+
+
+def test_get_config_refuses_a_config_linked_outside(root, env, tmp_path):
+    outside_config_link(root, tmp_path)
+    error, result = env.call("get_config")
+    assert error and "basic_R_divider.json resolves outside the project root" in str(result)
+    assert "s3cret" not in str(result)
+    assert "replace the link with a real file or folder" in str(result)
+    listed = {p["path"]: p for p in env.call("list_projects")[1]["projects"]}
+    assert listed[DIVIDER]["has_config"] is True  # present, like a broken config
+
+
+def test_netlist_info_reports_an_outside_netlist_softly(root, env, tmp_path):
+    outside = tmp_path / "elsewhere_spice"
+    spice = root / "basic_R_divider" / "_spice"
+    shutil.move(spice, outside)
+    symlink_or_skip(spice, outside, target_is_directory=True)
+    error, result = env.call("netlist_info")
+    assert not error, result
+    assert result["available"] is False and "resolves outside the project root" in result["reason"]
+    assert result["status"] is None and "resolves outside the project root" in result["problem"]
+    assert "nets" not in result
+
+
+@pytest.mark.parametrize("tool, arguments", [
+    ("upsert_study", {"study": BODE}), ("create_config", {}), ("delete_study", {"study_id": "op"}),
+    ("set_simulator", {"simulator": {"compatibility": "lt"}}), ("run_study", {"study_id": "op"}),
+])
+def test_writes_refuse_a_config_linked_outside(root, env, tmp_path, tool, arguments):
+    config, outside = outside_config_link(root, tmp_path)
+    error, result = env.call(tool, **arguments)
+    assert error and "resolves outside the project root" in str(result)
+    assert config.is_symlink() and outside.read_text() == '{"token": "s3cret"}'
+
+
+def test_data_dir_refuses_a_linked_data_folder(tmp_path):
+    root = tmp_path / "root"
+    (root / "a" / "_spice").mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    symlink_or_skip(root / "a" / "_spice" / "data", elsewhere, target_is_directory=True)
+    with pytest.raises(ApiError, match="a/_spice/data resolves outside the project root"):
+        mcp_results.data_dir(root, "a/a.kicad_sch")
+    assert list(elsewhere.iterdir()) == []
 
 
 def test_schematic_inside(tmp_path):

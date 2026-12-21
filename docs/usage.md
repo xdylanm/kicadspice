@@ -1071,6 +1071,10 @@ kicadspice serve --root ~/projects --port 9000
   that already has a `<name>.json` config. Sub-sheet files and KiCad autosave
   copies aren't listed. Simulation working files go in a private
   temporary directory outside the root, deleted when the server stops.
+  A `<name>.json`, netlist or `_spice` folder that is a symbolic link to a
+  place outside the root is refused with a message saying so: replace the
+  link with a real file, or start the server with a root that contains its
+  target. Links that stay inside the root work as the files they point to.
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
 
@@ -1653,8 +1657,15 @@ names. The messages are:
 * **A server you cannot find.** `kicadspice ui --list` shows the ones that
   answer; a server that was killed leaves no entry. `--stop` ends a server
   normally, so its temporary files are removed.
-* **The browser did not open.** The URL is still printed; open it by hand. Use
-  `--no-browser` on a machine without one.
+* **The browser did not open.** The URL is still printed, with the reason when
+  it is known; open it by hand. Use `--no-browser` on a machine without one. On
+  Linux, a process started without the desktop's `DISPLAY` / `WAYLAND_DISPLAY`
+  (by an app such as Claude, a service or a cron job) takes them from the user's
+  session (`systemctl --user show-environment`) and opens the URL with
+  `xdg-open`; "no desktop session was found" means that session has no display
+  either. A set `BROWSER` is used as it is, without that lookup. Over SSH no
+  browser is opened on the remote desktop; with X forwarding (`DISPLAY` set)
+  the browser opens through the forwarded display, as before.
 
 ## Driving kicadspice from an agent (`kicadspice mcp`)
 
@@ -1753,7 +1764,7 @@ as your own clicks are. Every page showing the project follows; a `run` goes to
 one page only (the others show the result as usual). A page in a background tab
 catches up viewing actions when you show it; a `run` is refused there. When no page
 shows the project, a browser tab is opened on it and the action is applied once
-it connects (a slow browser gets up to 60 s; a further action in that time waits for the same tab instead of opening another; if no browser can be opened, the answer gives the URL at once). A run started this way never saves the config: it is refused while
+it connects (a slow browser gets up to 60 s; a further action in that time waits for the same tab instead of opening another; if no browser can be opened, the answer gives the URL and the reason at once; a server started by the Claude desktop app on Linux, which passes no `DISPLAY`, still opens the browser, as `kicadspice ui` does). A run started this way never saves the config: it is refused while
 the page has unsaved edits, and a sweep over the point limit needs `force`.
 
 "Show me the Bode plot" becomes:

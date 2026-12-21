@@ -556,6 +556,7 @@ def test_folder_with_several_projects_has_no_parameter(servers, tmp_path, capsys
 def test_browser_is_opened_unless_suppressed(servers, tmp_path, capsys, monkeypatch):
     opened = []
     monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(launcher, "needs_session", lambda env, platform: False)  # as with a display, also in CI
     pro = make_project(tmp_path / "amp")
     url = run_ui(capsys, "--no-browser", str(pro))[1].splitlines()[0]
     assert opened == []
@@ -709,3 +710,247 @@ def test_server_opens_no_console_window(servers, tmp_path, monkeypatch, interpre
     assert stopped == 0
     assert not answers(port)
     assert str(root) not in launcher.read_registry()["servers"]
+
+
+# --- opening the browser without the desktop session's variables ------------------------------------
+
+SYSTEMD_ENVIRONMENT = "\n".join([
+    "HOME=/home/user", "LANG=en_US.UTF-8", "PATH=/systemd/bin", "SSH_AUTH_SOCK=/run/user/1000/keyring/ssh",
+    "DISPLAY=:1", "XAUTHORITY=/run/user/1000/gdm/Xauthority", "XDG_RUNTIME_DIR=/run/user/1000",
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "XDG_CURRENT_DESKTOP=ubuntu:GNOME",
+    "XDG_SESSION_TYPE=x11", "XDG_DATA_DIRS=$'/usr/share\\\\:odd'",
+]) + "\n"
+
+
+class FakeRun:
+    """Stands in for subprocess.run of `systemctl --user show-environment`."""
+
+    def __init__(self, stdout="", returncode=0, error=None):
+        self.stdout, self.returncode, self.error, self.calls = stdout, returncode, error, []
+
+    def __call__(self, command, **options):
+        self.calls.append((command, options))
+        if self.error:
+            raise self.error
+        return subprocess.CompletedProcess(command, self.returncode, self.stdout, "")
+
+
+class FakeProcess:
+    def __init__(self, status):
+        self.status = status
+
+    def wait(self, timeout=None):
+        if self.status is None:  # still running: a bounded wait times out, the reaper's unbounded one ends
+            if timeout is not None:
+                raise subprocess.TimeoutExpired("xdg-open", timeout)
+            return 0
+        return self.status
+
+
+class FakePopen:
+    """Stands in for subprocess.Popen of xdg-open; no process is started."""
+
+    def __init__(self, status=0):
+        self.status, self.calls = status, []
+
+    def __call__(self, command, **options):
+        self.calls.append((command, options))
+        return FakeProcess(self.status)
+
+
+def runtime(tmp_path, uid=1000, bus=True):
+    base = tmp_path / "run-user"
+    (base / str(uid)).mkdir(parents=True)
+    if bus:
+        (base / str(uid) / "bus").touch()
+    return base
+
+
+@pytest.fixture
+def xdg_open(tmp_path, monkeypatch):
+    """A PATH folder in which a fake lookup finds `xdg-open` (on every platform; nothing is run)."""
+    folder = tmp_path / "bin"
+
+    def lookup(name, path=None):
+        return str(folder / name) if name == "xdg-open" and path == str(folder) else None
+
+    monkeypatch.setattr(launcher, "opener_lookup", lookup)
+    return folder
+
+
+def test_session_environment_takes_only_session_variables_from_systemd(tmp_path):
+    run = FakeRun(SYSTEMD_ENVIRONMENT)
+    found = launcher.session_environment({"PATH": "/usr/bin", "HOME": "/home/user"}, uid=1000,
+                                         runtime_base=runtime(tmp_path), run=run)
+    assert found == {
+        "DISPLAY": ":1", "XAUTHORITY": "/run/user/1000/gdm/Xauthority", "XDG_RUNTIME_DIR": "/run/user/1000",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+        "XDG_SESSION_TYPE": "x11",
+    }  # no PATH, LANG or SSH_AUTH_SOCK; the $'…' value is skipped
+    command, options = run.calls[0]
+    assert command == ["systemctl", "--user", "show-environment"]
+    base = tmp_path / "run-user" / "1000"
+    assert options["env"]["XDG_RUNTIME_DIR"] == str(base)  # defaulted so systemctl reaches the user manager
+    assert options["env"]["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={base / 'bus'}"
+    assert options["timeout"] == launcher.SESSION_QUERY_TIMEOUT and options["stdin"] == subprocess.DEVNULL
+
+
+def test_session_environment_skips_quoted_values_and_other_variables(tmp_path):
+    output = "\n".join([
+        "MOTD=$'line one\\nline two'", "PS1=\"quoted\"", "DISPLAY=\":1\"", "WAYLAND_DISPLAY=$'wayland\\n0'",
+        "XDG_CURRENT_DESKTOP=GNOME", "not a variable line", "",
+    ])
+    found = launcher.session_environment({"PATH": "/usr/bin"}, uid=1000, runtime_base=tmp_path / "none", run=FakeRun(output))
+    assert found == {"XDG_CURRENT_DESKTOP": "GNOME"}
+
+
+def test_session_environment_never_returns_a_variable_already_set(tmp_path):
+    env = {"PATH": "/usr/bin", "XDG_RUNTIME_DIR": "/elsewhere", "XDG_CURRENT_DESKTOP": "KDE"}
+    found = launcher.session_environment(env, uid=1000, runtime_base=runtime(tmp_path), run=FakeRun(SYSTEMD_ENVIRONMENT))
+    assert "XDG_RUNTIME_DIR" not in found and "XDG_CURRENT_DESKTOP" not in found
+    assert found["DISPLAY"] == ":1"
+
+
+@pytest.mark.parametrize("run", [FakeRun(returncode=1), FakeRun(error=FileNotFoundError("systemctl")),
+                                 FakeRun(error=subprocess.TimeoutExpired("systemctl", 5))])
+def test_session_environment_falls_back_to_the_runtime_folder(tmp_path, run):
+    found = launcher.session_environment({"PATH": "/usr/bin"}, uid=1000, runtime_base=runtime(tmp_path), run=run)
+    base = tmp_path / "run-user" / "1000"
+    assert found == {"XDG_RUNTIME_DIR": str(base), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={base / 'bus'}"}
+
+
+def test_session_environment_without_runtime_folder_or_bus(tmp_path):
+    assert launcher.session_environment({}, uid=1000, runtime_base=tmp_path / "none", run=FakeRun(returncode=1)) == {}
+    found = launcher.session_environment({}, uid=1000, runtime_base=runtime(tmp_path, bus=False), run=FakeRun(returncode=1))
+    assert set(found) == {"XDG_RUNTIME_DIR"}
+
+
+@pytest.mark.parametrize("env, platform, needed", [
+    ({}, "linux", True),
+    ({"DISPLAY": ":0"}, "linux", False),
+    ({"WAYLAND_DISPLAY": "wayland-0"}, "linux", False),
+    ({"SSH_CONNECTION": "1.2.3.4 5 6.7.8.9 22"}, "linux", False),
+    ({"SSH_TTY": "/dev/pts/3"}, "linux", False),
+    ({"BROWSER": "firefox"}, "linux", False),
+    ({}, "darwin", False),
+    ({}, "win32", False),
+])
+def test_needs_session(env, platform, needed):
+    assert launcher.needs_session(env, platform) is needed
+
+
+def test_open_recovers_the_session_and_runs_xdg_open(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1", "XDG_RUNTIME_DIR": "/run/user/1000"})
+    env = {"PATH": str(xdg_open), "HOME": "/home/user"}
+    popen = FakePopen(0)
+    assert launcher.open_in_browser("http://127.0.0.1:8000/", env=env, platform="linux", popen=popen) is True
+    command, options = popen.calls[0]
+    assert command == [str(xdg_open / "xdg-open"), "http://127.0.0.1:8000/"]
+    assert options["env"] == {**env, "DISPLAY": ":1", "XDG_RUNTIME_DIR": "/run/user/1000"}
+    assert options["stdin"] == options["stdout"] == options["stderr"] == subprocess.DEVNULL
+    assert options["start_new_session"] is True
+    assert env == {"PATH": str(xdg_open), "HOME": "/home/user"}  # the caller's environment is unchanged
+
+
+def test_open_does_not_change_the_process_environment(xdg_open, monkeypatch):
+    for name in launcher.SESSION_VARIABLES + ("SSH_CONNECTION", "SSH_TTY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PATH", str(xdg_open))
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1"})
+    before = dict(os.environ)
+    assert launcher.open_in_browser("http://x/", platform="linux", popen=FakePopen(0)) is True
+    assert dict(os.environ) == before
+
+
+def test_open_counts_a_running_xdg_open_as_opened(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1"})
+    assert launcher.open_in_browser("http://x/", env={"PATH": str(xdg_open)}, platform="linux", popen=FakePopen(None))
+
+
+def test_open_reports_a_failing_xdg_open(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1"})
+    with pytest.raises(launcher.BrowserUnavailable, match="xdg-open failed with exit status 3"):
+        launcher.open_in_browser("http://x/", env={"PATH": str(xdg_open)}, platform="linux", popen=FakePopen(3))
+
+
+def test_open_reaps_a_running_xdg_open(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1"})
+    reaped = threading.Event()
+
+    class Running:
+        calls = 0
+
+        def wait(self, timeout=None):
+            Running.calls += 1
+            if timeout is not None:
+                raise subprocess.TimeoutExpired("xdg-open", timeout)
+            reaped.set()
+            return 0
+
+    def popen(command, **options):
+        return Running()
+
+    assert launcher.open_in_browser("http://x/", env={"PATH": str(xdg_open)}, platform="linux", popen=popen) is True
+    assert reaped.wait(5) and Running.calls == 2
+
+
+def test_open_reports_a_missing_xdg_open(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"DISPLAY": ":1"})
+    popen = FakePopen(0)
+    with pytest.raises(launcher.BrowserUnavailable, match="xdg-open is not installed"):
+        launcher.open_in_browser("http://x/", env={"PATH": "/elsewhere"}, platform="linux", popen=popen)
+    assert popen.calls == []
+
+
+@pytest.mark.parametrize("answer", [False, launcher.webbrowser.Error("no browser")])
+def test_open_without_a_desktop_session_reports_it(xdg_open, monkeypatch, answer):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {"XDG_RUNTIME_DIR": "/run/user/1000"})
+    tried = []
+
+    def webbrowser_open(url):
+        tried.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(launcher.webbrowser, "open", webbrowser_open)
+    popen = FakePopen(0)
+    with pytest.raises(launcher.BrowserUnavailable, match="no desktop session was found"):
+        launcher.open_in_browser("http://x/", env={"PATH": str(xdg_open)}, platform="linux", popen=popen)
+    assert popen.calls == [] and tried == ["http://x/"]
+
+
+def test_open_without_a_desktop_session_falls_back_to_webbrowser(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher, "session_environment", lambda env, run: {})
+    opened = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url) or True)
+    popen = FakePopen(0)
+    assert launcher.open_in_browser("http://x/", env={"PATH": str(xdg_open), "TERM": "linux"}, platform="linux", popen=popen)
+    assert opened == ["http://x/"] and popen.calls == []
+
+
+@pytest.mark.parametrize("env, platform", [
+    ({"DISPLAY": ":0"}, "linux"), ({"SSH_TTY": "/dev/pts/1"}, "linux"), ({"BROWSER": "w3m"}, "linux"),
+    ({}, "darwin"), ({}, "win32"),
+])
+def test_open_uses_webbrowser_when_no_recovery_is_needed(env, platform, monkeypatch):
+    opened = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(launcher, "session_environment", lambda *a, **k: pytest.fail("no recovery expected"))
+    popen = FakePopen(0)
+    assert launcher.open_in_browser("http://x/", env=env, platform=platform, popen=popen) is True
+    assert opened == ["http://x/"] and popen.calls == []
+
+
+def test_launch_prints_why_the_browser_did_not_open(servers, tmp_path, capsys, monkeypatch):
+    def unavailable(url):
+        raise launcher.BrowserUnavailable("no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set")
+
+    monkeypatch.setattr(launcher, "open_in_browser", unavailable)
+    pro = make_project(tmp_path / "amp")
+    status, out, err = run_ui(capsys, str(pro))
+    url = out.splitlines()[0]
+    assert status == 0
+    assert err.splitlines()[0] == f"Could not open a browser (no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set); open {url} yourself."
+    monkeypatch.setattr(launcher, "open_in_browser", lambda url: False)
+    assert run_ui(capsys, str(pro))[2].splitlines()[0] == f"Could not open a browser; open {url} yourself."
