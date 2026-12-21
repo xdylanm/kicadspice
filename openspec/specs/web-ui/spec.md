@@ -1,7 +1,9 @@
 ## Purpose
 
 Let users create or load a simulation project, edit its `op` and `tran` studies, run them, and read the probed values and plot, measure and export the transient waveforms from a browser, served by a local `kicadspice` process.
+
 ## Requirements
+
 ### Requirement: Local web server
 The CLI SHALL provide a `serve` subcommand taking a required `--root <dir>` and an optional `--port <n>`. It SHALL start a web server that serves the browser UI and its API, listening on the loopback interface (`127.0.0.1`) only. There SHALL be no option to bind another interface. The command SHALL fail with a diagnostic on standard error and a nonzero exit status when `--root` is not an existing directory.
 
@@ -4358,7 +4360,7 @@ The server SHALL send a comment line at least every 15 seconds while the stream 
 - **THEN** the stream's first event is `hello` and the next is that `action` event
 
 ### Requirement: Page state reporting
-Each page SHALL report its state to the server with `PUT /api/pages/<page id>` and a body `{"project", "version", "unsaved"}`: the root-relative schematic path of the project it shows (`null` when none), the config version it holds (`null` when it has no config loaded), and whether it has unsaved edits. A page showing a project that has no config yet (offering to create one) SHALL report that project with version `null`, so it is sent a `config` event when the config is created. Such a page counts as a page showing the project; it SHALL reply `not_found` to a UI action, saying the project has no config yet. A page SHALL report when its stream opens and whenever any of the three values changes. The server SHALL reject a project path that resolves outside the root, as for other requests.
+Each page SHALL report its state to the server with `PUT /api/pages/<page id>` and a body `{"project", "version", "unsaved"}`: the root-relative schematic path of the project it shows (`null` when none), the config version it holds (`null` when it has no config loaded), and whether it has unsaved edits. A page showing a project that has no config yet (offering to create one) SHALL report that project with version `null`, so it is sent a `config` event when the config is created. Such a page counts as a page showing the project; it SHALL reply `not_found` to a UI action, saying the project has no config yet. While a page is loading the project it opened (before its config has loaded, or before the server has said the project has no config), it SHALL report project `null`, and SHALL report the project when the load ends; a page that receives a UI action or a state request while such a load is in progress SHALL finish the load before it answers. A page SHALL report when its stream opens and whenever any of the three values changes. The server SHALL reject a project path that resolves outside the root, as for other requests.
 
 The server SHALL keep a record for each page: its page id, project, version, unsaved flag, and whether its stream is open. A record SHALL be removed when the page reports that it closes (`DELETE /api/pages/<page id>`, also accepted as `POST /api/pages/<page id>/close` so a closing page can send it as a beacon), or when the page has had no open stream and sent no report for 150 seconds. A page in a hidden tab SHALL keep reporting its state at least once a minute while its stream is closed, so that only a page that is gone stays silent that long. `GET /api/pages` SHALL list the records as `[{"page_id", "project", "version", "unsaved", "connected"}]`. These records SHALL be the server's single source for which open pages show a project.
 
@@ -4383,6 +4385,10 @@ A page SHALL count as having unsaved edits when its config differs from the one 
 #### Scenario: Page without a config reports its project
 - **WHEN** page `p1` shows `a.kicad_sch`, which has no config, and offers to create one
 - **THEN** `GET /api/pages` lists `p1` with project `a.kicad_sch` and version `null`
+
+#### Scenario: Page opened for a waiting action
+- **WHEN** a client posts `select_study` for `a.kicad_sch`, which has a config, with `wait_for_page` 20, and a new page opens `a.kicad_sch` from a `?project=` link
+- **THEN** the page reports project `null` until its config has loaded, then reports `a.kicad_sch` with the config's version, and the action is delivered to it and answered `applied`
 
 ### Requirement: Detecting config changes
 The server SHALL send a `config` event to every page whose record shows a project and holds a version that differs from that project's config file's current version, and SHALL then record that version for the page, so each change is sent to a page once. The saving page itself SHALL be recorded with the saved version and no unsaved edits, and SHALL NOT be sent an event for its own save.
@@ -4489,4 +4495,3 @@ When the browser tab has been hidden for 30 seconds, the page SHALL close its st
 #### Scenario: Back from a hidden tab
 - **WHEN** the page's tab is hidden, another client saves the project's config and runs a study, and the user shows the tab again
 - **THEN** the page reloads the config (or shows the banner if it has unsaved edits) and shows the new result
-
