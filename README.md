@@ -30,7 +30,7 @@ A library for interactive SPICE simulation with KiCad and ngspice.
     
 ## Continuous integration
 
-Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`, job `test`). By convention, changes merge to `main` only through a pull request whose `test` check has passed; this is not yet enforced by branch protection (planned once the repo is public). Reproduce locally with:
+Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`). The `test` job runs everything except the tests that need KiCad; the `kicad` job runs those on Linux, once each for KiCad 9.0, 10.0 and 11.0 (see [Testing KiCad versions](#testing-kicad-versions)). By convention, changes merge to `main` only through a pull request whose checks have passed; this is not yet enforced by branch protection (planned once the repo is public). Reproduce locally with:
 
 ```bash
 pip install -e ".[dev]" && pytest
@@ -77,5 +77,7 @@ They don't click the plugin's button in KiCad or use the page in a real browser,
 #!/bin/sh
 exec "$HOME/.local/bin/kicad-10.0.9-x86_64.AppImage" kicad-cli "$@"
 ```
+
+**CI.** Each `kicad` job installs its version from KiCad's Ubuntu package archive (`ppa:kicad/kicad-<version>-releases`), so it tests the latest release published there. A skipped test fails the job.
 
 **Windows.** Point each variable at that version's `bin\kicad-cli.exe`, for example `%LOCALAPPDATA%\Programs\KiCad\10.0\bin\kicad-cli.exe`.

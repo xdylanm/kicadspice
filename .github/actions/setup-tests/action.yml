@@ -1,0 +1,51 @@
+name: Set up the tests
+description: Python, ngspice (built from source and cached) and the package with its dev extras
+
+inputs:
+  ngspice-version:
+    description: ngspice release to build
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+        cache: pip
+        cache-dependency-path: pyproject.toml
+
+    # Ubuntu's packaged ngspice is older than the 47 the openjellybean models
+    # need (VDMOS), so build the release from source and cache the install.
+    - name: Cache ngspice
+      id: ngspice-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/ngspice
+        key: ngspice-${{ inputs.ngspice-version }}-${{ runner.os }}
+
+    - name: Build ngspice
+      if: steps.ngspice-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NGSPICE_VERSION: ${{ inputs.ngspice-version }}
+      run: |
+        curl -fsSL --retry 3 -o ngspice.tar.gz \
+          "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/${NGSPICE_VERSION}/ngspice-${NGSPICE_VERSION}.tar.gz/download"
+        tar xzf ngspice.tar.gz
+        cd "ngspice-${NGSPICE_VERSION}"
+        ./configure --prefix="$HOME/ngspice" --disable-debug --with-x=no --without-readline
+        make -j"$(nproc)"
+        make install
+
+    - name: Put ngspice on PATH
+      shell: bash
+      run: echo "$HOME/ngspice/bin" >> "$GITHUB_PATH"
+
+    - name: Show ngspice version
+      shell: bash
+      run: ngspice -v | head -n 3
+
+    - name: Install package
+      shell: bash
+      run: pip install -e ".[dev]"

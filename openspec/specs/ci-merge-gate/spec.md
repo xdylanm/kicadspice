@@ -33,3 +33,14 @@ The package SHALL declare `netlistmod` (at least version 0.5.0, from PyPI) as a 
 #### Scenario: Library location override
 - **WHEN** the `OPENJELLYBEAN_LIB` environment variable names an existing library file
 - **THEN** simulation tests use that file instead of the one from the installed `openjellybean` package
+
+### Requirement: CI tests each supported KiCad version
+The CI workflow SHALL run the tests that use the real `kicad-cli`, including the end-to-end workflow tests, on Linux once for each supported KiCad version (9.0, 10.0 and 11.0), each with that version installed. Each version SHALL report its own check, and one version's failure SHALL NOT stop the others.
+
+#### Scenario: Every version is tested
+- **WHEN** CI runs for a pull request
+- **THEN** a check for each of KiCad 9.0, 10.0 and 11.0 exports with that version's `kicad-cli` and runs the workflow tests
+
+#### Scenario: Wrong or missing KiCad
+- **WHEN** the installed `kicad-cli` is missing or reports a different X.Y version than the check is for, or any of its tests is skipped
+- **THEN** that version's check fails
