@@ -1071,6 +1071,10 @@ kicadspice serve --root ~/projects --port 9000
   that already has a `<name>.json` config. Sub-sheet files and KiCad autosave
   copies aren't listed. Simulation working files go in a private
   temporary directory outside the root, deleted when the server stops.
+  A `<name>.json`, netlist or `_spice` folder that is a symbolic link to a
+  place outside the root is refused with a message saying so: replace the
+  link with a real file, or start the server with a root that contains its
+  target. Links that stay inside the root work as the files they point to.
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
 

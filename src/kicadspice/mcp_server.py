@@ -474,7 +474,12 @@ def build_server(
         path = resolve(project)
         query = {"path": path, **({"sheet": sheet} if sheet else {})}
         info = link.request("GET", "/projects/netlist", query)
-        status = link.request("GET", "/projects/netlist/status", query)
+        try:
+            status = link.request("GET", "/projects/netlist/status", query)
+        except ApiError as error:
+            if error.status != 400:  # e.g. a netlist or config that resolves outside the root: say why, softly
+                raise
+            status = {"status": None, "netlist": None, "problem": error.message}
         out = {"project": path, **info, "status": status.get("status"), "netlist": status.get("netlist")}
         if "reason" in out:
             out["reason"] = mcp_results.agent_reason(out["reason"])

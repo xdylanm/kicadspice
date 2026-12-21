@@ -7,7 +7,7 @@ refuses a request other than `GET`/`HEAD`/`OPTIONS` whose `Origin` is not its ow
 other sites, through DNS rebinding or cross-site requests, from using the API.
 A project is identified by the root-relative POSIX path of its `.kicad_sch`
 (`path`); its config is the sibling `<name>.json`. Errors are
-`{"error": "<message>"}`: `403` for another `Host` or a cross-site write (above), `400` for a path outside the root, a bad
+`{"error": "<message>"}`: `403` for another `Host` or a cross-site write (above), `400` for a path outside the root (also a config, netlist or `_spice` folder that is a symbolic link to a place outside it), a bad
 waveform/CSV window or a bad measure request, `404` for a missing schematic/config/study/run/sweep/probe, `409`
 for an existing config, a save conflict or a study that is still running, `422` for an invalid config, a
 sweep of more than 100 points without `force`, an

@@ -5,6 +5,7 @@ Most tests run in-process: a ServerLink over a TestClient of the real app, calle
 
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -238,9 +239,27 @@ def test_get_config_refuses_a_config_linked_outside(root, env, tmp_path):
     error, result = env.call("get_config")
     assert error and "basic_R_divider.json resolves outside the project root" in str(result)
     assert "s3cret" not in str(result)
+    assert "replace the link with a real file or folder" in str(result)
+    listed = {p["path"]: p for p in env.call("list_projects")[1]["projects"]}
+    assert listed[DIVIDER]["has_config"] is True  # present, like a broken config
 
 
-@pytest.mark.parametrize("tool, arguments", [("upsert_study", {"study": BODE}), ("create_config", {})])
+def test_netlist_info_reports_an_outside_netlist_softly(root, env, tmp_path):
+    outside = tmp_path / "elsewhere_spice"
+    spice = root / "basic_R_divider" / "_spice"
+    shutil.move(spice, outside)
+    symlink_or_skip(spice, outside, target_is_directory=True)
+    error, result = env.call("netlist_info")
+    assert not error, result
+    assert result["available"] is False and "resolves outside the project root" in result["reason"]
+    assert result["status"] is None and "resolves outside the project root" in result["problem"]
+    assert "nets" not in result
+
+
+@pytest.mark.parametrize("tool, arguments", [
+    ("upsert_study", {"study": BODE}), ("create_config", {}), ("delete_study", {"study_id": "op"}),
+    ("set_simulator", {"simulator": {"compatibility": "lt"}}), ("run_study", {"study_id": "op"}),
+])
 def test_writes_refuse_a_config_linked_outside(root, env, tmp_path, tool, arguments):
     config, outside = outside_config_link(root, tmp_path)
     error, result = env.call(tool, **arguments)

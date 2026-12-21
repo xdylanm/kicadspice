@@ -21,7 +21,7 @@ from kicadspice.kicad import (
     schematic_files,
     sheet_netlist_path,
 )
-from tests.support import fake_kicad_cli, needs_kicad, shell_exe
+from tests.support import fake_kicad_cli, needs_kicad, shell_exe, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
 OLD = ".title old\nR9 x 0 1\n.end\n"
@@ -110,6 +110,22 @@ def test_export_replaces_target(tmp_path, monkeypatch, project):
     assert "R1 a 0 1k" in (tmp_path / "_spice" / "p.cir").read_text()
     assert _no_temp(tmp_path)
     assert "sch export netlist --format spice -o" in calls.read_text()
+
+
+def test_export_does_not_write_through_a_planted_temp_link(tmp_path, monkeypatch, project):
+    """The temporary file has a fresh name, so a link planted at a guessable one is never written through."""
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me")
+    netlist = _netlist(project)
+    planted = netlist.with_name(f".{netlist.name}{TEMP_SUFFIX}")
+    symlink_or_skip(planted, outside)
+    export_netlist(project)
+    assert outside.read_text() == "keep me"
+    assert planted.is_symlink() and not netlist.is_symlink()
+    assert "R1 a 0 1k" in netlist.read_text()
+    planted.unlink()
+    assert _no_temp(netlist.parent)
 
 
 @pytest.mark.parametrize(
