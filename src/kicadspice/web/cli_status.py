@@ -44,6 +44,8 @@ class KicadCliMonitor:
         self._info: Info | None = None  # the last definitive answer
         self._at = 0.0  # when it was taken
         self._done: threading.Event | None = None  # set when the running check ends; None when idle
+        # The grace wait is real time (an Event.wait), so it uses time.monotonic(); the TTL uses the
+        # injected clock so tests can age answers without sleeping.
         self._started = 0.0  # time.monotonic() when the running check started
 
     def start(self) -> threading.Event:
@@ -78,13 +80,13 @@ class KicadCliMonitor:
             if info is not None:
                 if self._clock() - self._at > self._ttl:
                     self._start_locked()  # stale while revalidating
-                return info
+                return dict(info)
             done = self._start_locked()
             wait = self._started + self._grace - time.monotonic()
         if wait > 0:
             done.wait(wait)
         with self._lock:
-            return self._info if self._info is not None else checking()
+            return dict(self._info) if self._info is not None else checking()
 
     def record_available(self) -> None:
         """An export just ran kicad-cli successfully."""

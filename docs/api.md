@@ -50,7 +50,7 @@ the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). 
 `{"available": true, "version"}`, `{"available": false, "reason"}` when kicad-cli can't be found or run (or
 `kicad-cli version` fails), or `{"available": false, "checking": true, "reason"}` while the server's background
 `kicad-cli version` check (20 s timeout) has not answered yet or timed out; an export is not held back by
-`checking`. The server checks at start and re-checks about once a minute without making the request wait; a
+`checking`. The server checks at start and re-checks about once a minute without making the request wait (a request made while nothing is known yet waits up to 1 s for the running check); a
 check that times out is retried on the next request instead of being reported as unavailable. `netlist/export` creates `_spice/` when missing, replaces the netlist atomically (a failure leaves it
 unchanged) and returns the new status.
 

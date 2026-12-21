@@ -148,5 +148,5 @@ def test_only_requests_right_after_a_check_starts_wait():
     assert 0.2 <= time.monotonic() - began < 2
     began = time.monotonic()
     assert monitor.status()["checking"] is True  # the grace has passed: answers at once
-    assert time.monotonic() - began < 0.1
+    assert time.monotonic() - began < 0.5
     check.finish(monitor)

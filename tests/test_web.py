@@ -1156,10 +1156,11 @@ def _until(predicate, seconds=10.0):
 
 def test_slow_kicad_cli_reports_checking_then_available(root, tmp_path, monkeypatch):
     calls = tmp_path / "calls.txt"
-    client = _slow_cli_client(root, tmp_path, monkeypatch, 1.0, calls)
+    client = _slow_cli_client(root, tmp_path, monkeypatch, 3, calls)
     first = _cli_status(client)
     assert first["available"] is False and first["checking"] is True and "slow to respond" in first["reason"]
-    assert all(_cli_status(client)["checking"] for _ in range(5))  # polling starts no second check
+    polled = [_cli_status(client) for _ in range(5)]  # never "unavailable"; one check (calls.txt, below)
+    assert all(info.get("checking") or info.get("available") for info in polled)
     assert _until(lambda: _cli_status(client).get("available")) is True
     assert _cli_status(client) == {"available": True, "version": "9.9.9"}
     assert calls.read_text().splitlines() == ["version"]
