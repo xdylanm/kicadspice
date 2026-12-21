@@ -674,12 +674,12 @@ def _validate_model_entry(prefix: str, parameter: dict[str, Any]) -> None:
         raise ConfigError(prefix + problem)
 
 
-def resolve_schematic(config_path: Path, project: str) -> Path:
+def resolve_schematic(config_path: Path, project: str, must_exist: bool = True) -> Path:
     """The schematic of a config's 'project' (the project name), relative to the config's directory unless absolute.
 
     A value ending in ``.kicad_sch`` is used as it is. A value ending in ``.kicad_pro`` resolves to the
     sibling ``.kicad_sch``; any other value has ``.kicad_sch`` appended. For those two forms a missing
-    schematic raises ConfigError.
+    schematic raises ConfigError, unless ``must_exist`` is false (the path alone, nothing is looked at).
     """
     path = Path(project)
     if not path.is_absolute():
@@ -690,7 +690,7 @@ def resolve_schematic(config_path: Path, project: str) -> Path:
         schematic = path.with_suffix(".kicad_sch")
     else:
         schematic = path.with_name(path.name + ".kicad_sch")
-    if not schematic.is_file():
+    if must_exist and not schematic.is_file():
         raise ConfigError(f"The project {project!r} has no schematic: {schematic} does not exist.")
     return schematic
 

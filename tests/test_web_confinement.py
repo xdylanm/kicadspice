@@ -53,7 +53,9 @@ def linked_config(root, outside):
 def assert_refused(response, name="basic_R_divider.json"):
     assert response.status_code == 400
     body = response.text
-    assert f"{name} resolves outside the project root" in response.json()["error"]
+    error = response.json()["error"]
+    assert f"{name} resolves outside the project root" in error
+    assert "replace the link with a real file or folder, or start kicadspice with a root that contains its target" in error
     assert "c2VjcmV0" not in body and "registry.example" not in body
 
 
@@ -121,14 +123,24 @@ def test_config_version_refuses_a_config_linked_outside(root, linked_config):
         projects.config_version(root, DIVIDER)
 
 
-def test_listing_does_not_count_an_outside_config(root, linked_config):
+def test_listing_counts_an_outside_config_as_present(root, linked_config):
+    """Like a broken config: listed as present, so no Create config is offered over it; loading it fails."""
+    listing = {p["path"]: p for p in projects.list_projects(root)}
+    assert listing[DIVIDER]["has_config"] is True
+
+
+def test_outside_config_alone_still_lists_the_project(root, linked_config):
+    (root / "basic_R_divider" / "basic_R_divider.kicad_pro").unlink()
+    listing = {p["path"]: p for p in projects.list_projects(root)}
+    assert listing[DIVIDER]["has_config"] is True
+
+
+def test_dangling_inside_link_is_no_config(root, tmp_path):
+    config = config_file(root)
+    config.unlink()
+    symlink_or_skip(config, root / "missing.json")
     listing = {p["path"]: p for p in projects.list_projects(root)}
     assert listing[DIVIDER]["has_config"] is False
-
-
-def test_outside_config_alone_does_not_make_a_project(root, linked_config):
-    (root / "basic_R_divider" / "basic_R_divider.kicad_pro").unlink()
-    assert DIVIDER not in [p["path"] for p in projects.list_projects(root)]
 
 
 def test_config_linked_inside_the_root_works(client, root):
@@ -141,9 +153,16 @@ def test_config_linked_inside_the_root_works(client, root):
     assert loaded.status_code == 200
     listing = {p["path"]: p for p in client.get("/api/projects").json()}
     assert listing[DIVIDER]["has_config"] is True
-    saved = client.put("/api/projects/config", params={"path": DIVIDER}, json=loaded.json())
+    body = loaded.json()
+    body["config"]["description"] = "edited through the link"
+    saved = client.put("/api/projects/config", params={"path": DIVIDER}, json=body)
     assert saved.status_code == 200
-    assert client.post("/api/projects/run", json={"path": DIVIDER, "study_id": loaded.json()["config"]["studies"][0]["id"]}).status_code != 400
+    assert config.is_symlink() and config.resolve() == shared.resolve()  # the link survives the save
+    assert json.loads(shared.read_text())["description"] == "edited through the link"
+    reloaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
+    assert reloaded["version"] == saved.json()["version"]
+    run = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": body["config"]["studies"][0]["id"]})
+    assert run.status_code == 200
 
 
 def test_config_project_outside_the_root_is_refused_for_netlists(client, root, tmp_path):
@@ -155,8 +174,11 @@ def test_config_project_outside_the_root_is_refused_for_netlists(client, root, t
     config.write_text(json.dumps(data))
     info = client.get("/api/projects/netlist", params={"path": DIVIDER}).json()
     assert info["available"] is False and "outside the project root" in info["reason"]
+    assert "start kicadspice with a root that contains it" in info["reason"]
     response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": data["studies"][0]["id"]})
     assert response.status_code == 400 and "outside the project root" in response.json()["error"]
+    status = client.get("/api/projects/netlist/status", params={"path": DIVIDER})
+    assert status.status_code == 400 and "outside the project root" in status.json()["error"]
 
 
 # --- netlists -------------------------------------------------------------------------------------
@@ -187,7 +209,8 @@ def check_netlist_refused(client, root, name):
     listing = {p["path"]: p for p in client.get("/api/projects").json()}
     assert listing[DIVIDER]["has_netlist"] is False
     info = client.get("/api/projects/netlist", params={"path": DIVIDER}).json()
-    assert info == {"available": False, "reason": f"{name} resolves outside the project root."}
+    assert info["available"] is False and info["reason"].startswith(f"{name} resolves outside the project root")
+    assert set(info) == {"available", "reason"}
     status = client.get("/api/projects/netlist/status", params={"path": DIVIDER})
     assert status.status_code == 400 and name in status.json()["error"]
 

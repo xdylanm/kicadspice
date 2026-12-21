@@ -123,13 +123,18 @@ def _confined(path: Path, root: Path) -> Path:
     written through. A dangling link counts by where it points.
     """
     resolved_root = root.resolve()
-    if not path.resolve().is_relative_to(resolved_root):
-        try:
-            name = path.relative_to(resolved_root).as_posix()
-        except ValueError:
-            name = path.name
-        raise PathError(f"{name} resolves outside the project root.")
-    return path
+    if path.resolve().is_relative_to(resolved_root):
+        return path
+    try:
+        name = Path(os.path.normpath(path)).relative_to(resolved_root).as_posix()
+    except ValueError:
+        raise PathError(
+            f"{path.name} is outside the project root ({path}); start kicadspice with a root that contains it."
+        ) from None
+    raise PathError(
+        f"{name} resolves outside the project root (it is, or is inside, a symbolic link to a place outside it);"
+        " replace the link with a real file or folder, or start kicadspice with a root that contains its target."
+    )
 
 
 def _project_config(root: Path, schematic: Path) -> Path:
@@ -162,7 +167,7 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
     for schematic in sorted(resolved_root.rglob(f"*{SCHEMATIC_SUFFIX}")):
         if is_temporary_schematic(schematic) or not _inside_file(schematic, resolved_root):
             continue
-        has_config = _inside_file(_config_path(schematic), resolved_root)
+        has_config = _has_config(schematic, resolved_root)
         if not has_config and not _inside_file(schematic.with_suffix(".kicad_pro"), resolved_root):
             continue
         projects.append(
@@ -173,6 +178,13 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
             }
         )
     return projects
+
+
+def _has_config(schematic: Path, resolved_root: Path) -> bool:
+    """A usable config, or a ``<name>.json`` link to a place outside the root (a config that fails to load,
+    like a broken one, so that no Create config is offered over it); a dangling link inside the root is none."""
+    config = _config_path(schematic)
+    return _inside_file(config, resolved_root) or (config.is_symlink() and not config.resolve().is_relative_to(resolved_root))
 
 
 def _replace(source: str, target: Path) -> None:
@@ -262,12 +274,13 @@ def save_project_config(
         raise InvalidConfig(str(error)) from error
     if not overwrite and version != version_of(config_path):
         raise Conflict(f"{config_path.name} changed on disk since it was loaded.")
-    return {"version": _write_config(config_path, config)}
+    # Through a link (confined above, so inside the root) to its target: the link stays a link.
+    return {"version": _write_config(config_path.resolve(), config)}
 
 
 def _confined_netlist(root: Path, config_path: Path, project: str, sheet: str | None = None) -> Path:
     """``resolve_netlist`` for a config's ``project``, refused (``PathError``) before it is looked at when outside the root."""
-    _confined(resolve_netlist(config_path, project, must_exist=False, sheet=sheet), root)
+    _confined(sheet_netlist_path(resolve_schematic(config_path, project, must_exist=False), sheet), root)
     return resolve_netlist(config_path, project, sheet=sheet)
 
 
@@ -400,6 +413,7 @@ def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[
         except ConfigError:
             project = None
         if isinstance(project, str) and project:
+            _confined(resolve_schematic(config_path, project, must_exist=False), root)
             try:
                 source = resolve_schematic(config_path, project)
             except ConfigError as error:
