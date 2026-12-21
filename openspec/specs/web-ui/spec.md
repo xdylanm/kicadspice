@@ -1,9 +1,7 @@
 ## Purpose
 
 Let users create or load a simulation project, edit its `op` and `tran` studies, run them, and read the probed values and plot, measure and export the transient waveforms from a browser, served by a local `kicadspice` process.
-
 ## Requirements
-
 ### Requirement: Local web server
 The CLI SHALL provide a `serve` subcommand taking a required `--root <dir>` and an optional `--port <n>`. It SHALL start a web server that serves the browser UI and its API, listening on the loopback interface (`127.0.0.1`) only. There SHALL be no option to bind another interface. The command SHALL fail with a diagnostic on standard error and a nonzero exit status when `--root` is not an existing directory.
 
@@ -105,7 +103,7 @@ The server SHALL create a project config by writing `<name>.json` beside an exis
 - **THEN** the config is written with a starter `op` study that has no `parameters`
 
 ### Requirement: Load and save a project config
-The server SHALL return a project's config as parsed JSON together with an identifier of the file's modification state. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis`, `sources` and `sweep`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's modification state differs from the identifier supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
+The server SHALL return a project's config as parsed JSON together with its version: an opaque identifier of the file's content. Two different contents SHALL get different versions, however close together they were written; writing the same bytes again (a save that changes nothing, a touch, or an outside edit that restores the content) SHALL keep the version. A load's version SHALL never be newer than the config it returns, and a save's response SHALL give the version of the content that save wrote. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis`, `sources` and `sweep`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's current version differs from the version supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
 
 A save request MAY name the page that sends it with the `X-Kicadspice-Page` header. A successful save's response SHALL be `{"version", "unsaved_pages"}`, where `unsaved_pages` is the number of open pages, other than the saving page, that show the saved project, had unsaved edits, and were sent a `config` event for this save (see "Detecting config changes"); it SHALL be `0` when there are none. Those pages keep their edits and show the "changed on disk" banner (see "Following config changes in the page").
 
@@ -132,6 +130,14 @@ A save request MAY name the page that sends it with the `X-Kicadspice-Page` head
 #### Scenario: Config changed on disk since load
 - **WHEN** the file is modified outside the UI after it was loaded and the UI then saves
 - **THEN** the save is refused as a conflict and the file keeps the externally made change
+
+#### Scenario: Stale save within one file-time step
+- **WHEN** a page loads the config, the file is then rewritten with different content, and the file's modification time is the same as at the load (both writes fell within one step of the file clock), and the page saves with the version it loaded
+- **THEN** the save is refused as a conflict and the file keeps the rewritten content, and a save with Overwrite replaces it
+
+#### Scenario: Two saves within one file-time step
+- **WHEN** a config is saved twice with different content and both writes leave the file with the same modification time
+- **THEN** the two saves return different versions, and each returned version is accepted by the next save
 
 #### Scenario: Explicit overwrite
 - **WHEN** the user chooses Overwrite after a conflict
@@ -4325,7 +4331,7 @@ The stream SHALL carry these events, each with a JSON object as its data:
 - `action`, a UI action for the page to carry out (see the `ui-actions` capability): `{"id", "project", "action", "study", "tile", "params"}`;
 - `state`, a request for the page to report what it shows (see the `ui-actions` capability): `{"id"}`.
 
-`project` SHALL be the project's root-relative schematic path, in the form the project listing gives it. `version` SHALL be the config's new modification-state identifier, as a load would return it, or `null` when the config file no longer exists. `study` SHALL be the study id, and `run_id` the identifier of the new result in the latest results (see "Latest results resource"). `origin` SHALL be the page id of the page whose save or run caused the event, or `null` when the change did not come from a page (the MCP server, another process). An `action` or `state` event's `id` SHALL be the request id the page replies to; in an `action` event `study` and `tile` SHALL be `null` when the action does not address one, and `params` SHALL be an object.
+`project` SHALL be the project's root-relative schematic path, in the form the project listing gives it. `version` SHALL be the config's new version (the identifier of its content), as a load would return it, or `null` when the config file no longer exists. `study` SHALL be the study id, and `run_id` the identifier of the new result in the latest results (see "Latest results resource"). `origin` SHALL be the page id of the page whose save or run caused the event, or `null` when the change did not come from a page (the MCP server, another process). An `action` or `state` event's `id` SHALL be the request id the page replies to; in an `action` event `study` and `tile` SHALL be `null` when the action does not address one, and `params` SHALL be an object.
 
 Actions queued for a page while it had no open stream SHALL be sent right after `hello` when its stream opens.
 
@@ -4386,7 +4392,7 @@ The server SHALL send a `config` event to every page whose record shows a projec
 - A config file that is removed SHALL be sent as a `config` event with `version` `null`.
 - When a page reports a version that already differs from the file's, it SHALL be sent a `config` event at once.
 
-The server SHALL check only the configs of projects that open pages show, and SHALL NOT need any watcher beyond reading those files' modification state.
+The server SHALL check only the configs of projects that open pages show, and SHALL NOT need any watcher beyond reading those files. A change SHALL be detected by the file's content, so a rewrite that leaves the modification time unchanged SHALL still be sent, and a write that leaves the content unchanged (such as a touch) SHALL NOT be.
 
 #### Scenario: Save by another client
 - **WHEN** pages `p1` and `p2` show project `a.kicad_sch`, and `p1` saves its config
@@ -4399,6 +4405,18 @@ The server SHALL check only the configs of projects that open pages show, and SH
 #### Scenario: Outside edit
 - **WHEN** page `p1` shows `a.kicad_sch` and another program rewrites `a.json`
 - **THEN** within 2 seconds `p1` receives a `config` event with the file's new version and origin `null`, and receives only one such event for that change
+
+#### Scenario: Two saves within one file-time step get different versions and both are announced
+- **WHEN** pages `p1` and `p2` show `a.kicad_sch`, `p1` saves a change, and then a client with no page id saves another change whose write leaves `a.json` with the same modification time as `p1`'s
+- **THEN** `p2` receives a `config` event for each save, with origin `p1` and then `null`, the second with a version different from the first, and `p1` receives the second
+
+#### Scenario: Outside rewrite with an unchanged modification time
+- **WHEN** page `p1` shows `a.kicad_sch` and another program rewrites `a.json` with different content and restores its previous modification time
+- **THEN** within 2 seconds `p1` receives a `config` event with the file's new version and origin `null`
+
+#### Scenario: Unchanged content is not announced
+- **WHEN** page `p1` shows `a.kicad_sch` and another program touches `a.json`, changing its modification time but not its content
+- **THEN** `p1` receives no `config` event
 
 #### Scenario: Config removed
 - **WHEN** page `p1` shows `a.kicad_sch` and `a.json` is deleted
@@ -4416,7 +4434,7 @@ When a run through the server keeps a new latest result for a study (see "Latest
 - **THEN** `p2` receives a `result` event for `s` and `p1` receives none
 
 ### Requirement: Following config changes in the page
-When the page receives a `config` event for the project it shows whose origin is not itself and whose version differs from the version it holds:
+The page SHALL handle a `config` event for the project it shows, whose origin is not itself and whose version differs from the version it holds, as follows:
 - **No unsaved edits:** the page SHALL reload the config without asking and without showing a banner. It SHALL keep the selected study while that study is still in the config (else select as loading does), the tabs, panes and tiles (removing the tabs of studies no longer in the config), and the results, run statuses, checked state and followed sweeps of studies still in the config with the same type. A run or batch in progress SHALL continue. The undo history SHALL be cleared, as when the config is loaded. The page SHALL show the brief status note "Config reloaded: changed on disk" where undo messages appear.
 - **Unsaved edits:** the page SHALL keep its edits and SHALL show the "changed on disk" banner, with Reload and Overwrite, at once. Its Save SHALL still be refused as a conflict until the user chooses one of them.
 - **Config removed** (`version` `null`): the page SHALL keep what it shows and report in the message area that the config no longer exists on disk.
@@ -4471,3 +4489,4 @@ When the browser tab has been hidden for 30 seconds, the page SHALL close its st
 #### Scenario: Back from a hidden tab
 - **WHEN** the page's tab is hidden, another client saves the project's config and runs a study, and the user shows the tab again
 - **THEN** the page reloads the config (or shows the banner if it has unsaved edits) and shows the new result
+
