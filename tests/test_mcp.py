@@ -223,6 +223,42 @@ def test_get_config_dangling_config_symlink_has_no_config(root, env):
     assert not error and result["has_config"] is False
 
 
+def outside_config_link(root: Path, tmp_path: Path) -> tuple[Path, Path]:
+    """The divider's config as a symlink to a JSON file outside the root (#128)."""
+    outside = tmp_path / "secrets.json"
+    outside.write_text('{"token": "s3cret"}')
+    config = root / "basic_R_divider" / "basic_R_divider.json"
+    config.unlink()
+    symlink_or_skip(config, outside)
+    return config, outside
+
+
+def test_get_config_refuses_a_config_linked_outside(root, env, tmp_path):
+    outside_config_link(root, tmp_path)
+    error, result = env.call("get_config")
+    assert error and "basic_R_divider.json resolves outside the project root" in str(result)
+    assert "s3cret" not in str(result)
+
+
+@pytest.mark.parametrize("tool, arguments", [("upsert_study", {"study": BODE}), ("create_config", {})])
+def test_writes_refuse_a_config_linked_outside(root, env, tmp_path, tool, arguments):
+    config, outside = outside_config_link(root, tmp_path)
+    error, result = env.call(tool, **arguments)
+    assert error and "resolves outside the project root" in str(result)
+    assert config.is_symlink() and outside.read_text() == '{"token": "s3cret"}'
+
+
+def test_data_dir_refuses_a_linked_data_folder(tmp_path):
+    root = tmp_path / "root"
+    (root / "a" / "_spice").mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    symlink_or_skip(root / "a" / "_spice" / "data", elsewhere, target_is_directory=True)
+    with pytest.raises(ApiError, match="a/_spice/data resolves outside the project root"):
+        mcp_results.data_dir(root, "a/a.kicad_sch")
+    assert list(elsewhere.iterdir()) == []
+
+
 def test_schematic_inside(tmp_path):
     root = tmp_path / "root"
     (root / "a").mkdir(parents=True)

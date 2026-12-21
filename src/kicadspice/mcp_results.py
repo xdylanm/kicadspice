@@ -179,7 +179,10 @@ def data_dir(root: Path, project: str) -> Path:
     folder = (root / project).resolve().parent
     if not folder.is_relative_to(root.resolve()):
         raise ApiError(400, f"The project path {project!r} is outside the root.")
-    return folder / "_spice" / "data"
+    data = folder / "_spice" / "data"
+    if not data.resolve().is_relative_to(root.resolve()):  # a linked _spice or data folder
+        raise ApiError(400, f"{data.relative_to(root.resolve()).as_posix()} resolves outside the project root.")
+    return data
 
 
 def csv_columns(path: Path) -> list[str]:
