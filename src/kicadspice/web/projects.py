@@ -5,10 +5,12 @@ sibling ``<name>.json`` and its netlist is resolved the way ``kicadspice run`` r
 """
 
 import copy
+import hashlib
 import json
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +48,11 @@ from kicadspice.web.runs import RunStore, StudyRunning
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
 JSON_INDENT = 4
+# Windows refuses to rename over a file another handle has open: a concurrent config load hashing it, or
+# an outside program (an editor, antivirus, an indexer). The watcher and page reports cannot overlap a
+# save (all hold EventHub's order lock). Such a moment is brief, so the rename is retried for ~0.5 s.
+REPLACE_ATTEMPTS = 25
+REPLACE_RETRY_SECONDS = 0.02
 
 
 class ProjectError(Exception):
@@ -109,8 +116,11 @@ def _config_path(schematic: Path) -> Path:
 
 
 def version_of(path: Path) -> str:
-    """The file's modification state: its mtime in nanoseconds, as a string."""
-    return str(path.stat().st_mtime_ns)
+    """The file's version: a short SHA-256 hash of its bytes, not its mtime, so quick successive writes differ.
+
+    Writing the same bytes again keeps the version: nothing changed, so nothing is announced.
+    """
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
 def _inside_file(path: Path, resolved_root: Path) -> bool:
@@ -143,14 +153,32 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
     return projects
 
 
-def _write_config(path: Path, config: dict[str, Any]) -> None:
-    """Atomically replace ``path`` with ``config`` (temp file in the same directory, then rename)."""
+def _replace(source: str, target: Path) -> None:
+    """``os.replace``, retried while the target is briefly held open by a reader (Windows only)."""
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(REPLACE_RETRY_SECONDS)
+
+
+def _write_config(path: Path, config: dict[str, Any]) -> str:
+    """Atomically replace ``path`` with ``config`` (temp file in the same directory, then rename).
+
+    Returns the version of the bytes written, read back from the private temp file before the rename,
+    so a write by someone else just after this one is not reported as this one's.
+    """
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(handle, "w") as stream:
             json.dump(config, stream, indent=JSON_INDENT)
             stream.write("\n")
-        os.replace(temporary, path)
+        version = version_of(Path(temporary))
+        _replace(temporary, path)
+        return version
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -166,8 +194,7 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
     if parameters := _starter_params(schematic):
         study["parameters"] = parameters
     config = {"project": schematic.stem, "studies": [study]}
-    _write_config(config_path, config)
-    return {"config": config, "version": version_of(config_path)}
+    return {"config": config, "version": _write_config(config_path, config)}
 
 
 def load_project_config(root: Path, relative: str) -> dict[str, Any]:
@@ -176,11 +203,18 @@ def load_project_config(root: Path, relative: str) -> dict[str, Any]:
     if not config_path.is_file():
         raise NotFound(f"{config_path.name} does not exist.")
     try:
+        # The version first: a write in between pairs an older version with newer content, which makes
+        # the next save a conflict (safe); the other order could pair a newer version with older content.
+        version = version_of(config_path)
         config = load_config(config_path)
+    except FileNotFoundError as error:
+        raise NotFound(f"{config_path.name} does not exist.") from error
+    except OSError as error:
+        raise InvalidConfig(f"Cannot read config file {config_path}: {error}") from error
     except ConfigError as error:
         raise InvalidConfig(str(error)) from error
     _migrate_probes(config)
-    return {"config": config, "version": version_of(config_path)}
+    return {"config": config, "version": version}
 
 
 def _migrate_probes(config: dict[str, Any]) -> None:
@@ -206,8 +240,7 @@ def save_project_config(
         raise InvalidConfig(str(error)) from error
     if not overwrite and version != version_of(config_path):
         raise Conflict(f"{config_path.name} changed on disk since it was loaded.")
-    _write_config(config_path, config)
-    return {"version": version_of(config_path)}
+    return {"version": _write_config(config_path, config)}
 
 
 def _netlist_path(schematic: Path, sheet: str | None = None) -> Path:

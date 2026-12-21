@@ -31,6 +31,7 @@ The page's JavaScript (`app.js`, `sync.js`) and the MCP server treat the version
 
 - [An outside editor that writes in place could be read half-written] → as before with mtimes, the next tick reads the finished file, sees a different hash and sends another event; the save path writes atomically.
 - [Existing tests assumed a no-op save produces a new version] → update them to save a real change.
+- [On Windows a rename over a file fails while another handle has it open, and a load now opens the config to hash it] → the watcher tick, page reports and `PUT /api/projects/config` all hold `EventHub`'s order lock, so an in-process watcher read never overlaps a save's rename; the risk is a concurrent `GET /api/projects/config` load or an outside program (an editor, antivirus, an indexer) holding the file open. `_write_config` retries `os.replace` on `PermissionError` for up to about half a second on Windows; such reads take microseconds. A reader that fails to open the file mid-rename (an outside write) makes the watcher skip that project for one tick, as for any error.
 - [Reading the file costs more than a stat] → negligible for small configs at 1 Hz; documented above.
 
 ## Migration Plan
