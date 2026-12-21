@@ -799,10 +799,12 @@ def build_server(
             else:
                 recent = key in opened_at and time.monotonic() - opened_at[key] < OPEN_WINDOW
                 url = launcher.ui_url(link.url_port(), key)
-                opened = recent or open_browser(url)
-                if not opened:
-                    summary = f"could not open a browser; open {url} yourself"
-                    return {"project": key, "action": action, "pages": [], "summary": summary}
+                try:
+                    failure = None if recent or open_browser(url) else launcher.browser_failure(url)
+                except launcher.BrowserUnavailable as error:
+                    failure = launcher.browser_failure(url, error)
+                if failure:
+                    return {"project": key, "action": action, "pages": [], "summary": failure}
                 if not recent:
                     opened_at[key] = time.monotonic()
                     prefix = "opened a browser; "
