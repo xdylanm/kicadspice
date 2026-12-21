@@ -50,8 +50,10 @@ export function keepOnReload(oldStudies, newStudies) {
 }
 
 // The body a page reports with PUT /api/pages/<id>. A page showing a project with no config loaded
-// reports the project with version null, so it is told when the config is created.
-export function pageState({ project, version, dirty, drafting }) {
+// reports the project with version null, so it is told when the config is created. A page still loading
+// the project it opened reports none, so an action waiting for a page is not sent to it before it is ready.
+export function pageState({ project, version, dirty, drafting, loading = false }) {
+  if (loading) return { project: null, version: null, unsaved: false };
   const loaded = !!project && version !== null && version !== undefined;
   return { project: project || null, version: loaded ? version : null, unsaved: loaded && !!(dirty || drafting) };
 }

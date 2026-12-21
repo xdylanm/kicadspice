@@ -85,6 +85,8 @@ out.dirty = M.pageState({ project: "a.kicad_sch", version: "3", dirty: true, dra
 out.drafting = M.pageState({ project: "a.kicad_sch", version: "3", dirty: false, drafting: true });
 out.none = M.pageState({ project: "", version: null, dirty: true, drafting: false });
 out.unloaded = M.pageState({ project: "a.kicad_sch", version: null, dirty: false, drafting: false });
+out.loading = M.pageState({ project: "a.kicad_sch", version: null, dirty: false, drafting: false, loading: true });
+out.reloading = M.pageState({ project: "a.kicad_sch", version: "3", dirty: true, drafting: false, loading: true });
 out.same = M.sameState(out.clean, { ...out.clean });
 out.differs = M.sameState(out.clean, out.dirty);
 out.id = M.newPageId();
@@ -94,5 +96,7 @@ out.ids = M.newPageId() !== M.newPageId();
     assert out["dirty"]["unsaved"] and out["drafting"]["unsaved"]
     assert out["none"] == {"project": None, "version": None, "unsaved": False}
     assert out["unloaded"] == {"project": "a.kicad_sch", "version": None, "unsaved": False}  # told when a config is created
+    # still loading the project it opened: shows nothing yet, so a waiting action is not sent to it
+    assert out["loading"] == out["reloading"] == {"project": None, "version": None, "unsaved": False}
     assert out["same"] and not out["differs"] and out["ids"]
     assert len(out["id"]) == 16 and out["id"].isalnum()

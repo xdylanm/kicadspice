@@ -739,7 +739,16 @@ const App = {
     window.addEventListener("focus", () => checkNetlist());
 
     let confirmedPath = "";
+    // The load openProject has in progress: the page reports no project until it ends, and answers an
+    // agent's request only after it (see reportState, onAction, onState).
+    const projectLoad = ref(null);
     async function openProject() {
+      const load = loadProject();
+      projectLoad.value = load;
+      try { await load; } finally { if (projectLoad.value === load) projectLoad.value = null; }
+    }
+    const loadEnded = () => (projectLoad.value ? projectLoad.value.catch(() => {}) : Promise.resolve());
+    async function loadProject() {
       if (dirty.value && !confirm("Discard unsaved changes?")) { selectedPath.value = confirmedPath; return; }
       confirmedPath = selectedPath.value;
       cancelRuns();
@@ -1050,13 +1059,13 @@ const App = {
     function reportState(force = false) {
       const state = pageState({
         project: selectedPath.value, version: config.value ? version.value : null,
-        dirty: dirty.value, drafting: editingDescription.value,
+        dirty: dirty.value, drafting: editingDescription.value, loading: !!projectLoad.value,
       });
       if (!force && (!streamOpen || sameState(state, lastReport))) return;
       lastReport = state;
       api("PUT", `/api/pages/${pageId}`, state).catch(() => { lastReport = null; });  // the next report repairs it
     }
-    watch(() => [selectedPath.value, config.value ? version.value : null, unsavedNow()], () => reportState());
+    watch(() => [selectedPath.value, config.value ? version.value : null, unsavedNow(), !!projectLoad.value], () => reportState());
 
     // Reload the config after an outside change, keeping the selection, tabs, tiles, results and runs.
     function refreshConfig(loaded) {
@@ -1256,6 +1265,7 @@ const App = {
     }
     const reply = (id, body) => api("POST", `/api/ui/replies/${id}`, body).catch(() => { /* the server stopped waiting */ });
     async function onAction(event) {
+      await loadEnded();
       if (!config.value || event.project !== selectedPath.value) {
         const shows = !selectedPath.value ? "no project" : config.value ? selectedPath.value : `${selectedPath.value}, which has no config yet`;
         return reply(event.id, { status: "not_found", message: `this page shows ${shows}${event.project === selectedPath.value ? "" : `, not ${event.project}`}` });
@@ -1264,7 +1274,8 @@ const App = {
       const result = await performAction(actionContext, event.action, event.study || event.tile, event.params || {}, { agent: true });
       return reply(event.id, result);
     }
-    function onState(event) {
+    async function onState(event) {
+      await loadEnded();
       const view = viewOf(config.value ? selectedPath.value : null, config.value, layout.value, statuses, selectedId.value, dirty.value || editingDescription.value);
       return reply(event.id, { status: "applied", view });
     }
