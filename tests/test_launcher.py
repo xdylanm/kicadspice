@@ -168,6 +168,152 @@ def test_stale_lock_is_broken(cache, tmp_path):
     assert str(tmp_path) in launcher.read_registry()["servers"]
 
 
+def failing(real, should_fail, times=None):
+    """Wrap ``real`` so calls for which ``should_fail(*args)`` holds raise PermissionError (``times`` times, or always)."""
+    calls = {"failed": 0}
+
+    def wrapper(*args, **kwargs):
+        if should_fail(*args) and (times is None or calls["failed"] < times):
+            calls["failed"] += 1
+            raise PermissionError(13, "Permission denied", str(args[0]))
+        return real(*args, **kwargs)
+
+    wrapper.calls = calls
+    return wrapper
+
+
+def registry_on_disk():
+    """The registry's records, read without the (possibly patched) launcher or pathlib."""
+    with open(launcher.registry_path(), encoding="utf-8") as handle:
+        return set(json.load(handle)["servers"])
+
+
+def is_lock(path, *rest):
+    return str(path).endswith(".lock")
+
+
+def is_registry(path, *rest):
+    return Path(path) == launcher.registry_path()
+
+
+def test_lock_permission_error_is_retried_on_windows(cache, tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "WINDOWS", True)
+    fake = failing(os.open, is_lock, times=2)  # the lock file is being deleted by its previous holder
+    monkeypatch.setattr(launcher.os, "open", fake)
+    launcher.register_server(tmp_path, 8000, "tok")
+    assert fake.calls["failed"] == 2
+    assert str(tmp_path) in launcher.read_registry()["servers"]
+
+
+def test_lock_permission_error_is_raised_at_once_on_posix(cache, tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "WINDOWS", False)
+    fake = failing(os.open, is_lock)  # an unwritable cache directory: waiting cannot help
+    monkeypatch.setattr(launcher.os, "open", fake)
+    started = time.monotonic()
+    with pytest.raises(PermissionError):
+        launcher.register_server(tmp_path, 8000, "tok")
+    assert fake.calls["failed"] == 1 and time.monotonic() - started < launcher.LOCK_WAIT
+
+
+def test_lock_that_cannot_be_taken_names_the_cause(cache, tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "WINDOWS", True)
+    monkeypatch.setattr(launcher, "LOCK_WAIT", 0.1)
+    monkeypatch.setattr(launcher.os, "open", failing(os.open, is_lock))
+    with pytest.raises(TimeoutError, match=r"servers\.json\.lock could not be taken: .*Permission denied") as raised:
+        launcher.register_server(tmp_path, 8000, "tok")
+    assert isinstance(raised.value.__cause__, PermissionError)
+
+
+def test_stale_lock_that_resists_deletion_is_broken(cache, tmp_path, monkeypatch):
+    cache.mkdir(parents=True)
+    lock = launcher.registry_path().with_name("servers.json.lock")
+    lock.write_text("")
+    old = time.time() - 60
+    os.utime(lock, (old, old))
+    fake = failing(Path.unlink, is_lock, times=1)  # Windows: another process still has it open
+    monkeypatch.setattr(launcher.Path, "unlink", fake)
+    launcher.register_server(tmp_path, 8000, "tok")
+    assert fake.calls["failed"] == 1
+    assert str(tmp_path) in launcher.read_registry()["servers"]
+
+
+def test_stale_lock_that_cannot_be_deleted_times_out_with_the_cause(cache, tmp_path, monkeypatch):
+    cache.mkdir(parents=True)
+    lock = launcher.registry_path().with_name("servers.json.lock")
+    lock.write_text("")
+    old = time.time() - 60
+    os.utime(lock, (old, old))
+    monkeypatch.setattr(launcher, "LOCK_WAIT", 0.1)
+    monkeypatch.setattr(launcher.Path, "unlink", failing(Path.unlink, is_lock))
+    outcome = {}
+
+    def register():
+        try:
+            launcher.register_server(tmp_path, 8000, "tok")
+        except Exception as error:  # noqa: BLE001 - checked below
+            outcome["error"] = error
+
+    thread = threading.Thread(target=register, daemon=True)  # a lock loop that ignores the deadline would never end
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "taking the lock ignored LOCK_WAIT"
+    error = outcome.get("error")
+    assert isinstance(error, TimeoutError) and isinstance(error.__cause__, PermissionError)
+    assert "servers.json.lock could not be taken" in str(error) and "Permission denied" in str(error)
+
+
+def test_replace_is_retried_on_windows(cache, tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "WINDOWS", True)
+    fake = failing(os.replace, lambda source, target: True, times=2)  # a reader has servers.json open
+    monkeypatch.setattr(launcher.os, "replace", fake)
+    launcher.register_server(tmp_path, 8000, "tok")
+    assert fake.calls["failed"] == 2
+    assert str(tmp_path) in launcher.read_registry()["servers"]
+    assert list(cache.glob("*.tmp")) == []
+
+
+def test_failed_replace_leaves_no_temporary_file(cache, tmp_path, monkeypatch):
+    launcher.register_server(tmp_path / "a", 8000, "a")
+    monkeypatch.setattr(launcher, "WINDOWS", True)
+    monkeypatch.setattr(launcher, "IO_ATTEMPTS", 3)
+    monkeypatch.setattr(launcher.os, "replace", failing(os.replace, lambda source, target: True))
+    with pytest.raises(PermissionError):
+        launcher.register_server(tmp_path / "b", 8001, "b")
+    assert list(cache.glob("*.tmp")) == []
+    assert registry_on_disk() == {str(tmp_path / "a")}
+
+
+def test_transient_read_error_under_the_lock_is_retried(cache, tmp_path, monkeypatch):
+    launcher.register_server(tmp_path / "a", 8000, "a")
+    monkeypatch.setattr(launcher, "WINDOWS", True)
+    fake = failing(Path.read_text, is_registry, times=2)
+    monkeypatch.setattr(launcher.Path, "read_text", fake)
+    launcher.register_server(tmp_path / "b", 8001, "b")
+    assert fake.calls["failed"] == 2
+    assert registry_on_disk() == {str(tmp_path / "a"), str(tmp_path / "b")}
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_unreadable_registry_is_not_overwritten(cache, tmp_path, monkeypatch, windows):
+    launcher.register_server(tmp_path / "a", 8000, "a")
+    monkeypatch.setattr(launcher, "WINDOWS", windows)
+    monkeypatch.setattr(launcher, "IO_ATTEMPTS", 3)
+    monkeypatch.setattr(launcher.Path, "read_text", failing(Path.read_text, is_registry))
+    with pytest.raises(PermissionError):
+        launcher.register_server(tmp_path / "b", 8001, "b")
+    assert launcher.read_registry()["servers"] == {}  # a lock-free read stays lenient
+    assert registry_on_disk() == {str(tmp_path / "a")}
+    assert not launcher.registry_path().with_name("servers.json.lock").exists()
+
+
+def test_corrupt_registry_is_replaced(cache, tmp_path):
+    cache.mkdir(parents=True)
+    launcher.registry_path().write_text("{not json", encoding="utf-8")
+    assert launcher.read_registry()["servers"] == {}
+    launcher.register_server(tmp_path, 8000, "tok")
+    assert set(launcher.read_registry()["servers"]) == {str(tmp_path)}
+
+
 # --- serve ------------------------------------------------------------------------------------------
 
 

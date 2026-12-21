@@ -31,6 +31,9 @@ RECORD_GRACE = 5.0  # seconds a new server that answers is given to write its re
 PROBE_TIMEOUT = 1.0
 LOCK_WAIT = 2.0
 LOCK_STALE = 10.0
+IO_ATTEMPTS = 20  # tries for a registry read or replace that Windows refuses while another process has the file open
+IO_DELAY = 0.025  # seconds between those tries
+WINDOWS = sys.platform == "win32"  # where PermissionError on the registry files is usually transient
 TOKEN_HEADER = "X-Kicadspice-Token"
 PROJECT_SUFFIX = ".kicad_pro"
 SCHEMATIC_SUFFIX = ".kicad_sch"
@@ -65,10 +68,33 @@ def log_path(root: Path) -> Path:
     return cache_dir() / "logs" / f"server-{digest}.log"
 
 
-def _read(path: Path) -> dict[str, Any]:
+def _retrying(action: Callable[[], Any]) -> Any:
+    """Run ``action``, retrying a ``PermissionError`` on Windows (a file briefly held open by another process)."""
+    for _ in range(IO_ATTEMPTS - 1):
+        try:
+            return action()
+        except PermissionError:
+            if not WINDOWS:
+                raise
+            time.sleep(IO_DELAY)
+    return action()  # the last try: its error is raised
+
+
+def _read(path: Path, strict: bool = False) -> dict[str, Any]:
+    """The registry's data. A missing file, or one that is not valid JSON, is an empty registry.
+
+    Any other read error is retried (on Windows) and then raised when ``strict`` (an update must not
+    overwrite records it could not read), or gives an empty registry otherwise.
+    """
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(_retrying(lambda: path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        data = {}
+    except ValueError:
+        data = {}  # writes are atomic, so this is outside damage; its records cannot be recovered
+    except OSError:
+        if strict:
+            raise
         data = {}
     if not isinstance(data, dict):
         data = {}
@@ -81,44 +107,67 @@ def _read(path: Path) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def _locked(path: Path) -> Iterator[None]:
-    """Hold the registry's lock file (created exclusively); break one older than ``LOCK_STALE``."""
+    """Hold the registry's lock file (created exclusively); break one older than ``LOCK_STALE``.
+
+    On Windows, creating the lock while another holder is deleting it fails with ``PermissionError``;
+    that is waited out like a held lock. On POSIX it means the cache directory is not writable, so it
+    is raised at once.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_name(path.name + ".lock")
     deadline = time.monotonic() + LOCK_WAIT
+    cause: OSError | None = None
     while True:
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             break
         except FileExistsError:
+            cause = None
             try:
                 if time.time() - lock.stat().st_mtime > LOCK_STALE:
                     lock.unlink()
                     continue
-            except OSError:
+            except FileNotFoundError:
                 continue  # released between the failed create and the stat
-            if time.monotonic() > deadline:
+            except OSError as error:
+                cause = error  # e.g. Windows refusing to delete a stale lock another process has open
+        except PermissionError as error:
+            if not WINDOWS:
+                raise
+            cause = error  # the lock is being deleted by its holder
+        if time.monotonic() > deadline:
+            if cause is None:
                 raise TimeoutError(f"The registry lock {lock} is held by another process.")
-            time.sleep(0.02)
+            raise TimeoutError(f"The registry lock {lock} could not be taken: {cause}") from cause
+        time.sleep(0.02)
     try:
         yield
     finally:
         with contextlib.suppress(OSError):
-            lock.unlink()
+            _retrying(lock.unlink)
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)  # holds stop tokens: user-only on POSIX
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2)
-    os.replace(temporary, path)
+    try:
+        fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)  # holds stop tokens: user-only on POSIX
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        _retrying(lambda: os.replace(temporary, path))  # Windows refuses while a reader has the registry open
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temporary.unlink()
+        raise
 
 
 def update_registry(change: Callable[[dict[str, Any]], None]) -> None:
-    """Apply ``change`` to the registry's data, reading and writing under the lock."""
+    """Apply ``change`` to the registry's data, reading and writing under the lock.
+
+    Raises ``OSError`` (writing nothing) when the lock cannot be taken or the registry cannot be read.
+    """
     path = registry_path()
     with _locked(path):
-        data = _read(path)
+        data = _read(path, strict=True)
         change(data)
         _write(path, data)
 
