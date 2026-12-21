@@ -186,9 +186,6 @@ def test_save_conflict_and_explicit_overwrite(root):
     external = json.loads(config_file(root).read_text())
     external["description"] = "external edit"
     config_file(root).write_text(json.dumps(external))
-    # Guarantee a different mtime even on coarse-grained filesystems.
-    stat = config_file(root).stat()
-    os.utime(config_file(root), ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     with pytest.raises(projects.Conflict):
         projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     assert json.loads(config_file(root).read_text())["description"] == "external edit"
@@ -200,6 +197,57 @@ def test_save_returns_new_version_usable_for_next_save(root):
     loaded = projects.load_project_config(root, DIVIDER)
     saved = projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     projects.save_project_config(root, DIVIDER, loaded["config"], saved["version"])
+
+
+def _restore_mtime(path: Path, stat: os.stat_result) -> None:
+    """Give ``path`` the times in ``stat``, as when two writes land within one step of the file clock."""
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
+def _renamed(config: dict, name: str) -> dict:
+    changed = json.loads(json.dumps(config))
+    changed["studies"][0]["name"] = name
+    return changed
+
+
+def test_stale_save_within_one_file_time_step_is_refused(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    before = config_file(root).stat()
+    external = json.loads(config_file(root).read_text())
+    external["description"] = "external edit"
+    config_file(root).write_text(json.dumps(external))
+    _restore_mtime(config_file(root), before)
+    assert config_file(root).stat().st_mtime_ns == before.st_mtime_ns
+    assert projects.version_of(config_file(root)) != loaded["version"]
+    with pytest.raises(projects.Conflict):
+        projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    assert json.loads(config_file(root).read_text())["description"] == "external edit"
+    projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"], overwrite=True)
+    assert json.loads(config_file(root).read_text()) == loaded["config"]
+
+
+def test_two_saves_within_one_file_time_step_get_different_versions(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    first = projects.save_project_config(root, DIVIDER, _renamed(loaded["config"], "first"), loaded["version"])
+    stamp = config_file(root).stat()
+    second = projects.save_project_config(root, DIVIDER, _renamed(loaded["config"], "second"), first["version"])
+    _restore_mtime(config_file(root), stamp)
+    assert second["version"] != first["version"]
+    assert projects.version_of(config_file(root)) == second["version"]
+    with pytest.raises(projects.Conflict):
+        projects.save_project_config(root, DIVIDER, loaded["config"], first["version"])
+    projects.save_project_config(root, DIVIDER, _renamed(loaded["config"], "third"), second["version"])
+
+
+def test_same_bytes_keep_the_version(root):
+    loaded = projects.load_project_config(root, DIVIDER)
+    saved = projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
+    again = projects.save_project_config(root, DIVIDER, loaded["config"], saved["version"])
+    assert again["version"] == saved["version"]
+    stamp = config_file(root).stat()
+    os.utime(config_file(root), ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 5_000_000_000))  # a touch
+    assert projects.version_of(config_file(root)) == saved["version"]
+    assert projects.load_project_config(root, DIVIDER)["version"] == saved["version"]
 
 
 def test_save_writes_four_space_indent(root):

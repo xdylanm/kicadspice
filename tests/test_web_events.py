@@ -151,11 +151,15 @@ def test_watcher_tick_sees_a_rewritten_file(tmp_path):
     hub._pages[P1].queue = object()
     hub.check()
     assert seen == []
+    stamp = config.stat()
     config.write_text("{ }")
-    os.utime(config, ns=(1, 1_234_567_890_000_000_000))
+    os.utime(config, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))  # both writes within one file-clock step
     hub.check()
     hub.check()
     assert len(seen) == 1 and '"origin": null' in seen[0]
+    os.utime(config, ns=(1, 1_234_567_890_000_000_000))  # a touch: same content, new mtime
+    hub.check()
+    assert len(seen) == 1
 
 
 # --- the endpoints ----------------------------------------------------------------------------------
@@ -254,18 +258,6 @@ def _save(http, path, loaded, page=None, **extra):
     return http.put("/api/projects/config", params={"path": path}, json={"config": loaded["config"], "version": loaded["version"], **extra}, headers=headers)
 
 
-def _clock_past(version):
-    """Wait until a write would get a later mtime than ``version`` (an mtime in ns).
-
-    File times come from a coarse clock (about 0.5 ms here on Windows, up to a 15.6 ms tick), so two saves
-    in quick succession can get the same mtime, and so the same version, and the second is not announced.
-    """
-    deadline = time.monotonic() + 2
-    while time.time_ns() < int(version) + 20_000_000:
-        assert time.monotonic() < deadline, f"the clock did not pass the file version {version}"
-        time.sleep(0.001)
-
-
 def test_stream_opens_with_hello(live):
     stream = live.stream("abc12345")
     assert stream.response.headers["content-type"].startswith("text/event-stream")
@@ -299,7 +291,25 @@ def _report_via(client, page, project, version, unsaved):
     assert client.put(f"/api/pages/{page}", json={"project": project, "version": version, "unsaved": unsaved}).status_code == 200
 
 
-def test_save_event_reaches_the_other_page_only(live):
+def _renamed(loaded, name):
+    config = json.loads(json.dumps(loaded["config"]))
+    config["studies"][0]["name"] = name
+    return {**loaded, "config": config}
+
+
+@pytest.fixture
+def pinned_mtime(monkeypatch):
+    """Every config write leaves the same mtime, as quick writes do on a coarse file clock (#126)."""
+    replace = projects._replace
+
+    def pinned(source, target):
+        replace(source, target)
+        os.utime(target, ns=(1, 1_234_567_890_000_000_000))
+
+    monkeypatch.setattr(projects, "_replace", pinned)
+
+
+def test_save_event_reaches_the_other_page_only(live, pinned_mtime):
     loaded = _config(live.http, DIVIDER)
     s1, s2, s3 = live.stream(P1), live.stream(P2), live.stream(P3)
     for s in (s1, s2, s3):
@@ -307,13 +317,13 @@ def test_save_event_reaches_the_other_page_only(live):
     _report(live.http, P1, DIVIDER, loaded["version"])
     _report(live.http, P2, DIVIDER, loaded["version"])
     _report(live.http, P3, RC, _config(live.http, RC)["version"])
-    saved = _save(live.http, DIVIDER, loaded, page=P1).json()
+    saved = _save(live.http, DIVIDER, _renamed(loaded, "first"), page=P1).json()
     assert saved["unsaved_pages"] == 0 and saved["version"] != loaded["version"]
     assert s2.next() == ("config", {"project": DIVIDER, "version": saved["version"], "origin": P1})
-    # The saver and the other project got nothing: the next event on either is a later one.
+    # The saver and the other project got nothing: the next event on either is a later one. The second
+    # write leaves the same mtime as the first, yet gets its own version and is announced.
     again = _config(live.http, DIVIDER)
-    _clock_past(again["version"])
-    saved2 = _save(live.http, DIVIDER, again).json()  # no page id
+    saved2 = _save(live.http, DIVIDER, _renamed(again, "second")).json()  # no page id
     assert saved2["version"] != again["version"]
     assert s1.next() == ("config", {"project": DIVIDER, "version": saved2["version"], "origin": None})
     assert s2.next()[1]["version"] == saved2["version"]
@@ -328,10 +338,11 @@ def test_unsaved_pages_in_save_response(live):
     loaded = _config(live.http, DIVIDER)
     _report(live.http, P1, DIVIDER, loaded["version"], unsaved=True)
     _report(live.http, P2, DIVIDER, loaded["version"])
-    assert _save(live.http, DIVIDER, loaded).json()["unsaved_pages"] == 1
+    # Each save changes the content: a save of the same bytes keeps the version and is not announced.
+    assert _save(live.http, DIVIDER, _renamed(loaded, "first")).json()["unsaved_pages"] == 1
     loaded = _config(live.http, DIVIDER)
     _report(live.http, P1, DIVIDER, loaded["version"], unsaved=True)
-    assert _save(live.http, DIVIDER, loaded, page=P1).json()["unsaved_pages"] == 0  # the saver is not counted
+    assert _save(live.http, DIVIDER, _renamed(loaded, "second"), page=P1).json()["unsaved_pages"] == 0  # the saver is not counted
 
 
 def test_outside_edit_is_sent_within_two_seconds(live, root):

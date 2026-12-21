@@ -91,9 +91,10 @@ have none:
 "values": {"R1": "{n*R_base}", "R2": "{m*R_base}"}
 ```
 
-`version` is an opaque token (the config file's mtime in nanoseconds); send
-back the one you last received. `config` returns a study's list-form `probes` as
-`{"voltage": [...], "current": []}` without changing the file. `run` executes the study as saved on disk.
+`version` is an opaque token that identifies the config file's content (writing
+the same bytes again keeps it); send back the one you last received. `config`
+returns a study's list-form `probes` as `{"voltage": [...], "current": []}`
+without changing the file. `run` executes the study as saved on disk.
 
 A `tran` run writes no CSV files. The server keeps its data in memory as the
 study's latest result (a new run of the study discards the previous one; all results
@@ -202,7 +203,7 @@ event: hello
 data: {"page_id": "k3j9x0w2m1q8z7ab"}
 
 event: config
-data: {"project": "amp/amp.kicad_sch", "version": "1760000000123456789", "origin": null}
+data: {"project": "amp/amp.kicad_sch", "version": "3f2a9c0d81b4e7a6", "origin": null}
 
 event: result
 data: {"project": "amp/amp.kicad_sch", "study": "bode", "run_id": "7d01…", "origin": "q8z7abk3j9x0w2m1"}
@@ -225,11 +226,11 @@ version it holds, `null` while the project has no config, so the page is sent a
 with `DELETE` or, from `pagehide`, `POST /api/pages/{page_id}/close`. A page
 that has had no stream and no report for 150 seconds is dropped (a hidden
 tab keeps reporting every minute, so only a page that is gone goes silent that long). A page that
-reports a version older than the file's is sent a `config` event at once.
+reports a version that differs from the file's is sent a `config` event at once.
 
 ```
 curl -s -X PUT localhost:8000/api/pages/k3j9x0w2m1q8z7ab -H 'Content-Type: application/json' \
-  -d '{"project": "amp/amp.kicad_sch", "version": "1760000000123456789", "unsaved": false}'
+  -d '{"project": "amp/amp.kicad_sch", "version": "3f2a9c0d81b4e7a6", "unsaved": false}'
 curl -s localhost:8000/api/pages
 curl -s -N 'localhost:8000/api/events?page=k3j9x0w2m1q8z7ab'
 ```
