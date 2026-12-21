@@ -24,5 +24,5 @@ When `ui_action` finds no page record that shows the project, the MCP server SHA
 - **THEN** `ui_action` opens a browser tab on the project's deep link using the desktop session's variables, and the summary begins "opened a browser"
 
 #### Scenario: Browser cannot be opened
-- **WHEN** no page shows the project and no desktop session can be found
+- **WHEN** no page shows the project, no desktop session can be found and no other browser can be opened
 - **THEN** `ui_action` answers at once with a summary that says it could not open a browser because no desktop session was found, and gives the URL to open

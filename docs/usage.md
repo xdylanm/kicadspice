@@ -1663,7 +1663,9 @@ names. The messages are:
   (by an app such as Claude, a service or a cron job) takes them from the user's
   session (`systemctl --user show-environment`) and opens the URL with
   `xdg-open`; "no desktop session was found" means that session has no display
-  either. Over SSH no browser is opened on the remote desktop.
+  either. A set `BROWSER` is used as it is, without that lookup. Over SSH no
+  browser is opened on the remote desktop; with X forwarding (`DISPLAY` set)
+  the browser opens through the forwarded display, as before.
 
 ## Driving kicadspice from an agent (`kicadspice mcp`)
 

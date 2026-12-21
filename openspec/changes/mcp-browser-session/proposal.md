@@ -4,8 +4,8 @@
 
 ## What Changes
 
-- On Linux, when the process has neither `DISPLAY` nor `WAYLAND_DISPLAY` and is not in an SSH session, opening a browser recovers the user's desktop session variables (from the user's systemd session environment, falling back to the standard per-user runtime directory and session bus socket) and opens the URL with the desktop's opener using them. Only session-display variables are taken, a variable that is already set is never replaced, and the process's own environment is not changed.
-- Processes that already have a display, macOS, Windows and SSH sessions open the browser as before.
+- On Linux, when the process has neither `DISPLAY` nor `WAYLAND_DISPLAY`, has no `BROWSER` set and is not in an SSH session, opening a browser recovers the user's desktop session variables (from the user's systemd session environment, falling back to the standard per-user runtime directory and session bus socket) and opens the URL with the desktop's opener using them. Only session-display variables are taken, a variable that is already set is never replaced, and the process's own environment is not changed.
+- Processes that already have a display or a `BROWSER` setting, macOS, Windows and SSH sessions open the browser as before, and so does a process for which recovery finds no display.
 - When no browser can be opened, the message (the `ui_action` summary and the `kicadspice ui` diagnostic) says why, for example that no desktop session was found, and still gives the URL.
 - `kicadspice ui` uses the same opener, so it also opens the browser when started from an environment without the session variables (a cron job, a service, another app's launcher).
 
