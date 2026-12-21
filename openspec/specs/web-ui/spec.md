@@ -1480,7 +1480,11 @@ The netlist the UI checks and exports SHALL be the selected study's: the netlist
 - for `missing`: "No netlist yet", and, when an old netlist exists beside the schematic, a message naming it and saying netlists now live in `_spice/`: export again or move it there;
 - for `stale`: "The schematic was saved after the netlist was exported".
 
-While kicad-cli is unavailable, the button SHALL be disabled, its tooltip and the banner SHALL give the reason and mention `KICAD_CLI`, and the banner SHALL still tell the user to export from KiCad, saving the netlist as the file the status names (in `_spice/`).
+The server SHALL learn whether kicad-cli is available by running `kicad-cli version` in the background, with a timeout of 20 seconds, and SHALL run at most one such check at a time. It SHALL start the first check when it starts, and another when the last answer is older than about a minute. A status request SHALL NOT start a second check while one runs, and SHALL NOT wait for a check, except that a request made while no answer is known yet MAY wait for the running check for at most about a second. Until a check has answered, and after a check timed out, the status SHALL report kicad-cli as **checking**: not available (`available` false, so a client that reads only `available` sees it as before), marked as checking, with a reason saying kicad-cli is starting or slow to respond and is being checked again. A timed-out check SHALL NOT be remembered as unavailable: the next status request SHALL start a new check. When a check times out after kicad-cli was known to be available, the status SHALL keep reporting it available. kicad-cli that cannot be found or started, or whose `version` exits with a non-zero status, SHALL be reported unavailable, and that answer SHALL be kept for about a minute as before.
+
+An export SHALL go ahead whatever the last answer was, using its own timeout. A successful export SHALL record kicad-cli as available, and an export that fails because kicad-cli cannot be found SHALL record it as unavailable, so the status reflects it at once.
+
+While kicad-cli is unavailable, the button SHALL be disabled, its tooltip and the banner SHALL give the reason and mention `KICAD_CLI`, and the banner SHALL still tell the user to export from KiCad, saving the netlist as the file the status names (in `_spice/`). While kicad-cli is checking, the button SHALL stay enabled, its tooltip SHALL say kicad-cli is being checked, and the banner SHALL say "Checking kicad-cli…" instead of the unavailable message, keeping its Export netlist action; the UI SHALL keep re-checking the status at its usual interval, and SHALL show the available or unavailable state once a check answers, without a page reload.
 
 The UI SHALL re-check the status about every 5 seconds while the page is visible, when the window regains focus, and when the selected study or its sheet changes, so that saving the schematic in KiCad flags the netlist without a page reload. It SHALL stop checking while the page is hidden. While an export runs, the button SHALL show progress and SHALL NOT accept another click. After a successful export, the UI SHALL reload the netlist's nets and components for the pickers, and clear the banner. After a failed export, it SHALL show the error. The UI SHALL NOT export automatically, and SHALL NOT change the config or any unsaved edits.
 
@@ -1499,6 +1503,22 @@ The UI SHALL re-check the status about every 5 seconds while the page is visible
 #### Scenario: kicad-cli not installed
 - **WHEN** kicad-cli cannot be found and a project is open
 - **THEN** the Export netlist button is disabled with a tooltip naming `KICAD_CLI`, and a stale or missing netlist banner still tells the user to export from KiCad
+
+#### Scenario: kicad-cli slow to start
+- **WHEN** the server has just started and `kicad-cli version` takes 10 seconds to answer the first time, and a page with a stale netlist polls the status
+- **THEN** the status reports kicad-cli as checking (`available` false, `checking` true, with a reason), the banner says "Checking kicad-cli…", the Export netlist button is enabled, and once the check answers the status reports kicad-cli available with its version, without a page reload
+
+#### Scenario: Version check times out
+- **WHEN** `kicad-cli version` does not answer within 20 seconds
+- **THEN** the status reports kicad-cli as checking, not unavailable, and the next status request starts a new check
+
+#### Scenario: Export while checking
+- **WHEN** kicad-cli is checking and the user (or the MCP `export_netlist` tool) exports the netlist
+- **THEN** the export runs and succeeds, and the returned status reports kicad-cli as available
+
+#### Scenario: One check at a time
+- **WHEN** several status requests arrive while a check is running
+- **THEN** none of them starts another `kicad-cli version`, and none waits more than about a second
 
 #### Scenario: Export fails
 - **WHEN** kicad-cli fails on the schematic
