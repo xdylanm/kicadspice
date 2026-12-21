@@ -96,8 +96,10 @@ def test_waiting_for_a_new_page(live):
     def open_later():
         time.sleep(1.0)
         FakePage(live, P1, DIVIDER, answer=lambda n, d: {"status": "applied", "message": "late", "tile": "t5"})
-    threading.Thread(target=open_later, daemon=True).start()
+    opener = threading.Thread(target=open_later, daemon=True)
+    opener.start()
     body = post(live, "add_tile", study="s", wait_for_page=10, params={"traces": [{"probe": "/out"}]}).json()
+    opener.join(5)
     assert [(e["page_id"], e["status"], e.get("tile")) for e in body["pages"]] == [(P1, "applied", "t5")]
 
 
