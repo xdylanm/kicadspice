@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from tests.test_web_events import DIVIDER, RC, LiveServer, _config, _report, root  # noqa: F401
+from tests.test_web_events import DIVIDER, RC, LiveServer, _config, _report, _waiting_for_a_page, root  # noqa: F401
 
 P1, P2, P3 = "page0001", "page0002", "page0003"
 
@@ -99,7 +99,8 @@ def test_waiting_for_a_new_page(live):
     opener = threading.Thread(target=open_later, daemon=True)
     opener.start()
     body = post(live, "add_tile", study="s", wait_for_page=10, params={"traces": [{"probe": "/out"}]}).json()
-    opener.join(5)
+    opener.join(10)  # it reports the page once more after answering; let it finish before the server stops
+    assert not opener.is_alive()
     assert [(e["page_id"], e["status"], e.get("tile")) for e in body["pages"]] == [(P1, "applied", "t5")]
 
 
@@ -174,9 +175,13 @@ def test_foreign_origin_is_refused(live):
 
 def test_shutdown_with_a_waiting_request_is_prompt(live):
     done = []
-    threading.Thread(target=lambda: done.append(post(live, "select_study", study="s", wait_for_page=30)), daemon=True).start()
-    time.sleep(0.5)
+    waiting = _waiting_for_a_page(live.app.state.events)
+    client = threading.Thread(target=lambda: done.append(post(live, "select_study", study="s", wait_for_page=30)), daemon=True)
+    client.start()
+    assert waiting.wait(5)
     began = time.monotonic()
     live.server.should_exit = True
     live.thread.join(5)
     assert not live.thread.is_alive() and time.monotonic() - began < 5
+    client.join(5)  # the waiting request is answered before the server stops
+    assert not client.is_alive() and done[0].status_code == 200

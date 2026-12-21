@@ -37,12 +37,13 @@ class Rig:
         self.loop = asyncio.new_event_loop()
         self.queues = {}
 
-    def open(self, page, project=A, version="1", unsaved=False):
+    def open(self, page, project=A, version="1", unsaved=False, drain=True):
+        """Attach a stream for the page and report its project; with ``drain``, take and return what that delivered."""
         queue = asyncio.Queue()
         self.queues[page] = queue
         self.loop.run_until_complete(self._attach(page, queue))
         self.hub.report(page, project, version, unsaved)
-        return self.drain(page)
+        return self.drain(page) if drain else []
 
     async def _attach(self, page, queue):
         self.queued = self.hub.attach(page, queue)
@@ -253,6 +254,18 @@ def _save(http, path, loaded, page=None, **extra):
     return http.put("/api/projects/config", params={"path": path}, json={"config": loaded["config"], "version": loaded["version"], **extra}, headers=headers)
 
 
+def _clock_past(version):
+    """Wait until a write would get a later mtime than ``version`` (an mtime in ns).
+
+    File times come from a coarse clock (about 0.5 ms here on Windows, up to a 15.6 ms tick), so two saves
+    in quick succession can get the same mtime, and so the same version, and the second is not announced.
+    """
+    deadline = time.monotonic() + 2
+    while time.time_ns() < int(version) + 20_000_000:
+        assert time.monotonic() < deadline, f"the clock did not pass the file version {version}"
+        time.sleep(0.001)
+
+
 def test_stream_opens_with_hello(live):
     stream = live.stream("abc12345")
     assert stream.response.headers["content-type"].startswith("text/event-stream")
@@ -299,7 +312,9 @@ def test_save_event_reaches_the_other_page_only(live):
     assert s2.next() == ("config", {"project": DIVIDER, "version": saved["version"], "origin": P1})
     # The saver and the other project got nothing: the next event on either is a later one.
     again = _config(live.http, DIVIDER)
+    _clock_past(again["version"])
     saved2 = _save(live.http, DIVIDER, again).json()  # no page id
+    assert saved2["version"] != again["version"]
     assert s1.next() == ("config", {"project": DIVIDER, "version": saved2["version"], "origin": None})
     assert s2.next()[1]["version"] == saved2["version"]
     # P3 shows another project: a marker sent to it is the first thing on its stream.
@@ -489,6 +504,19 @@ def _ask(rig, call, *args, **kwargs):
     return thread, out
 
 
+def _waiting_for_a_page(hub):
+    """An event set once a request on ``hub`` starts waiting for a page to show its project."""
+    waiting = threading.Event()
+    wait_for_page = hub._wait_for_page
+
+    def wrapped(*args):
+        waiting.set()
+        return wait_for_page(*args)
+
+    hub._wait_for_page = wrapped
+    return waiting
+
+
 def _frames(rig, page, count=1, wait=3.0):
     got, end = [], time.monotonic() + wait
     while len(got) < count and time.monotonic() < end:
@@ -603,17 +631,20 @@ def test_state_lists_background_pages_without_waiting(rig):
 
 
 def test_wait_for_a_page_and_close_releases_the_waiter(rig):
+    waiting = _waiting_for_a_page(rig.hub)
     thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", 20, timeout=3)
-    time.sleep(0.2)
-    # The waiting action can land during open's own drain, so look there first.
-    seen = [f for f in rig.open(P1) if f[0] == "action"] or _frames(rig, P1)
-    request = seen[0][1]["id"]
+    assert waiting.wait(3)
+    rig.open(P1, drain=False)  # the action may arrive as soon as the page reports, before a drain
+    first = _frames(rig, P1)[0]
+    assert first[0] == "action", first
+    request = first[1]["id"]
     rig.hub.reply(request, P1, {"status": "applied"})
     thread.join(3)
     assert out["pages"][0]["status"] == "applied"
     rig.hub.forget(P1)
+    waiting.clear()
     thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", 20, timeout=3)
-    time.sleep(0.2)
+    assert waiting.wait(3)
     began = time.monotonic()
     rig.hub.close()
     thread.join(3)

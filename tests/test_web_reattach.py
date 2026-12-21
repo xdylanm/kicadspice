@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from kicadspice.web import runs
-from tests.support import needs_sim
+from tests.support import needs_sim, run_node
 from tests.test_web_sweep_runs import (  # noqa: F401 - fixtures
     DIVIDER,
     DIVIDER_SWEEP,
@@ -144,7 +144,6 @@ def test_results_for_unknown_and_unrun_projects(client):
 
 def test_canonical_ignores_key_order(tmp_path):
     import json
-    import subprocess
     from pathlib import Path
 
     static = Path(__file__).parent.parent / "src" / "kicadspice" / "web" / "static"
@@ -157,7 +156,7 @@ const c = { ...b, sweep: [{ values: ["1k", "3k"], targets: [{ field: "value", re
 const d = { ...a, sweep: [{ targets: [{ ref: "R1", field: "value" }], values: ["2k", "1k"] }] };
 console.log(JSON.stringify([canonical(a) === canonical(b), canonical(a) === canonical(c), canonical(a) === canonical(d)]));
 """)
-    result = subprocess.run(["node", str(script), (static / "workspace.js").as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, (static / "workspace.js").as_uri())
     assert json.loads(result.stdout) == [True, False, False]  # key order ignored; values and array order count
 
 

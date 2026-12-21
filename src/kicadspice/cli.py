@@ -1045,16 +1045,19 @@ def serve(root: str, port: int) -> int:
     atexit.register(unregister)  # backstop for an exit that skips the finally below
     print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {resolved})", flush=True)
     threading.Thread(target=register_when_bound, daemon=True).start()
-    # uvicorn re-raises SIGTERM with the previous handler once it has shut down; make that a normal exit
-    # so the registry record is removed (a default-handled SIGTERM would end the process without cleanup).
-    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)) if hasattr(signal, "SIGTERM") else None
+    # uvicorn re-raises SIGTERM (and Ctrl+Break's SIGBREAK on Windows) with the previous handler once it has
+    # shut down; make that a normal exit (status 128 + signal) so the registry record is removed. A
+    # default-handled signal would end the process without cleanup.
+    signals = [getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
+    previous = {sig: signal.signal(sig, lambda signum, _: sys.exit(128 + signum)) for sig in signals}
     try:
         server.run()
     except KeyboardInterrupt:
         pass  # Ctrl+C: uvicorn has already shut down; end quietly, as `uvicorn.run` did
     finally:
-        if previous is not None:
-            signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            if handler is not None:  # None: a handler not set from Python, which cannot be put back
+                signal.signal(sig, handler)
         finished.set()
         unregister()
         atexit.unregister(unregister)

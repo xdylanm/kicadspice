@@ -6,10 +6,11 @@ would otherwise pass the suite and only fail at runtime.
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.support import run_node
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "kicadspice" / "web" / "static"
 SCRIPT = Path(__file__).with_name("compile_templates.mjs")
@@ -27,7 +28,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 
 def _compile(static):
-    result = subprocess.run(["node", str(SCRIPT), str(static)], capture_output=True, text=True, check=True)
+    result = run_node(SCRIPT, static)
     return json.loads(result.stdout)
 
 

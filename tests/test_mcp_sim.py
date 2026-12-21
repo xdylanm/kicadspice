@@ -4,6 +4,7 @@ import csv
 import json
 import math
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -55,7 +56,7 @@ def test_tran_run_writes_a_csv_and_measures(root):
         error, result = env.call("run_study", study_id="step_r1", nominal=True)
         assert not error and result["x"]["unit"] == "s" and "sweep" not in result
         assert result["data_file"]["columns"] == ["time", "/out"]
-        assert result["data_file"]["path"].endswith("rc_lowpass/_spice/data/step-response-vs-r1_tran_step_r1.csv")
+        assert Path(result["data_file"]["path"]).parts[-4:] == ("rc_lowpass", "_spice", "data", "step-response-vs-r1_tran_step_r1.csv")
         assert header(result["data_file"]["path"]) == ["time", "/out"]
         assert not has_long_list(result, 3)
         error, measured = env.call("measure", run_id=result["run_id"], probe="/out", times=[5e-4], gate={"t0": 0, "t1": 1e-3})
@@ -144,7 +145,7 @@ def test_sweep_writes_files_and_measures_a_point(root):
         error, result = env.call("run_status", run_id=started["run_id"], wait_seconds=60)
         assert not error and result["state"] == "done" and result["sweep"]["total"] == 3 and result["sweep"]["done"] == 3
         assert result["sweep"]["columns"] == {"R1": ["1k", "2k", "4k"]}
-        names = sorted(f["path"].rsplit("/", 1)[1] for f in result["data_files"])
+        names = sorted(Path(f["path"]).name for f in result["data_files"])
         assert names == ["step-response-vs-r1_tran.parquet", "step-response-vs-r1_tran.sweep.json"]
         folder = root / "rc_lowpass" / "_spice" / "data"
         assert all((folder / name).is_file() for name in names)

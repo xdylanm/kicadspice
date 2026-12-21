@@ -2,13 +2,13 @@
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from kicadspice import sweep
 from kicadspice.web import projects
+from tests.support import run_node
 
 STATIC = Path(projects.__file__).parent / "static"
 needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
@@ -18,7 +18,7 @@ def _run(tmp_path, body, module="sweep.js"):
     """Run `body` (JS, with `m` = the module) under Node and return what it prints as JSON."""
     script = tmp_path / "t.mjs"
     script.write_text("const m = await import(process.argv[2]);\n" + body)
-    result = subprocess.run(["node", str(script), (STATIC / module).as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, (STATIC / module).as_uri())
     return json.loads(result.stdout)
 
 
@@ -461,8 +461,7 @@ def test_label_edit_saves_with_other_fields_unchanged(tmp_path):
     script.write_text(
         "const m = await import(process.argv[2]);\nconst s = JSON.parse(process.argv[3]);\n"
         'm.setTargetLabel(s[0].targets[0], "  Top resistor "); console.log(JSON.stringify(s));\n')
-    run = subprocess.run(["node", str(script), (STATIC / "sweep.js").as_uri(), json.dumps(before)],
-                         capture_output=True, text=True, check=True)
+    run = run_node(script, (STATIC / "sweep.js").as_uri(), json.dumps(before))
     loaded["config"]["studies"][0]["sweep"] = json.loads(run.stdout)
     projects.save_project_config(root, path, loaded["config"], loaded["version"])
     saved = projects.load_project_config(root, path)["config"]["studies"][0]["sweep"]

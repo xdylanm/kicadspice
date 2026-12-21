@@ -14,7 +14,7 @@ import pytest
 from kicadspice import mcp_results, mcp_server
 from kicadspice.mcp_server import ApiError, ServerLink
 from tests.mcp_support import call, copy_assets, list_tool_names, make_env
-from tests.support import fake_kicad_cli
+from tests.support import fake_kicad_cli, symlink_or_skip
 
 DIVIDER = "basic_R_divider/basic_R_divider.kicad_sch"
 RC = "rc_lowpass/rc_lowpass.kicad_sch"
@@ -218,7 +218,7 @@ def test_get_config_directory_in_place_of_the_config_stays_an_error(root, env):
 def test_get_config_dangling_config_symlink_has_no_config(root, env):
     config = root / "basic_R_divider" / "basic_R_divider.json"
     config.unlink()
-    config.symlink_to(root / "missing.json")
+    symlink_or_skip(config, root / "missing.json")
     error, result = env.call("get_config")
     assert not error and result["has_config"] is False
 
@@ -228,7 +228,7 @@ def test_schematic_inside(tmp_path):
     (root / "a").mkdir(parents=True)
     (root / "a" / "a.kicad_sch").write_text("(kicad_sch)")
     (tmp_path / "out.kicad_sch").write_text("(kicad_sch)")
-    (root / "link.kicad_sch").symlink_to(tmp_path / "out.kicad_sch")
+    symlink_or_skip(root / "link.kicad_sch", tmp_path / "out.kicad_sch")
     assert mcp_server.schematic_inside(root, "a/a.kicad_sch") == (root / "a" / "a.kicad_sch").resolve()
     assert mcp_server.schematic_inside(root, "../out.kicad_sch") is None
     assert mcp_server.schematic_inside(root, "link.kicad_sch") is None

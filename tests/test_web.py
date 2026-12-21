@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from kicadspice import cli
 from kicadspice.web import projects
 from kicadspice.web.server import create_app
-from tests.support import needs_sim, symlink_or_skip
+from tests.support import needs_sim, run_node, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
 needs_ngspice = pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
@@ -1397,7 +1397,6 @@ def test_blank_params_are_highlighted_and_left_out_of_saves():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 def test_without_blank_parameters_drops_only_ignorable_rows(tmp_path):
-    import subprocess
     editors = Path(projects.__file__).parent / "static" / "editors.js"
     script = tmp_path / "t.mjs"
     script.write_text(
@@ -1418,7 +1417,7 @@ def test_without_blank_parameters_drops_only_ignorable_rows(tmp_path):
         "const out = m.withoutBlankParameters(cfg);\n"
         "console.log(JSON.stringify({ out, unchanged: JSON.stringify(cfg) === before }));\n"
     )
-    result = subprocess.run(["node", str(script), editors.as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, editors.as_uri())
     data = json.loads(result.stdout)
     assert data["unchanged"]
     assert data["out"]["studies"] == [
@@ -1434,11 +1433,10 @@ def test_without_blank_parameters_drops_only_ignorable_rows(tmp_path):
 
 def _run_editors(tmp_path, body):
     """Run `body` (JS, with `m` = editors.js) under Node and return what it prints as JSON."""
-    import subprocess
     editors = Path(projects.__file__).parent / "static" / "editors.js"
     script = tmp_path / "t.mjs"
     script.write_text("const m = await import(process.argv[2]);\n" + body)
-    result = subprocess.run(["node", str(script), editors.as_uri()], capture_output=True, text=True, check=True)
+    result = run_node(script, editors.as_uri())
     return json.loads(result.stdout)
 
 
@@ -2063,8 +2061,6 @@ def test_run_study_without_sweep_has_no_notice(root):
 @needs_node
 def test_sweep_edited_in_ui_round_trips(client, root, tmp_path):
     """A sweep built with the editor's own edits saves through the API, and kicadspice run accepts it."""
-    import subprocess
-
     loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
     study = loaded["config"]["studies"][0]
     study["parameters"] = [{"ref": "R1", "value": "1k"}, {"ref": "R2", "value": "1k"}, {"param": "gain", "value": "2"}]
@@ -2083,7 +2079,7 @@ def test_sweep_edited_in_ui_round_trips(client, root, tmp_path):
         "console.log(JSON.stringify(s));\n"
     )
     sweep_js = Path(projects.__file__).parent / "static" / "sweep.js"
-    edited = json.loads(subprocess.run(["node", str(script), sweep_js.as_uri()], capture_output=True, text=True, check=True).stdout)
+    edited = json.loads(run_node(script, sweep_js.as_uri()).stdout)
     loaded["config"]["studies"][0] = edited
     saved = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": loaded["config"], "version": loaded["version"]})
     assert saved.status_code == 200, saved.text
