@@ -115,6 +115,28 @@ def _config_path(schematic: Path) -> Path:
     return schematic.with_suffix(".json")
 
 
+def _confined(path: Path, root: Path) -> Path:
+    """``path`` itself when it resolves inside ``root``; else a ``PathError`` naming it.
+
+    For a project file found from the schematic's path (its config, a netlist, the export target):
+    a symbolic link to a file outside the root must not be read, reported as present or missing, or
+    written through. A dangling link counts by where it points.
+    """
+    resolved_root = root.resolve()
+    if not path.resolve().is_relative_to(resolved_root):
+        try:
+            name = path.relative_to(resolved_root).as_posix()
+        except ValueError:
+            name = path.name
+        raise PathError(f"{name} resolves outside the project root.")
+    return path
+
+
+def _project_config(root: Path, schematic: Path) -> Path:
+    """The schematic's ``<name>.json``, refused when it resolves outside the root."""
+    return _confined(_config_path(schematic), root)
+
+
 def version_of(path: Path) -> str:
     """The file's version: a short SHA-256 hash of its bytes, not its mtime, so quick successive writes differ.
 
@@ -140,14 +162,14 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
     for schematic in sorted(resolved_root.rglob(f"*{SCHEMATIC_SUFFIX}")):
         if is_temporary_schematic(schematic) or not _inside_file(schematic, resolved_root):
             continue
-        has_config = schematic.with_suffix(".json").is_file()
+        has_config = _inside_file(_config_path(schematic), resolved_root)
         if not has_config and not _inside_file(schematic.with_suffix(".kicad_pro"), resolved_root):
             continue
         projects.append(
             {
                 "path": schematic.relative_to(resolved_root).as_posix(),
                 "has_config": has_config,
-                "has_netlist": sheet_netlist_path(schematic).is_file(),
+                "has_netlist": _inside_file(sheet_netlist_path(schematic), resolved_root),
             }
         )
     return projects
@@ -187,11 +209,11 @@ def _write_config(path: Path, config: dict[str, Any]) -> str:
 def create_config(root: Path, relative: str) -> dict[str, Any]:
     """Write ``<name>.json`` beside the schematic with one empty ``op`` study; never overwrites."""
     schematic = _schematic(root, relative)
-    config_path = _config_path(schematic)
+    config_path = _project_config(root, schematic)
     if config_path.exists():
         raise Conflict(f"{config_path.name} already exists.")
     study: dict[str, Any] = {"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}
-    if parameters := _starter_params(schematic):
+    if parameters := _starter_params(root, schematic):
         study["parameters"] = parameters
     config = {"project": schematic.stem, "studies": [study]}
     return {"config": config, "version": _write_config(config_path, config)}
@@ -199,7 +221,7 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
 
 def load_project_config(root: Path, relative: str) -> dict[str, Any]:
     """The project's config as parsed JSON, with its version token."""
-    config_path = _config_path(_schematic(root, relative))
+    config_path = _project_config(root, _schematic(root, relative))
     if not config_path.is_file():
         raise NotFound(f"{config_path.name} does not exist.")
     try:
@@ -229,7 +251,7 @@ def save_project_config(
     root: Path, relative: str, config: Any, version: str | None, overwrite: bool = False
 ) -> dict[str, str]:
     """Validate and write ``config``; refuse when the file changed since ``version`` unless overwriting."""
-    config_path = _config_path(_schematic(root, relative))
+    config_path = _project_config(root, _schematic(root, relative))
     if not config_path.is_file():
         raise NotFound(f"{config_path.name} does not exist.")
     if not isinstance(config, dict):
@@ -243,17 +265,26 @@ def save_project_config(
     return {"version": _write_config(config_path, config)}
 
 
-def _netlist_path(schematic: Path, sheet: str | None = None) -> Path:
-    """The netlist of ``sheet`` (the whole design when empty), resolved as ``kicadspice run`` resolves it."""
-    config_path = _config_path(schematic)
+def _confined_netlist(root: Path, config_path: Path, project: str, sheet: str | None = None) -> Path:
+    """``resolve_netlist`` for a config's ``project``, refused (``PathError``) before it is looked at when outside the root."""
+    _confined(resolve_netlist(config_path, project, must_exist=False, sheet=sheet), root)
+    return resolve_netlist(config_path, project, sheet=sheet)
+
+
+def _netlist_path(root: Path, schematic: Path, sheet: str | None = None) -> Path:
+    """The netlist of ``sheet`` (the whole design when empty), resolved as ``kicadspice run`` resolves it.
+
+    Both the config it reads and the netlist must resolve inside the root (``PathError`` otherwise).
+    """
+    config_path = _project_config(root, schematic)
     if config_path.is_file():
         try:
             project = load_config(config_path).get("project")
         except ConfigError:
             project = None
         if isinstance(project, str) and project:
-            return resolve_netlist(config_path, project, sheet=sheet)
-    sibling = sheet_netlist_path(schematic, sheet)
+            return _confined_netlist(root, config_path, project, sheet)
+    sibling = _confined(sheet_netlist_path(schematic, sheet), root)
     if not sibling.is_file():
         raise ConfigError(f"{missing_netlist_message(sibling, schematic, sheet)} Export it from KiCad.")
     return sibling
@@ -307,12 +338,12 @@ def _param_defs(netlist: Netlist) -> dict[str, str]:
     }
 
 
-def _starter_params(schematic: Path) -> list[dict[str, str]]:
+def _starter_params(root: Path, schematic: Path) -> list[dict[str, str]]:
     """`.param` entries for a new study from the netlist's definitions; empty if it can't be read."""
     try:
-        netlist = Netlist.load(_netlist_path(schematic), dialect=Dialect.NGSPICE)
+        netlist = Netlist.load(_netlist_path(root, schematic), dialect=Dialect.NGSPICE)
         defs = _param_defs(netlist)
-    except (ConfigError, SpiceNetlistError, OSError):
+    except (ConfigError, SpiceNetlistError, OSError, PathError):
         return []
     return [{"param": name, "value": value} for name, value in defs.items()]
 
@@ -324,7 +355,7 @@ def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[st
     """
     schematic = _schematic(root, relative)
     try:
-        netlist = Netlist.load(_netlist_path(schematic, sheet), dialect=Dialect.NGSPICE)
+        netlist = Netlist.load(_netlist_path(root, schematic, sheet), dialect=Dialect.NGSPICE)
         # One entry per net, spelled as written in the netlist. Net.name is the case-folded
         # canonical name and the spellings include every case variant, so offering them all
         # would list the same net several times.
@@ -349,7 +380,7 @@ def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[st
                 for statements in netlist.models.values()
             },
         }
-    except (ConfigError, SpiceNetlistError, OSError) as error:
+    except (ConfigError, SpiceNetlistError, OSError, PathError) as error:
         return {"available": False, "reason": str(error)}
     return {"available": True, "nets": nets, "components": components, "currents": currents, "branch_currents": branch_currents, "models": models, "params": param_values, "param_defs": param_defs, "values": values}
 
@@ -362,7 +393,7 @@ def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[
     """
     schematic = _schematic(root, relative)
     source = schematic
-    config_path = _config_path(schematic)
+    config_path = _project_config(root, schematic)
     if config_path.is_file():
         try:
             project = load_config(config_path).get("project")
@@ -378,7 +409,9 @@ def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[
     netlist = sheet_netlist_path(source, sheet)
     if not source.is_relative_to(resolved_root):
         raise BadRequest(f"The project's schematic {source.name} is outside the project root.")
-    return source, netlist
+    # The export target too: kicad-cli writes its temporary file beside it, so a linked _spice folder
+    # would put files outside the root.
+    return source, _confined(netlist, root)
 
 
 def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any], sheet: str | None = None) -> dict[str, Any]:
@@ -396,7 +429,7 @@ def netlist_status_info(root: Path, relative: str, kicad_cli: dict[str, Any], sh
     }
     if info["status"] == "missing":
         legacy = legacy_netlist_path(source, sheet)
-        if legacy.is_file():
+        if _inside_file(legacy, root.resolve()):
             info["legacy"] = legacy.relative_to(root.resolve()).as_posix()
     if sheet and sheet.strip("/"):
         try:
@@ -447,7 +480,7 @@ def run_project_study(
     study runs once with its ``parameters`` instead, as ``kicadspice run`` without ``--sweep`` would.
     """
     schematic = _schematic(root, relative)
-    config_path = _config_path(schematic)
+    config_path = _project_config(root, schematic)
     if not config_path.is_file():
         raise NotFound(f"{config_path.name} does not exist.")
     try:
@@ -459,7 +492,7 @@ def run_project_study(
     if study is None:
         raise NotFound(f"No study with id {study_id!r} in {config_path.name}.")
     try:
-        netlist_path = resolve_netlist(config_path, config["project"], sheet=study.get("sheet"))
+        netlist_path = _confined_netlist(root, config_path, config["project"], study.get("sheet"))
     except ConfigError as error:
         raise InvalidConfig(str(error)) from error
     if study["type"] not in RUNNABLE_TYPES:
@@ -505,8 +538,11 @@ def project_key(root: Path, relative: str) -> str:
 
 
 def config_version(root: Path, project: str) -> str | None:
-    """The project's config version, or None when the config file does not exist."""
-    config_path = _config_path(_schematic(root, project, must_exist=False))
+    """The project's config version, or None when the config file does not exist.
+
+    A config that resolves outside the root raises ``PathError``: no version of an outside file is published.
+    """
+    config_path = _project_config(root, _schematic(root, project, must_exist=False))
     try:
         return version_of(config_path)
     except FileNotFoundError:
