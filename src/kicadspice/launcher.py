@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -361,12 +362,110 @@ def ui_url(port: int, project: str | None) -> str:
     return url + (f"?project={quote(project, safe='')}" if project else "")
 
 
-def open_in_browser(url: str) -> bool:
-    """Open ``url`` in a new tab of the user's browser; false when no browser could be opened."""
+# --- opening the browser ---------------------------------------------------------------------------
+
+# The desktop session's variables a browser opener needs, and the only ones recovered for it.
+SESSION_VARIABLES = (
+    "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_DATA_DIRS",
+)
+RUNTIME_BASE = Path("/run/user")  # systemd's per-user runtime folders, /run/user/<uid>
+SESSION_QUERY_TIMEOUT = 5.0  # seconds for `systemctl --user show-environment`
+OPENER_WAIT = 5.0  # seconds xdg-open is given to exit; still running after that counts as opened
+# What runs `systemctl --user show-environment` and xdg-open unless a caller injects its own (tests replace them).
+session_query: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+opener_popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen
+
+
+class BrowserUnavailable(Exception):
+    """No browser could be opened, for the reason given (lower case, to follow "could not open a browser (")."""
+
+
+def _has_display(env: Mapping[str, str]) -> bool:
+    return bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"))
+
+
+def needs_session(env: Mapping[str, str], platform: str) -> bool:
+    """True when the desktop session's variables must be recovered to open a browser: on Linux, with no
+    display in ``env``, outside an SSH session (where a tab on the machine's own screen is not expected)."""
+    return platform.startswith("linux") and not _has_display(env) and not (env.get("SSH_CONNECTION") or env.get("SSH_TTY"))
+
+
+def session_environment(
+    env: Mapping[str, str], uid: int | None = None, runtime_base: Path = RUNTIME_BASE,
+    run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> dict[str, str]:
+    """The desktop session's variables that ``env`` lacks: the allow-listed ``SESSION_VARIABLES`` from the
+    user's systemd session, then the standard runtime folder and session bus for those still missing.
+    A variable ``env`` already has is never returned."""
+    uid = os.getuid() if uid is None else uid  # only called on Linux
+    run = session_query if run is None else run
+    defaults: dict[str, str] = {}
+    runtime = env.get("XDG_RUNTIME_DIR") or ""
+    if not runtime and (runtime_base / str(uid)).is_dir():
+        runtime = defaults["XDG_RUNTIME_DIR"] = str(runtime_base / str(uid))
+    if runtime and not env.get("DBUS_SESSION_BUS_ADDRESS") and (Path(runtime) / "bus").exists():
+        defaults["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={Path(runtime) / 'bus'}"
+    found: dict[str, str] = {}
+    try:  # systemctl needs the runtime folder or the bus to reach the user manager
+        answer = run(["systemctl", "--user", "show-environment"], env={**env, **defaults}, stdin=subprocess.DEVNULL,
+                     capture_output=True, text=True, timeout=SESSION_QUERY_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        answer = None
+    if answer is not None and answer.returncode == 0:
+        for line in answer.stdout.splitlines():
+            name, sep, value = line.partition("=")
+            if sep and name in SESSION_VARIABLES and value and not value.startswith("$'"):  # $'…': escaped, skipped
+                found[name] = value
+    merged = {**defaults, **found}
+    return {name: value for name, value in merged.items() if not env.get(name)}
+
+
+def _xdg_open(url: str, env: Mapping[str, str], popen: Callable[..., subprocess.Popen[bytes]]) -> bool:
+    """Open ``url`` with xdg-open under ``env``, detached from this process's stdio (the MCP protocol runs on it)."""
+    opener = shutil.which("xdg-open", path=env.get("PATH"))
+    if not opener:
+        raise BrowserUnavailable("xdg-open is not installed")
+    try:
+        process = popen([opener, url], env=dict(env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as error:
+        raise BrowserUnavailable(f"xdg-open could not be started: {error}") from error
+    try:
+        status = process.wait(timeout=OPENER_WAIT)
+    except subprocess.TimeoutExpired:
+        return True  # it runs the browser in the foreground: opened, and left running
+    if status != 0:
+        raise BrowserUnavailable(f"xdg-open failed with exit status {status}")
+    return True
+
+
+def open_in_browser(
+    url: str, env: Mapping[str, str] | None = None, platform: str | None = None,
+    popen: Callable[..., subprocess.Popen[bytes]] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> bool:
+    """Open ``url`` in a new tab of the user's browser; false when no browser could be opened.
+
+    A Linux process started without the desktop session's variables (by an app launcher, say) recovers
+    them (``session_environment``) and opens the URL with xdg-open under them; this process's own
+    environment is left alone. Raises ``BrowserUnavailable`` when no browser opened for a known reason.
+    """
+    env = os.environ if env is None else env
+    if needs_session(env, sys.platform if platform is None else platform):
+        merged = {**env, **session_environment(env, run=run)}
+        if not _has_display(merged):
+            raise BrowserUnavailable("no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set")
+        return _xdg_open(url, merged, opener_popen if popen is None else popen)
     try:
         return bool(webbrowser.open(url))
     except webbrowser.Error:
         return False
+
+
+def browser_failure(url: str, error: BrowserUnavailable | None = None) -> str:
+    """The message for a browser that did not open: the reason when known, and the URL to open."""
+    return f"could not open a browser{f' ({error})' if error else ''}; open {url} yourself"
 
 
 def launch(path: str, open_browser: bool = True) -> str:
@@ -375,8 +474,13 @@ def launch(path: str, open_browser: bool = True) -> str:
     record = live_servers().get(str(root))
     port = record["port"] if record else start_server(root)
     url = ui_url(port, project)
-    if open_browser and not open_in_browser(url):
-        print(f"Could not open a browser; open {url} yourself.", file=sys.stderr)
+    if open_browser:
+        try:
+            failure = None if open_in_browser(url) else browser_failure(url)
+        except BrowserUnavailable as error:
+            failure = browser_failure(url, error)
+        if failure:
+            print(failure[0].upper() + failure[1:] + ".", file=sys.stderr)
     return url
 
 

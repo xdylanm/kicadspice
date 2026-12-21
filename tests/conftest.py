@@ -67,3 +67,11 @@ def _no_real_browser(monkeypatch):
 
     for name in ("open", "open_new", "open_new_tab"):
         monkeypatch.setattr(webbrowser, name, refuse)
+
+    from kicadspice import launcher
+
+    def refuse_session(*args, **kwargs):
+        raise AssertionError("a test tried to run systemctl or xdg-open for a browser; inject a fake run/popen")
+
+    monkeypatch.setattr(launcher, "session_query", refuse_session)
+    monkeypatch.setattr(launcher, "opener_popen", refuse_session)

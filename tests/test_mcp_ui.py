@@ -8,7 +8,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from kicadspice import mcp_server, ui_actions
+from kicadspice import launcher, mcp_server, ui_actions
 from tests.mcp_support import call
 from tests.test_web_events import DIVIDER, RC, LiveServer, root  # noqa: F401
 from tests.test_web_ui_actions import FakePage
@@ -28,7 +28,7 @@ class Rig:
     def __init__(self, live, root):
         self.live, self.opened, self.pages, self.delay = live, [], [], 0.3
         self.connect = True
-        self.can_open = True
+        self.can_open = True  # or a launcher.BrowserUnavailable to raise
 
         http = httpx.Client(base_url=live.url, timeout=60)  # its own client: pages use live.http on other threads
 
@@ -49,6 +49,8 @@ class Rig:
                 except Exception:  # the test ended first
                     pass
             threading.Thread(target=later, daemon=True).start()
+        if isinstance(self.can_open, Exception):
+            raise self.can_open
         return self.can_open
 
     def call(self, name, **arguments):
@@ -165,6 +167,19 @@ def test_browser_cannot_be_opened_answers_at_once(rig):
     assert time.monotonic() - began < mcp_server.PAGE_WAIT / 2  # PAGE_WAIT is not waited
     assert not failed and result["pages"] == []
     assert result["summary"] == f"could not open a browser; open {rig.opened[0]} yourself"
+
+
+def test_browser_failure_reason_is_in_the_summary(rig):
+    rig.connect = False
+    rig.can_open = launcher.BrowserUnavailable("no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set")
+    began = time.monotonic()
+    failed, result = rig.call("ui_action", action="select_study", study="s")
+    assert time.monotonic() - began < mcp_server.PAGE_WAIT / 2
+    assert not failed and result["pages"] == []
+    assert result["summary"] == (
+        "could not open a browser (no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set); "
+        f"open {rig.opened[0]} yourself"
+    )
 
 
 def test_window_is_longer_than_the_wait():

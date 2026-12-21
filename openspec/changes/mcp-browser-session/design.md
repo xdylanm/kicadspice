@@ -30,7 +30,7 @@ On this Linux/GNOME machine the Claude desktop app starts `kicadspice mcp` with 
 
 **Reasons as an exception, the boolean kept.** `open_in_browser(url) -> bool` keeps its signature (the MCP server's injectable `open_browser` and the tests' fakes return booleans). When the reason is known it raises `launcher.BrowserUnavailable(reason)` instead of returning false; `launch` prints "Could not open a browser (<reason>); open <url> yourself." and `ui_action` answers "could not open a browser (<reason>); open <url> yourself". A plain false keeps the existing messages.
 
-**Injection for tests.** The recovery function takes the environment, the uid, the runtime base folder and a `run` callable; the opener takes the environment, the platform and a `popen` callable, so tests drive every branch with fakes and never start `systemctl`, `xdg-open` or a browser.
+**Injection for tests.** The recovery function takes the environment, the uid, the runtime base folder and a `run` callable; the opener takes the environment, the platform and a `popen` callable, so tests drive every branch with fakes and never start `systemctl`, `xdg-open` or a browser. Their defaults are the module attributes `launcher.session_query` and `launcher.opener_popen` (`subprocess.run` / `Popen`), which `tests/conftest.py` replaces with a refusal next to its `webbrowser.open` guard, so a test that forgets a fake fails instead of opening a real browser.
 
 ## Risks / Trade-offs
 
