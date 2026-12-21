@@ -2273,3 +2273,15 @@ def test_saving_an_empty_project_is_refused(root, client):
     response = client.put("/api/projects/config", params={"path": DIVIDER}, json={"config": config, "version": loaded["version"]})
     assert response.status_code == 422 and "non-empty project name" in response.json()["error"]
     assert json.loads(config_file(root).read_text())["project"] != ""
+
+
+def test_page_reports_and_answers_only_after_its_project_loads():
+    """A page reports no project while loading one, and answers an agent's request after the load (#118 follow-up)."""
+    app = _static("app.js")
+    assert "loading: !!projectLoad.value" in app
+    assert "unsavedNow(), !!projectLoad.value]" in app  # a load starting or ending is reported
+    for handler in ("async function onAction(event) {", "async function onState(event) {"):
+        body = app[app.index(handler):]
+        assert body.index("await loadEnded();") < body.index("reply(")
+    open_project = app[app.index("async function openProject() {"):app.index("async function loadProject() {")]
+    assert "projectLoad.value = load" in open_project and "projectLoad.value === load" in open_project
