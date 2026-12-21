@@ -42,7 +42,7 @@ class Rig:
         self.queues[page] = queue
         self.loop.run_until_complete(self._attach(page, queue))
         self.hub.report(page, project, version, unsaved)
-        self.drain(page)
+        return self.drain(page)
 
     async def _attach(self, page, queue):
         self.queued = self.hub.attach(page, queue)
@@ -592,8 +592,9 @@ def test_state_lists_background_pages_without_waiting(rig):
 def test_wait_for_a_page_and_close_releases_the_waiter(rig):
     thread, out = _ask(rig, rig.hub.send_action, A, FIT, "all", 20, timeout=3)
     time.sleep(0.2)
-    rig.open(P1)
-    request = _frames(rig, P1)[0][1]["id"]
+    # The waiting action can land during open's own drain, so look there first.
+    seen = [f for f in rig.open(P1) if f[0] == "action"] or _frames(rig, P1)
+    request = seen[0][1]["id"]
     rig.hub.reply(request, P1, {"status": "applied"})
     thread.join(3)
     assert out["pages"][0]["status"] == "applied"
