@@ -3,9 +3,7 @@
 ## Purpose
 
 Allow command-line users to obtain a named node's DC operating-point voltage from a SPICE circuit netlist.
-
 ## Requirements
-
 ### Requirement: Structured study configuration command
 The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (the project name, which names the root schematic; see "Project name in a configuration") and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` object with optional `voltage` (net names) and `current` (current probe entries) lists, or, in the older form, a list of net names read as voltage probes (see the `current-probing` capability). Study names need not be unique. A diagnostic about one study's content SHALL name the study by its `name`, even when another study has the same name, and SHALL NOT name it by its `id`; a diagnostic about duplicate ids names the id. A study MAY carry a `description`; the command SHALL accept it whatever its value and SHALL NOT use it. A study's `type` SHALL be `"op"`, `"tran"` or `"ac"`. A study whose `type` is `"tran"` SHALL additionally declare an `analysis` object with transient timing parameters. A study whose `type` is `"ac"` SHALL additionally declare an `analysis` object with `variation`, `points`, `fstart` and `fstop` (see "AC analysis value validation"). The command SHALL accept an optional `--study <name>` flag; when given, every study whose `name` equals `<name>` exactly SHALL run, in configuration order. The command SHALL accept an optional `--study-id <id>` flag; when given, only the study whose `id` equals `<id>` SHALL run. `--study` and `--study-id` SHALL NOT be given together. When neither is given, every study in the configuration SHALL run. The command SHALL accept an optional `--output-dir <dir>` flag naming the directory where study output artifacts (such as transient waveform and AC response CSV files) are written; when omitted, output artifacts SHALL be written to the default output directory, `_spice/data/` in the directory of the schematic the configuration's `project` resolves to, which the command SHALL create (with `_spice/`) when it does not exist. The default output directory SHALL be created only when the command reaches the point of running studies, not when it fails before running any. `--output-dir` SHALL override the default; the directory it names SHALL be created when missing, as before, and no `_spice` folder SHALL be created for it.
 
@@ -650,3 +648,19 @@ When the value is a project name or a `.kicad_pro` path and its schematic does n
 #### Scenario: Config is not rewritten
 - **WHEN** a configuration that names `"project": "amp.kicad_sch"` is loaded and saved in the web UI
 - **THEN** the saved file still names `"project": "amp.kicad_sch"`
+
+### Requirement: Configuration file encoding
+The command SHALL read a configuration file as UTF-8 on every platform, whatever the system's code page, and SHALL accept a configuration that begins with a UTF-8 byte order mark, ignoring the mark. A configuration file that is not valid UTF-8 SHALL be a config-level validation failure: the command SHALL fail before running any study, exit with a nonzero status and report on standard error that the file is not UTF-8 text.
+
+#### Scenario: Non-ASCII study name
+- **WHEN** a configuration saved as UTF-8 has a study named `Sum µ Ω`
+- **THEN** the study is reported with the name `Sum µ Ω` on every platform
+
+#### Scenario: Configuration with a byte order mark
+- **WHEN** a configuration file begins with the UTF-8 byte order mark `EF BB BF` followed by valid JSON
+- **THEN** the configuration is accepted exactly as it would be without the mark
+
+#### Scenario: Configuration that is not UTF-8
+- **WHEN** a configuration file contains the byte `0xB5` on its own (a `µ` saved in a Windows code page)
+- **THEN** the command fails before running any study and reports on standard error that the config file is not UTF-8 text
+
