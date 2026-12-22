@@ -30,4 +30,4 @@
 ## 6. Verification
 
 - [ ] 6.1 Check the Windows install paths and steps on a Windows machine (user or the Windows session), and fix any difference.
-- [ ] 6.2 Run the full test suite and verify it passes.
+- [x] 6.2 Run the full test suite and verify it passes.
