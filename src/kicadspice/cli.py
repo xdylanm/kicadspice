@@ -1,6 +1,7 @@
 """Command-line interface for kicadspice."""
 
 import argparse
+import codecs
 import csv
 import json
 import re
@@ -1106,7 +1107,27 @@ def mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _utf8_redirected_output() -> None:
+    """Write stdout and stderr as UTF-8 when they go to a file or pipe rather than a console.
+
+    Python otherwise encodes them with the platform's default (cp1252 on Windows), where printing a path
+    or name with e.g. a Greek mu raises UnicodeEncodeError. A console is left alone: Windows writes it as
+    Unicode already, and a POSIX terminal expects its locale's encoding. Each stream keeps its errors
+    handler. The MCP server is unaffected: it writes UTF-8 to stdout's buffer through its own wrapper."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            if stream.isatty() or codecs.lookup(stream.encoding).name == "utf-8":
+                continue
+            reconfigure(encoding="utf-8", errors=stream.errors)
+        except (ValueError, LookupError, OSError):  # a closed stream, or one that cannot be changed: as it is
+            continue
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_redirected_output()
     parser = argparse.ArgumentParser(
         prog="kicadspice",
         description="KiCad SPICE utilities",

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -274,6 +275,19 @@ def test_launcher_runs_ui_without_the_plugins_python(plugin):
     assert command == ["/bin/kicadspice", "ui", str(Path("/work/amp/amp.kicad_pro"))]
     assert options["env"] == {"PATH": "/usr/bin", "HOME": "/home/me"}
     assert "creationflags" not in options
+    assert (options["encoding"], options["errors"]) == ("utf-8", "replace")
+
+
+def test_launcher_error_with_a_mu_is_decoded(plugin):
+    """kicadspice writes UTF-8 to the pipe; the plugin decodes it as UTF-8, whatever the locale."""
+    script = "import sys; sys.stderr.buffer.write('No project in 10\\u03bc.\\n'.encode('utf-8')); sys.exit(1)"
+
+    def run(command, **options):
+        return subprocess.run([sys.executable, "-c", script], **{k: v for k, v in options.items() if k != "env"})
+
+    with pytest.raises(plugin.PluginError) as error:
+        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, sys.platform, run)
+    assert error.value.body == "No project in 10\u03bc."
 
 
 def test_launcher_failure_carries_its_output(plugin):
