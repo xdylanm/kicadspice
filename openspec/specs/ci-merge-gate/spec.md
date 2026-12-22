@@ -3,7 +3,7 @@
 Run the test suite automatically for every change proposed to `main` on a reproducible CI environment, so a failing check is visible before a feature is merged. Enforcing the gate through branch protection is deferred until the repository is public.
 ## Requirements
 ### Requirement: CI runs on changes proposed to main
-The repository SHALL define a CI workflow that runs automatically for every pull request targeting `main` and for every push to `main`. The workflow SHALL install the package with its dev extras and run the full `pytest` suite on the project's supported Python version.
+The repository SHALL define a CI workflow that runs automatically for every pull request targeting `main` and for every push to `main`. The workflow SHALL install the package with its dev extras and run the full `pytest` suite. The tests that don't need KiCad (every test not marked `kicad`) SHALL run once on each supported Python version (3.13 and 3.14), each reporting its own check, and one version's failure SHALL NOT stop the other. The tests that need KiCad SHALL run on the minimum supported version (3.13).
 
 #### Scenario: Pull request opened for a new feature
 - **WHEN** a pull request from a `feat/*` branch targeting `main` is opened or updated
@@ -12,6 +12,10 @@ The repository SHALL define a CI workflow that runs automatically for every pull
 #### Scenario: Test failure
 - **WHEN** any test in the suite fails
 - **THEN** the CI check reports failure
+
+#### Scenario: Every supported Python version is tested
+- **WHEN** CI runs for a pull request or a push to `main`
+- **THEN** separate checks for Python 3.13 and 3.14 run the tests not marked `kicad`, on Linux and on Windows
 
 ### Requirement: CI environment provides required tools
 The package SHALL declare `netlistmod` (at least version 0.5.0, from PyPI) as a dependency and `openjellybean` (at least version 0.6.0, from PyPI) as a test dependency in its dev extras. The CI workflow SHALL provide ngspice version 47 or later, so that `netlistmod`, the `openjellybean` model library and ngspice are all available to the test run without relying on local sibling checkouts or absolute paths to a developer's machine. Tests that need the model library and ngspice SHALL run in CI rather than being skipped. Locally, such tests SHALL be skipped with an explanatory reason when ngspice is missing or older than version 47.
@@ -48,7 +52,7 @@ The CI workflow SHALL run the tests that use the real `kicad-cli`, including the
 - **THEN** that version's check fails
 
 ### Requirement: CI runs the suite on Windows
-The CI workflow SHALL also run the tests that the Linux test job runs (every test not marked `kicad`) on a Windows runner, for every pull request targeting `main` and every push to `main`. The Windows run SHALL use the project's supported Python version, Node.js for the web tests, and ngspice 47 or later from the official Windows distribution, with its console executable `ngspice_con` on the path. A test skipped because ngspice or the model library is unavailable SHALL fail the Windows check, as on Linux.
+The CI workflow SHALL also run the tests that the Linux test job runs (every test not marked `kicad`) on a Windows runner, for every pull request targeting `main` and every push to `main`. The Windows run SHALL use each supported Python version (3.13 and 3.14), as on Linux, with Node.js for the web tests, and ngspice 47 or later from the official Windows distribution, with its console executable `ngspice_con` on the path. A test skipped because ngspice or the model library is unavailable SHALL fail the Windows check, as on Linux.
 
 #### Scenario: Pull request runs on Windows
 - **WHEN** a pull request targeting `main` is opened or updated
