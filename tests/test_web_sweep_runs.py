@@ -24,11 +24,14 @@ def fake_points(monkeypatch):
     """Each point's simulation returns V(/out) = its value (op), or that value at two samples (tran/ac).
 
     ``gate`` (a dict of point index -> Event) makes that point wait until its event is set.
+    ``started`` lists each point as it begins (before its gate); ``calls`` as it finishes.
     """
     gate: dict[int, threading.Event] = {}
+    started = []
     calls = []
 
     def fake(netlist_path, base, study, simulator, targets, index, values):
+        started.append(index)
         if index in gate:
             assert gate[index].wait(10)
         calls.append(index)
@@ -44,7 +47,7 @@ def fake_points(monkeypatch):
 
     monkeypatch.setattr(sweep, "_run_point", fake)
     monkeypatch.setattr(sweep, "load_study_netlist", lambda path, parameters: None)
-    fake.gate, fake.calls = gate, calls
+    fake.gate, fake.started, fake.calls = gate, started, calls
     return fake
 
 
@@ -118,7 +121,7 @@ def test_failure_before_any_point(store, tmp_path, fake_points, monkeypatch):
 def test_cancel_stops_after_current_point(store, tmp_path, fake_points):
     fake_points.gate[2] = threading.Event()
     job = store.start_sweep(KEY, _study(values=range(9)), tmp_path / "x.cir")
-    while len(fake_points.calls) < 2:
+    while 2 not in fake_points.started:  # cancel while point 2 runs (held at its gate)
         time.sleep(0.01)
     store.cancel(job.sweep_id)
     fake_points.gate[2].set()
@@ -167,7 +170,7 @@ def test_close_stops_running_sweep(tmp_path, fake_points):
     store = runs.RunStore(scratch)
     fake_points.gate[1] = threading.Event()
     job = store.start_sweep(KEY, _study(values=range(5)), tmp_path / "x.cir")
-    while len(fake_points.calls) < 1:
+    while 1 not in fake_points.started:  # close while point 1 runs (held at its gate)
         time.sleep(0.01)
     threading.Timer(0.1, fake_points.gate[1].set).start()
     store.close()
