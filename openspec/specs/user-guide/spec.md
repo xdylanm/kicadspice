@@ -58,7 +58,7 @@ The Installation section SHALL give, for Linux and for Windows:
 - the requirements: Python 3.13 or later, ngspice 47 or later, and KiCad 9 or later for `kicad-cli`;
 - how to install kicadspice as a command;
 - how to install ngspice 47 and make kicadspice find it. On Windows this means the official build, with `ngspice_con` on `PATH` or `NGSPICE_EXE` set to `ngspice_con.exe`, because the Windows `ngspice.exe` is a GUI program;
-- how kicadspice finds `kicad-cli`, through `KICAD_CLI` or `PATH`, including where KiCad installs it on Windows. It SHALL also say that each KiCad version reads its own path variables;
+- how kicadspice finds `kicad-cli` (`KICAD_CLI`, else one chosen per project from the plugin's KiCad, `PATH` and KiCad's standard install folders), including where KiCad installs it on Windows. It SHALL also say that each KiCad version reads its own path variables;
 - how to install the KiCad plugin;
 - the project layout and the recommended `.gitignore` lines.
 
