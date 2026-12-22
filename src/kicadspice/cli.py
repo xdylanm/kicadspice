@@ -171,8 +171,9 @@ def load_study_netlist(netlist_path: Path, parameters: list[dict[str, Any]] | No
 
 
 # The ASCII names of a run's working netlists in its private temporary directory (see _prepare).
-WORK_NETLIST = "netlist.cir"
-WORK_HARNESS = "harness.cir"
+# Prefixed so that a library's relative .include of, say, netlist.cir cannot pick up the working copy.
+WORK_NETLIST = "kicadspice-netlist.cir"
+WORK_HARNESS = "kicadspice-harness.cir"
 
 
 def _prepare(

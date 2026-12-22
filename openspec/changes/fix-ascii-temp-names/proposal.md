@@ -4,7 +4,7 @@ On Windows every study fails ("ngspice could not complete the … analysis") whe
 
 ## What Changes
 
-- The files kicadspice writes in a run's private temporary directory and names on ngspice's command line (the edited netlist copy, the harness netlist, the raw file and the log) get fixed ASCII names (`netlist.cir`, `harness.cir`, and `.raw`/`.log` beside the netlist simulated) whatever the project's netlist is called. This applies to op, tran and ac studies, sweeps, and runs from the CLI, the web UI and MCP. The stimulus preview already uses an ASCII name (`preview.cir`).
+- The files kicadspice writes in a run's private temporary directory and names on ngspice's command line (the edited netlist copy, the harness netlist, the raw file and the log) get fixed ASCII names (`kicadspice-netlist.cir`, `kicadspice-harness.cir`, and `.raw`/`.log` beside the netlist simulated) whatever the project's netlist is called. This applies to op, tran and ac studies, sweeps, and runs from the CLI, the web UI and MCP. The stimulus preview already uses an ASCII name (`preview.cir`).
 - Unchanged: the user-visible netlist `_spice/<name>.cir` and every output file keep their names; relative `.include`/`.lib` paths still resolve against the netlist's folder; error messages and log tails are as before.
 - Not in scope: a temporary directory (`%TEMP%`) whose path is outside the code page (issue #150, deferred).
 
