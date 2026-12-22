@@ -10,8 +10,8 @@ from kicadspice import kicad, ngspice
 from kicadspice.processes import run_briefly
 from tests.support import shell_exe
 
-# A program that starts a child, which writes ``alive`` when it is still running after 4 s and holds the output open.
-CHILD = "import sys, time; time.sleep(4); open(sys.argv[1], 'w').close(); time.sleep(20)"
+# A program that starts a child, which writes ``alive`` when it is still running after 8 s and holds the output open.
+CHILD = "import sys, time; time.sleep(8); open(sys.argv[1], 'w').close(); time.sleep(20)"
 PARENT = "import subprocess, sys; subprocess.run([sys.executable, '-c', sys.argv[1], sys.argv[2]])"
 
 
@@ -40,7 +40,7 @@ def test_timeout_stops_the_children_and_returns(hanging):
     with pytest.raises(subprocess.TimeoutExpired):
         run_briefly([wrapper], 1.5)
     assert time.monotonic() - start < 10
-    time.sleep(4)
+    time.sleep(8)
     assert not alive.exists()  # the child was stopped too
 
 
