@@ -1,122 +1,100 @@
-# Usage
+# kicadspice user guide
 
-## Prerequisites
+## Installation
+
+### Requirements
 
 * `ngspice` must be installed and available on `PATH`.
 * Optional: KiCad 8 or later, for `kicad-cli`, to export netlists without opening the
   schematic editor (see [Exporting the Netlist](#exporting-the-netlist)).
 
+### KiCad plugin
 
-## Study Configuration
+The `kicad_plugin/` folder in this repository is a KiCad 9+ plugin that adds an
+**Open in kicadspice** button to KiCad's toolbar. It asks KiCad for the
+project of the open board (or, failing that, the open schematic) and runs
+`kicadspice ui <project>.kicad_pro`, so the UI opens on that project. It does
+not contain kicadspice: install kicadspice as a command first (for example with
+`uv tool install` or `pipx install`) and check that `kicadspice ui --help` works
+in a terminal.
 
-`kicadspice run` runs simulation studies defined in a structured JSON
-configuration and reports each study's results:
+The button is in the PCB editor, so open the board even when you only work on
+the schematic. On KiCad 11 it can be added to the schematic editor too (step 4).
 
-```bash
-kicadspice run study.json
-kicadspice run --study "DC analysis" study.json   # run every study with this name
-kicadspice run --study-id dc study.json            # run only the study with this id
-kicadspice run --json study.json       # write results as JSON instead of text
-kicadspice run --output-dir out study.json   # write tran CSV output to out/ (default: _spice/data/)
-kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
-```
+To install it by hand:
 
-A configuration declares a `project` (the project name) and one or more
-`studies`. Two study types are supported: `"op"` (operating-point) and
-`"tran"` (transient).
+1. Copy `kicad_plugin/` into your KiCad version's plugins folder under any name,
+   for example `kicadspice`:
 
-Configs are read as UTF-8 on every platform; a UTF-8 byte order mark is
-ignored, and a file in another encoding is rejected. Text files kicadspice
-writes itself (configs saved by the UI, sweep sidecars, the test harness
-netlist) are UTF-8 with LF line endings, so they are identical on Windows and
-Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
-`_spice/` are written by kicad-cli, so their line endings are KiCad's.
+   | KiCad | Linux plugins folder                            | Windows plugins folder                                   | Button in                                   |
+   |-------|-------------------------------------------------|----------------------------------------------------------|---------------------------------------------|
+   | 9.0   | `~/.local/share/kicad/9.0/plugins/kicadspice/`  | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\`  | PCB editor                                  |
+   | 10.0  | `~/.local/share/kicad/10.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\10.0\plugins\kicadspice\` | PCB editor                                  |
+   | 11.0  | `~/.local/share/kicad/11.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\11.0\plugins\kicadspice\` | PCB editor; schematic editor too (step 4)   |
 
-```json
-{
-    "project": "basic_R_divider",
-    "studies": [
-        {
-            "id": "dc",
-            "name": "DC analysis",
-            "description": "Bias point with the divider unloaded",
-            "type": "op",
-            "probes": {"voltage": ["/Vout"], "current": ["R1", "V1"]}
-        }
-    ]
-}
-```
+   (Tools > External Plugins > Open Plugin Directory opens the folder for the
+   older kind of plugin, `scripting/plugins`; this plugin does not go there.)
+2. Turn on Preferences > Preferences > Plugins > **Enable KiCad API**. On Linux
+   that page also sets the Python interpreter KiCad builds plugin environments
+   with (for example `/usr/bin/python3`); on Windows KiCad uses its own Python.
+   Each KiCad version keeps its own preferences, so do this in every version
+   you use.
+3. Restart KiCad and open a board. The first time, KiCad builds the plugin's
+   Python environment in the background and installs `kicad-python` into it,
+   which needs a network connection and can take a minute; the button appears
+   once that is done. Preferences > PCB Editor > Plugins lists the action and
+   whether its button is shown.
+4. Optional, **KiCad 11 only**: to have the button in the schematic editor as
+   well, change `"scopes": ["pcb"]` to `"scopes": ["pcb", "schematic"]` in the
+   copied `plugin.json` and restart KiCad. The button then works from either
+   editor. Don't do this in KiCad 9 or 10: they show the button in the
+   schematic editor but can't tell the plugin the project there, and after it
+   has been used there KiCad 9 stops running the plugin from the PCB editor
+   until KiCad is restarted.
 
-`--study` matches the `name` exactly and runs every study with that name, in
-config order (names need not be unique). `--study-id` runs the one study with
-that `id`. Giving both is an error. A study's optional `description` is free
-text, edited in the web UI; the command ignores it.
+KiCad started from a desktop menu often has a shorter `PATH` than your terminal
+(on Linux it usually lacks `~/.local/bin`). The plugin therefore looks for
+kicadspice in this order:
 
-`probes` has two optional lists: `voltage` (net names) and `current` (see
-[Current Probes](#current-probes)). The older form, a plain list of nets such as
-`"probes": ["/Vout"]`, still works and means voltage probes only; the web UI
-rewrites it in the object form the next time it saves the config.
+1. the `KICADSPICE_EXE` environment variable, if set (the full path of the
+   executable);
+2. `kicadspice` on `PATH`;
+3. the usual user install folders: `~/.local/bin` on Linux;
+   `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
+   `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
 
-`project` is the project name, relative to the config's folder (or absolute):
-`basic_R_divider` means `basic_R_divider.kicad_sch`. `basic_R_divider.kicad_pro` is
-accepted and means the same, and so is the legacy `basic_R_divider.kicad_sch`. Any other
-value gets `.kicad_sch` appended (`amp.v2` means `amp.v2.kicad_sch`). A missing
-schematic is an error, except for the legacy form. The netlist is found by convention:
-the `_spice` folder in the schematic's directory, with the schematic's extension swapped
-for `.cir` (e.g. `basic_R_divider` resolves to `_spice/basic_R_divider.cir`). Each study
-adds `.op` to an isolated temporary copy of that netlist, leaving the supplied
-file unchanged. See [Project layout](#project-layout).
+When something goes wrong, the plugin shows an error dialog saying what
+happened. On Linux it uses wxPython, which KiCad's packages install, or else
+`zenity`. The full message is also written to `kicadspice-plugin.log` in the
+system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
+names. The log records every run, successful or not (time, KiCad version,
+whether the project came from the board or the schematic, its path and the
+launcher's output), and keeps only the most recent ~64 KB. The messages are:
 
-Every requested study runs and reports independently: a failure in one study
-does not prevent others from running. The command exits with a nonzero status
-if any requested study failed.
+* **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
+  see it (a user environment variable on Windows; on Linux, for example, in
+  `~/.profile`, then log in again) and restart KiCad.
+* **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) in this
+  KiCad version and try again.
+* **No board or schematic open** or **No project folder.** Open the project's
+  board in the PCB editor (in KiCad 11 with step 4, the board or the schematic)
+  from its KiCad project. A file opened on its own has no project folder; run
+  `kicadspice ui path/to/project.kicad_pro` instead.
+* **kicadspice could not open the project.** The dialog shows the launcher's
+  error, the same one `kicadspice ui` prints in a terminal.
+* **kicadspice could not open a browser.** The UI is running; the dialog shows
+  the launcher's output with the URL to open yourself.
+* **Clicking the button does nothing.** Check the log: it gains an entry for
+  every run, so a click with no new entry means KiCad did not start the plugin.
+  Restart KiCad; on KiCad 9 or 10, also undo step 4 if you made it.
+* **No button.** Check that the plugin's folder holds `plugin.json` directly,
+  that **Enable KiCad API** is on in this KiCad version (each version has its
+  own setting), and that the action is ticked under Preferences > PCB Editor >
+  Plugins. If it is not listed at all, the plugin's Python
+  environment could not be built; start KiCad from a terminal with
+  `KICAD_ENABLE_WXTRACE=1 WXTRACE=KICAD_API kicad` to see why.
 
-```text
-$ kicadspice run study.json
-== DC analysis (op) ==
-/Vout: 2.5 V
-I(R1): 0.00025 A
-I(V1): -0.00025 A
-```
-
-With `--json`, a study's `probes` nest by kind, like the config:
-`"probes": {"voltage": {"/Vout": 2.5}, "current": {"R1": 0.00025, "V1": -0.00025}}`.
-(Before current probes, `probes` mapped nets directly; scripts reading
-`probes["/Vout"]` now read `probes["voltage"]["/Vout"]`.)
-
-## Current Probes
-
-A `current` entry names an element of the circuit by its designator. A
-transistor needs a terminal after a colon. Each current is shown and named
-`I(<entry>)`, in amperes.
-
-| Element | Entry | ngspice vector |
-|---|---|---|
-| voltage source, inductor, E and H sources | `V1`, `L1`, `E1`, `H1` | `i(v1)` (saved by default) |
-| resistor, capacitor, B, F and G sources | `R1`, `C1`, `B1`, `F1`, `G1` | `@r1[i]` |
-| current source | `I1` | `@i1[current]` |
-| diode | `D1` | `@d1[id]` |
-| bipolar transistor | `Q1:c`, `Q1:b`, `Q1:e` | `@q1[ic]`, … |
-| MOSFET | `M1:d`, `M1:g`, `M1:s`, `M1:b` | `@m1[id]`, … |
-| JFET | `J1:d`, `J1:g`, `J1:s` | `@j1[id]`, … |
-
-A study's harness source `p12` is probed as `Vp12`. Subcircuit instances
-(`X…`) and elements inside a subcircuit cannot be probed.
-
-Nothing is inserted into the circuit. Currents are ngspice's own vectors: when
-a probe needs one that is not saved by default, the simulated copy gets one
-`.save all <vectors>` line (which keeps every default vector). A netlist that
-has its own `.save` line therefore saves everything while current probes are
-in use. If a device's model does not provide a terminal current (some MOSFET
-models lack `ig` or `ib`), the study fails naming the probe.
-
-Signs are ngspice's: a current is positive flowing into an element's first node
-and out of its second, as written on its netlist line, and into a transistor at
-the named terminal. A source that powers the circuit therefore reads negative:
-in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10kΩ resistors), `I(R1)` is
-250µA and `I(V1)` is −250µA.
-
-## Project layout
+### Project layout
 
 Everything kicadspice generates goes in one `_spice/` folder beside the schematic,
 so only the config sits next to the `.kicad_pro`:
@@ -174,169 +152,86 @@ missing, names the old file and says to export again or move it into `_spice/`.
 Old files are never changed or deleted. `kicadspice run` used to write its CSV
 files beside the config; pass `--output-dir` with the config's folder to get that back.
 
-## Exporting the Netlist
+## Study Configuration and Batch Execution
 
-kicadspice simulates `_spice/<name>.cir`, the SPICE netlist in the `_spice`
-folder beside the schematic. You can export it from the KiCad schematic editor (File › Export › Netlist ›
-SPICE), or let kicadspice run KiCad's command-line tool to do it:
+### General structure
+
+`kicadspice run` runs simulation studies defined in a structured JSON
+configuration and reports each study's results:
 
 ```bash
-kicadspice export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_divider.cir
-kicadspice run --export-netlist study.json             # export the project's netlist, then run
+kicadspice run study.json
+kicadspice run --study "DC analysis" study.json   # run every study with this name
+kicadspice run --study-id dc study.json            # run only the study with this id
+kicadspice run --json study.json       # write results as JSON instead of text
+kicadspice run --output-dir out study.json   # write tran CSV output to out/ (default: _spice/data/)
+kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
 ```
 
-* kicad-cli ships with KiCad 8 and later. Simulation does not need it.
-* **Which kicad-cli.** When the `KICAD_CLI` environment variable is set, that
-  kicad-cli is always used. Otherwise kicadspice chooses one for each export,
-  so one server can export projects saved by different KiCad versions. It
-  looks, in this order, at:
+A configuration declares a `project` (the project name) and one or more
+`studies`. Two study types are supported: `"op"` (operating-point) and
+`"tran"` (transient).
 
-  1. the kicad-cli of the KiCad that started the [KiCad plugin](#kicad-plugin)
-     (passed as `KICADSPICE_KICAD_CLI`);
-  2. `kicad-cli` on `PATH`;
-  3. KiCad's standard install folders: on Windows
-     `%ProgramFiles%\KiCad\<version>\bin` and
-     `%LOCALAPPDATA%\Programs\KiCad\<version>\bin`; on macOS
-     `/Applications/KiCad*/KiCad.app`. (On Linux, only `PATH`.)
-
-  It uses the first of 1 and 2 that is at least the KiCad version that saved
-  the schematic (its newest sheet file), else the oldest standard install that
-  is, which is the one of the same version when it is installed. For example,
-  with KiCad 9.0's `bin` on `PATH` and KiCad 9.0, 10.0 and 11.0 installed, a
-  project saved by KiCad 10.0 is exported with 10.0. When none is new enough,
-  the first is used and its error says so (see below). When the schematic
-  doesn't say which KiCad saved it, the first of 1 and 2 is used, or the newest
-  standard install. Each kicad-cli's `kicad-cli version` is run at most once
-  per kicadspice process (again if the file changes, or if it timed out).
-* **KiCad AppImage.** An AppImage can take many seconds to start the first
-  time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
-  kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
-  once and point `KICAD_CLI` at its kicad-cli:
-
-  ```bash
-  ./KiCad-10.0.9-x86_64.AppImage --appimage-extract    # writes ./squashfs-root
-  export KICAD_CLI=$PWD/squashfs-root/usr/bin/kicad-cli
-  ```
-
-  If that kicad-cli doesn't run on its own (it may need the AppImage's
-  libraries), point `KICAD_CLI` at a small wrapper script that starts the
-  AppImage's own kicad-cli, and make the script executable:
-
-  ```sh
-  #!/bin/sh
-  exec "$HOME/.local/bin/KiCad-10.0.9-x86_64.AppImage" kicad-cli "$@"
-  ```
-* **Path variables.** Each KiCad version keeps its own path variables
-  (Preferences › Configure Paths), so one that a model library's path uses must
-  be defined in every version you export with. Otherwise the export fails with
-  "Simulation model library not found". An environment variable of the same name
-  also works.
-* The export runs `kicad-cli sch export netlist --format spice`, so the netlist
-  is the same as the editor's export (including absolute `.include` paths). It
-  **replaces** the existing `_spice/<name>.cir`, as KiCad does, so hand edits to
-  the netlist are lost. `_spice/` is created when it is missing. The new file is written under a temporary name and renamed into
-  place, so a failed export leaves the previous netlist untouched and prints
-  kicad-cli's message.
-* `run --export-netlist` stops without running any study if the export fails.
-* A schematic saved by a newer KiCad than your `kicad-cli` may fail to load. The error then says so
-  and names both versions, for example `opa_ckts.kicad_sch was saved by KiCad 11.0, but kicad-cli is
-  from KiCad 10.0 ... Use kicad-cli from KiCad 11.0 or later (set KICAD_CLI to its path).`
-  When `KICAD_CLI` is unset, it also lists the other kicad-cli it checked, with their versions.
-* A netlist is **out of date** when the schematic, or any sub-sheet file it
-  references, was saved after the netlist was written. The web UI flags this
-  (see below). Changes to model libraries are not tracked.
-
-### Simulating one sheet of a hierarchy
-
-To simulate part of a design, put it in its own sheet and give the study a
-`sheet`: the sheet's **hierarchical path**, made of KiCad sheet names (not file
-names) from the root down, such as `/dut/` or `/amp/bias/`. `dut`, `/dut` and
-`/dut/` all mean the same sheet. Leave `sheet` out, or use `"/"`, for the whole
-design.
+Configs are read as UTF-8 on every platform; a UTF-8 byte order mark is
+ignored, and a file in another encoding is rejected. Text files kicadspice
+writes itself (configs saved by the UI, sweep sidecars, the test harness
+netlist) are UTF-8 with LF line endings, so they are identical on Windows and
+Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
+`_spice/` are written by kicad-cli, so their line endings are KiCad's.
 
 ```json
 {
-    "project": "slew",
+    "project": "basic_R_divider",
     "studies": [
         {
-            "id": "dut",
-            "name": "DUT only",
+            "id": "dc",
+            "name": "DC analysis",
+            "description": "Bias point with the divider unloaded",
             "type": "op",
-            "sheet": "/dut/",
-            "probes": {"voltage": ["/DUT_OUT"], "current": []},
-            "sources": [{"name": "out", "type": "V", "nets": ["OUT", "GND"], "DC": 5}]
+            "probes": {"voltage": ["/Vout"], "current": ["R1", "V1"]}
         }
     ]
 }
 ```
 
-```bash
-kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes _spice/slew.dut.cir
-kicadspice run --export-netlist study.json                 # exports each study's netlist once, then runs
+`--study` matches the `name` exactly and runs every study with that name, in
+config order (names need not be unique). `--study-id` runs the one study with
+that `id`. Giving both is an error. A study's optional `description` is free
+text, edited in the web UI; the command ignores it.
+
+`probes` has two optional lists: `voltage` (net names) and `current` (see
+[Current Probes](#probes)). The older form, a plain list of nets such as
+`"probes": ["/Vout"]`, still works and means voltage probes only; the web UI
+rewrites it in the object form the next time it saves the config.
+
+`project` is the project name, relative to the config's folder (or absolute):
+`basic_R_divider` means `basic_R_divider.kicad_sch`. `basic_R_divider.kicad_pro` is
+accepted and means the same, and so is the legacy `basic_R_divider.kicad_sch`. Any other
+value gets `.kicad_sch` appended (`amp.v2` means `amp.v2.kicad_sch`). A missing
+schematic is an error, except for the legacy form. The netlist is found by convention:
+the `_spice` folder in the schematic's directory, with the schematic's extension swapped
+for `.cir` (e.g. `basic_R_divider` resolves to `_spice/basic_R_divider.cir`). Each study
+adds `.op` to an isolated temporary copy of that netlist, leaving the supplied
+file unchanged. See [Project layout](#project-layout).
+
+Every requested study runs and reports independently: a failure in one study
+does not prevent others from running. The command exits with a nonzero status
+if any requested study failed.
+
+```text
+$ kicadspice run study.json
+== DC analysis (op) ==
+/Vout: 2.5 V
+I(R1): 0.00025 A
+I(V1): -0.00025 A
 ```
 
-* The sheet is exported as if it were the root, like KiCad's "current sheet as
-  root" is meant to work: its components keep their references from the whole
-  design, and unlabelled nets stay connected. Net names are relative to the
-  sheet: a label `DUT_OUT` in the sheet is `/DUT_OUT`, not `/dut/DUT_OUT`.
-  Global labels and power nets keep their names. Probes, parameters and
-  sources use the sheet's names, and the sheet's ports become nets you drive
-  with test harness sources.
-* The netlist sits in the root schematic's `_spice` folder, named after the path:
-  `/dut/` of `slew.kicad_sch` is `_spice/slew.dut.cir`, and `/amp/bias/` is
-  `_spice/<root>.amp.bias.cir`. Characters other than letters, digits, `-` and `_` in
-  a sheet name become `_`.
-* Sheets inside the sheet are included. A sheet file placed more than once has
-  one hierarchical path per placement, each with its own references.
-* kicadspice exports from temporary copies of the sheet's files in the root's
-  folder (hidden names ending in `.kicadspice-tmp.kicad_sch`, removed afterwards)
-  and uses the root's `.kicad_pro`, so project text variables and
-  `${KIPRJMOD}` work as in a whole-design export. Your schematic files are
-  never changed.
-* A sheet's netlist is out of date when the sheet's file, or a sheet inside it,
-  is saved after it. Saving another part of the design doesn't mark it.
-* A sub-sheet file can also be a config's `project` (for example
-  `dut.kicad_sch`). If it is placed once in its design, kicadspice exports it as
-  that sheet. If it is placed more than once, the export fails: use the root
-  schematic as the project and set the study's `sheet` instead.
-* Sheet exports need a project saved by KiCad 7 or later. Open and save a KiCad
-  6 project in KiCad 8 first.
+With `--json`, a study's `probes` nest by kind, like the config:
+`"probes": {"voltage": {"/Vout": 2.5}, "current": {"R1": 0.00025, "V1": -0.00025}}`.
+(Before current probes, `probes` mapped nets directly; scripts reading
+`probes["/Vout"]` now read `probes["voltage"]["/Vout"]`.)
 
-### Library paths
-
-A relative `.include` or `.lib` path in the netlist is resolved against the
-netlist's folder, which is `_spice/`. So `.include "lib/local.lib"` finds
-`_spice/lib/local.lib`, and `.include "lib/models/local.lib"` finds
-`_spice/lib/models/local.lib`. A file beside the schematic is not found by a
-relative path. Absolute paths and KiCad path variables such as `${KIPRJMOD}`
-(expanded when KiCad exports the netlist) work unchanged. KiCad writes the path
-of a `Sim.Library` field into the netlist as an absolute path, so only
-hand-written relative includes depend on `_spice/`. Runs still write their
-working files to a private temporary folder, not to the project.
-
-A relative `.include` inside an included library is looked up in that library's
-folder first (checked with ngspice 47): with `.include "lib/nested.lib"` in the
-netlist and `.include "models/inner.lib"` in `nested.lib`, ngspice finds
-`_spice/lib/models/inner.lib`, and failing that `_spice/models/inner.lib`.
-
-If ngspice can't find a library, the study reports an error such as:
-
-```
-ngspice could not find the library file(s): jellybean.lib. Relative .include/.lib
-paths are resolved against /path/to/project/_spice. Put the file(s) there or in its
-lib/ sub-folder (e.g. /path/to/project/_spice/lib) and reference them relative to
-the netlist (e.g. lib/<file>), or reference them by an absolute path or a KiCad
-path variable (e.g. ${KIPRJMOD}, or a user path variable) in the symbol's
-Sim.Library field and re-export the netlist.
-Simulator output:
-...
-```
-
-Copy the file into `_spice/lib/`, or point the symbol's `Sim.Library` field at
-it and re-export the netlist. Relative file names written by a `.control` block
-(such as `write out.raw`) are written to `_spice/`.
-
-## Simulator Settings
+### Simulator Settings
 
 An optional top-level `simulator` object holds ngspice settings that apply to
 every study in the config:
@@ -390,7 +285,9 @@ move a project's `.spiceinit` such as `set ngbehavior=psa` into the config, add
 `"simulator": {"compatibility": "psa"}`. You can keep the file for KiCad's own
 simulator.
 
-## Transient Analysis Studies
+### Analyses
+
+#### Transient Analysis Studies
 
 A study with `"type": "tran"` runs a `.tran` simulation instead and writes
 each probe's waveform to its own CSV file. It requires an `analysis` object
@@ -455,7 +352,7 @@ written file path, nested by kind as for `"op"` studies. A current probe's file
 is named after its label: current `Q1:c` of the study "Step response" is written
 to `step-response_tran_I_Q1_c_.csv` with the header `time,I(Q1:c)`.
 
-## AC Analysis Studies
+#### AC Analysis Studies
 
 A study with `"type": "ac"` runs a small-signal `.ac` sweep and writes each
 probe's complex response to a CSV file. Something has to drive the circuit
@@ -508,7 +405,39 @@ whole sweep, so a response that falls through −180° keeps falling instead of
 jumping by 360°. Unwrapping assumes the phase moves less than 180° between two
 points. If a fast phase change looks wrong, add points per decade.
 
-## Parameter Overrides
+### Probes
+
+A `current` entry names an element of the circuit by its designator. A
+transistor needs a terminal after a colon. Each current is shown and named
+`I(<entry>)`, in amperes.
+
+| Element | Entry | ngspice vector |
+|---|---|---|
+| voltage source, inductor, E and H sources | `V1`, `L1`, `E1`, `H1` | `i(v1)` (saved by default) |
+| resistor, capacitor, B, F and G sources | `R1`, `C1`, `B1`, `F1`, `G1` | `@r1[i]` |
+| current source | `I1` | `@i1[current]` |
+| diode | `D1` | `@d1[id]` |
+| bipolar transistor | `Q1:c`, `Q1:b`, `Q1:e` | `@q1[ic]`, … |
+| MOSFET | `M1:d`, `M1:g`, `M1:s`, `M1:b` | `@m1[id]`, … |
+| JFET | `J1:d`, `J1:g`, `J1:s` | `@j1[id]`, … |
+
+A study's harness source `p12` is probed as `Vp12`. Subcircuit instances
+(`X…`) and elements inside a subcircuit cannot be probed.
+
+Nothing is inserted into the circuit. Currents are ngspice's own vectors: when
+a probe needs one that is not saved by default, the simulated copy gets one
+`.save all <vectors>` line (which keeps every default vector). A netlist that
+has its own `.save` line therefore saves everything while current probes are
+in use. If a device's model does not provide a terminal current (some MOSFET
+models lack `ig` or `ib`), the study fails naming the probe.
+
+Signs are ngspice's: a current is positive flowing into an element's first node
+and out of its second, as written on its netlist line, and into a transistor at
+the named terminal. A source that powers the circuit therefore reads negative:
+in `basic_R_divider` (`V1 VCC 0 DC 5`, two 10kΩ resistors), `I(R1)` is
+250µA and `I(V1)` is −250µA.
+
+### Parameter Overrides
 
 A study may declare a `parameters` list to override named components' values
 before that study's simulation runs. Each entry is an object with a `ref`
@@ -596,7 +525,7 @@ any others); **Ctrl+Z** undoes a reset (see "Undo and redo" in the web UI
 section). Nothing is filled when a config is loaded or the netlist is
 unavailable, and filled values are unsaved edits like any other.
 
-### `.param` entries
+#### `.param` entries
 
 A circuit written with top-level `.param` variables (`R1 n1 n2 {n*R_base}`) can
 be driven from a study with an entry that names a `param` and its `value`
@@ -638,100 +567,7 @@ a non-empty `model` with `params`, or a non-empty `param` with a non-empty strin
 A structurally malformed entry is a config-level failure reported before any
 study runs.
 
-
-
-
-## Test Harness Sources
-
-Stimulus that is not part of the schematic (e.g. a signal generator on an
-input) is declared per study as `sources`. The circuit netlist is never
-changed; kicadspice generates a harness netlist next to its private copy of
-the circuit, which `.include`s the circuit, declares the sources, and runs
-the study's analysis:
-
-```json
-{
-    "id": "tran",
-    "name": "Transient analysis",
-    "type": "tran",
-    "analysis": {"tstep": 1e-6, "tstop": 20e-3},
-    "sources": [
-        {
-            "name": "audio",
-            "type": "V",
-            "nets": ["/IN", "GND"],
-            "DC": 0,
-            "stimulus": {"type": "SIN", "params": {"vo": -4.5, "va": 4, "f": 8}}
-        }
-    ],
-    "probes": ["/SHIFTED"]
-}
-```
-
-This generates `Vaudio /IN GND DC 0 SIN(-4.5 4 8)`. Only `"V"` sources are
-supported. `nets` is `[positive, negative]` and must exist in the circuit
-(`GND`/`0` always do). `DC` is optional (default 0) and is a number or a SPICE
-value string such as `"450m"` (netlistmod must read it as one bare value);
-`stimulus` is optional. Sources work on `op` studies too, which is how to supply
-supply rails that are excluded from the schematic's simulation:
-
-```json
-"sources": [
-    {"name": "p12", "type": "V", "nets": ["/VBUS_+12", "GND"], "DC": 12},
-    {"name": "n12", "type": "V", "nets": ["GND", "/VBUS_-12"], "DC": 12}
-]
-```
-
-The harness emits `V<name>`, so a name must not collide with a component left
-in the netlist (name `1` against an existing `V1`). The `DC` key must be
-spelled `DC`; other spellings are ignored.
-
-For `ac` studies, add `AC`: a magnitude, or `{"mag", "phase"}` with the phase in
-degrees, each a number or a single SPICE value. `"AC": 1` writes
-`Vin /in GND DC 0 AC 1`, and `"AC": {"mag": "500m", "phase": -90}` writes
-`AC 500m -90`. `AC` is accepted in `op` and `tran` studies too, where ngspice
-ignores it, so sources can be copied between study types. A source can have
-both `AC` and a `stimulus`.
-Stimulus types and parameters (ngspice manual §4.1, in SPICE order; `*` = required):
-
-| Type | Parameters |
-|---|---|
-| `PULSE` | `v1*`, `v2*`, `td`, `tr`, `tf`, `pw`, `per`, `np` |
-| `SIN` | `vo*`, `va*`, `f`, `td`, `theta`, `phase` |
-| `EXP` | `v1*`, `v2*`, `td1`, `tau1`, `td2`, `tau2` |
-| `PWL` | `points*` (a list of `[time, value]`), `r`, `td` |
-| `SFFM` | `vo*`, `va*`, `fc`, `mdi`, `fm`, `td`, `phasem`, `phasec` |
-| `AM` | `vo*`, `vmo*`, `vma`, `fm`, `fc`, `td`, `phasem`, `phasec` |
-| `TRNOISE` | `na*`, `nt*`, `nalpha`, `namp`, `rtsam`, `rtscapt`, `rtsemt` |
-| `TRRANDOM` | `type*`, `ts*`, `td`, `param1`, `param2` |
-
-`EXTERNAL`, RF ports and PWL `file=` are not supported (import a PWL file in
-the web UI instead). Each value is a number or a SPICE value string such as
-`"1u"` (netlistmod must read it as one value); ranges and PWL time order are
-not checked, so ngspice reports those when the study runs. A `PWL` stimulus
-renders its points in order and `r`/`td` as named options:
-
-```json
-"stimulus": {"type": "PWL", "points": [[0, 0], ["1u", 5], ["4u", 0]], "params": {"r": 0, "td": "10u"}}
-```
-
-This generates `PWL(0 0 1u 5 4u 0) r=0 td=10u`. Parameters you leave out are
-left off the line, so ngspice applies its defaults. Because the arguments are
-positional, an empty parameter *before* one you set is written with a value
-ngspice treats as its default (for example `0` for PULSE `td`/`tr`/`tf`, `90`
-for SFFM `mdi`, `1` for AM `vma`). Where no such value exists the config is
-rejected and names the parameter to set: PULSE `pw` and `per`, EXP `td2`, SFFM
-and AM `fc` and `fm`, TRNOISE `nalpha` and `rtscapt`. (Before, every gap was
-written as `0`, which silently gave PULSE a one-TSTEP pulse width.)
-
-A malformed source is a config-level failure; an unknown net fails that study
-only. `parameters` overrides apply to the circuit inside the harness.
-
-Model libraries the circuit includes are read from the path written in its
-netlist; kicadspice does not copy them or expand environment variables in
-include paths.
-
-## Parameter Sweeps
+### Parameter Sweeps
 
 A study may declare a `sweep`: it then runs once per point and its results are
 written as one table, with the swept values as columns. Sweeps run only with
@@ -864,7 +700,7 @@ recorded for that point and the other points still run. A target naming a
 status is `error` when it fails as a whole or every point fails. The command
 exits nonzero when any study failed or any point failed.
 
-### Sweep output files
+#### Sweep output files
 
 A swept study writes to the output directory, with `<stem>` the study's
 `<kebab-name>_<type>` (plus `_<id>` when two swept studies would share it):
@@ -902,7 +738,7 @@ for r1, curve in tran.groupby("R1"):
     print(r1, curve["/out"].iloc[-1])
 ```
 
-### Sweep summary
+#### Sweep summary
 
 A 1-D `op` sweep prints a table. Any other sweep lists its points:
 
@@ -926,194 +762,242 @@ With `--json`, a swept study's entry has `id`, `name`, `status` and a `sweep`
 object: `points`, `failed`, `files` (`parquet`, `sidecar`, and `csv` for `op`)
 and `results`, each `{"point", "values", "status", "error"?}`.
 
-### Editing and running sweeps in the web UI
+### Test Harness Sources
 
-In the UI, every swept setting is a line of the study's **Parameters** grid, so
-its nominal value is always visible. The cell just before a line's remove button
-is its *axis cell*: blank means the setting is fixed, and a number is the axis
-that sweeps it. Click it to choose an axis, **New axis** or **Fixed**. Lines on the
-same axis move together (zipped). Putting a line with an empty value on an axis
-fills the value from the netlist, and a swept line with an empty value can't be
-saved.
+Stimulus that is not part of the schematic (e.g. a signal generator on an
+input) is declared per study as `sources`. The circuit netlist is never
+changed; kicadspice generates a harness netlist next to its private copy of
+the circuit, which `.include`s the circuit, declares the sources, and runs
+the study's analysis:
 
-```text
-PARAMETERS (3)
-  P vin              = 1      [1]
-  M __RV1 position   = 0.2    [2]
-  E R5    [value]    = 10k    [ ]     <- fixed
-
-SWEEP  3 x 11 x 2 = 66 points
-  :: [x] 1  [         ] vin                         [delete]
-            [list v] [-5, 0, 5                  ]
-  :: [x] 2  [Gain pot ] __RV1.position              [delete]
-            [lin v] [0      ] [1      ] [11  ]
-  :: [x] 3  R5, R6                                  [delete]
-       [fold] list: (10k, 10k), (4.7k, 22k) 2pts
+```json
+{
+    "id": "tran",
+    "name": "Transient analysis",
+    "type": "tran",
+    "analysis": {"tstep": 1e-6, "tstop": 20e-3},
+    "sources": [
+        {
+            "name": "audio",
+            "type": "V",
+            "nets": ["/IN", "GND"],
+            "DC": 0,
+            "stimulus": {"type": "SIN", "params": {"vo": -4.5, "va": 4, "f": 8}}
+        }
+    ],
+    "probes": ["/SHIFTED"]
+}
 ```
 
-The **Sweep** section, after Parameters, lists the axes in order. Each axis has a
-drag handle to reorder it, a checkbox icon to turn it off (saved as
-`"enabled": false`), its number, and a delete button. A one-target axis shows a
-**label** input, then its column name as read-only text (the label is saved as
-`label`; clear it to go back to the column name). Its values are always open on
-the line below: choose `lin`, `log` or `step` and fill in its range, or `list`
-and type the values separated by commas (`1, 2.2, 4.7k`). An input that can't be
-used, such as a `num` that isn't a whole number of at least 2, is highlighted.
-Small numbers show in scientific notation (`1e-4`).
+This generates `Vaudio /IN GND DC 0 SIN(-4.5 4 8)`. Only `"V"` sources are
+supported. `nets` is `[positive, negative]` and must exist in the circuit
+(`GND`/`0` always do). `DC` is optional (default 0) and is a number or a SPICE
+value string such as `"450m"` (netlistmod must read it as one bare value);
+`stimulus` is optional. Sources work on `op` studies too, which is how to supply
+supply rails that are excluded from the schematic's simulation:
 
-A zipped axis shows its targets' names joined. On the line below, its fold button
-(under the checkbox) is followed by a summary such as
-`list: (10k, 10k), (4.7k, 22k) 2pts` while folded. Zipped axes start folded when
-a config loads, and one you have just made starts open. Open, it is a table with
-one column per setting (a label input over the column name) and one row per
-point. The title bar shows the point count, and is highlighted above 100 points,
-the limit beyond which `--force-sweep` is needed.
-
-The UI does not edit a target's `name` (the column name override). A `name` in the
-config is shown as the column name and kept when you save; to set or clear one,
-edit the config file.
-
-Labels are display names. The role bar (family, x and slice menus), legend,
-readout, plot titles, the points table and the axis menu show the label, with the
-column name in tooltips where it differs. Edits show at once, before saving or
-re-running. Data, exports, CSV headers and file names keep column names, and the
-sidecar records the labels as they ran.
-
-Renaming a swept line, changing its kind or removing it in the grid updates the
-sweep to match. A target with no matching line, for example from a hand-written
-config, is highlighted in the Sweep section, with a button that adds the line.
-
-**Running.** A study with an enabled axis has two buttons in the study list:
-**Run sweep** (the playlist icon) runs its sweep on the server, in the
-background, as `kicadspice run --sweep` would, and **Run** (the play icon) runs
-it once with its `parameters`, as `kicadspice run` without `--sweep` would. A
-study whose axes are all off has only **Run**. A sweep uses the saved config as it was when
-it started, so you can keep editing, saving, and running other studies while it
-runs. A sweep of more than 100 points asks for confirmation first. While it runs,
-the study's values tile shows `Point 4 of 9` with a progress bar, and its Run
-sweep button becomes **Cancel**. Cancelling stops after the point that is running and
-keeps the finished points. **Run all** and **Run selected** run the sweep of each
-study that has one, one study at a time, waiting for each sweep to finish.
-
-```text
-Step . tran                                    [download]
-Point 4 of 9  [#########.........]  [Cancel]
-point | R1    | status
-    0 | 1k    | ok
-    1 | 2k    | ok
-    2 | 4k    | ok
+```json
+"sources": [
+    {"name": "p12", "type": "V", "nets": ["/VBUS_+12", "GND"], "DC": 12},
+    {"name": "n12", "type": "V", "nets": ["GND", "/VBUS_-12"], "DC": 12}
+]
 ```
 
-**Results.** The values tile lists one row per point: its swept values, its
-status (or error), and, for an `op` study, each probe's value. The table is for
-reading only: clicking a row does nothing. What a waveform tile plots is chosen on
-the tile itself. If you edit the study after it ran, the tile says the results are
-from an earlier version.
+The harness emits `V<name>`, so a name must not collide with a component left
+in the netlist (name `1` against an existing `V1`). The `DC` key must be
+spelled `DC`; other spellings are ignored.
 
-**Families of curves.** A waveform tile of a `tran` or `ac` sweep has a role bar
-above its plot:
+For `ac` studies, add `AC`: a magnitude, or `{"mag", "phase"}` with the phase in
+degrees, each a number or a single SPICE value. `"AC": 1` writes
+`Vin /in GND DC 0 AC 1`, and `"AC": {"mag": "500m", "phase": -90}` writes
+`AC 500m -90`. `AC` is accepted in `op` and `tran` studies too, where ngspice
+ignores it, so sources can be copied between study types. A source can have
+both `AC` and a `stimulus`.
+Stimulus types and parameters (ngspice manual §4.1, in SPICE order; `*` = required):
 
-```text
-[/out v] |V| ∠   family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
+| Type | Parameters |
+|---|---|
+| `PULSE` | `v1*`, `v2*`, `td`, `tr`, `tf`, `pw`, `per`, `np` |
+| `SIN` | `vo*`, `va*`, `f`, `td`, `theta`, `phase` |
+| `EXP` | `v1*`, `v2*`, `td1`, `tau1`, `td2`, `tau2` |
+| `PWL` | `points*` (a list of `[time, value]`), `r`, `td` |
+| `SFFM` | `vo*`, `va*`, `fc`, `mdi`, `fm`, `td`, `phasem`, `phasec` |
+| `AM` | `vo*`, `vmo*`, `vma`, `fm`, `fc`, `td`, `phasem`, `phasec` |
+| `TRNOISE` | `na*`, `nt*`, `nalpha`, `namp`, `rtsam`, `rtscapt`, `rtsemt` |
+| `TRRANDOM` | `type*`, `ts*`, `td`, `param1`, `param2` |
+
+`EXTERNAL`, RF ports and PWL `file=` are not supported (import a PWL file in
+the web UI instead). Each value is a number or a SPICE value string such as
+`"1u"` (netlistmod must read it as one value); ranges and PWL time order are
+not checked, so ngspice reports those when the study runs. A `PWL` stimulus
+renders its points in order and `r`/`td` as named options:
+
+```json
+"stimulus": {"type": "PWL", "points": [[0, 0], ["1u", 5], ["4u", 0]], "params": {"r": 0, "td": "10u"}}
 ```
 
-- The bar starts with the probe whose curves are drawn: the tile's selected
-  trace. When the tile has several traces, it is a list: choose another to plot
-  its family. To take a trace off the tile, untick it under **Traces** in the side
-  bar; the family stays as it is. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
-  curves, e.g. to see just the magnitudes.
+This generates `PWL(0 0 1u 5 4u 0) r=0 td=10u`. Parameters you leave out are
+left off the line, so ngspice applies its defaults. Because the arguments are
+positional, an empty parameter *before* one you set is written with a value
+ngspice treats as its default (for example `0` for PULSE `td`/`tr`/`tf`, `90`
+for SFFM `mdi`, `1` for AM `vma`). Where no such value exists the config is
+rejected and names the parameter to set: PULSE `pw` and `per`, EXP `td2`, SFFM
+and AM `fc` and `fm`, TRNOISE `nalpha` and `rtscapt`. (Before, every gap was
+written as `0`, which silently gave PULSE a one-TSTEP pulse width.)
 
-- **family** is the axis whose values become the curves: the tile draws its
-  selected trace once per family value. It starts as the sweep's first axis.
-- **slice** holds each other axis at one value. Step it with `<` and `>`, which
-  move through the values that have finished and stop at the ends. Tiles in the
-  same x-group step their slices together.
-- Choosing a slice's axis in the family menu (or the family's axis in a slice
-  menu) swaps the two: the old family axis becomes a slice at the selected
-  curve's value. A zipped axis is one entry, named after its columns.
-- Long values are shortened to 3 decimal places (`0.56234132519` shows as
-  `0.562`); hover for the full value. Exports keep full values.
-- **none** in the family menu plots a single point, the one at the slice values,
-  with the tile's own traces, readout and exports, as before. The head label names
-  it, e.g. `Step · tran · point 4: R1=2k, C1=100n`.
+A malformed source is a config-level failure; an unknown net fails that study
+only. `parameters` overrides apply to the circuit inside the harness.
 
-The subset menu after the family chooses which values to draw: **All**, **Every
-nth** (which always keeps the first and last value), a **Range** from one value
-to another, or a **Pick** list of checkboxes. All draws at most 20 curves: past
-that it draws every nth value and says `showing 13 of 25`. Other subsets draw up
-to 200.
+Model libraries the circuit includes are read from the path written in its
+netlist; kicadspice does not copy them or expand environment variables in
+include paths.
 
-In family view, the tile draws only its selected trace; its other traces are kept
-and come back with family `none`. Ticking another probe under **Traces** switches
-the family to `none` first, then adds the trace, so you see all the traces at the slice values. Curves appear as
-their points finish while the sweep runs. A point that failed draws no line, and
-its legend entry is struck through, with the error in its tooltip.
+### Other operations
 
-**Colours and legend.** By default a numeric family is coloured by rank on a
-viridis gradient, clipped at the end that would vanish against the theme's
-background. A text family uses the 8 trace colours, then repeats them dashed, then
-dotted. Choose **Curve colours** (gradient or categorical) in the tile's settings.
-Up to 8 curves get a chip each in the legend; a gradient family with more gets a
-colour bar with its first and last value and a mark per curve.
+#### Exporting the Netlist
 
-**Highlight and readout.** The selected curve is drawn thicker than the rest; it is
-the first one that finished, until you click another curve, chip or mark. Moving the
-pointer over curves doesn't change it. The selected curve is the one the cursors,
-the readout and its gate statistics measure, and the readout row names it, e.g.
-`R1=2k`.
+kicadspice simulates `_spice/<name>.cir`, the SPICE netlist in the `_spice`
+folder beside the schematic. You can export it from the KiCad schematic editor (File › Export › Netlist ›
+SPICE), or let kicadspice run KiCad's command-line tool to do it:
 
-**Export.** In family view, a tile exports **PNG** (with its legend; a colour bar
-for big families) and, for a `tran` sweep, the sweep's **Parquet** table, the
-format for curves of differing lengths, once the sweep has ended. An `ac` family
-exports **CSV**: one table with a column pair (real, imaginary) per curve, e.g.
-`bode_ac__out_by_R1.csv`, over the visible range, the whole sweep or between the X
-cursors.
-
-A tile's family, slices, subset and colours are saved with the workspace layout
-and come back when you reopen the project.
-
-**Sweep plots for `op` studies.** An `op` sweep can plot its probes against a
-swept value. While the study has an enabled sweep axis, or its latest result is a
-sweep, **+ Add tile…** lists each probe as a sweep plot, e.g. `/out (sweep plot)`.
-Running the study adds only the values tile, so add the plots you want once.
-
-```text
-[/out v]   x: [R1 v] [linear v]   family: [C1 v] [All v]   slice: [V1 v] < 5 >
+```bash
+kicadspice export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_divider.cir
+kicadspice run --export-netlist study.json             # export the project's netlist, then run
 ```
 
-- **x** is the swept axis along the plot's x axis. It starts as the sweep's first
-  axis, and the family as its second (or none). Choosing an axis that has another
-  role swaps the two. A one-axis sweep shows only x.
-- The scale menu next to it picks **linear**, **log** (when every value is
-  positive) or **ordinal**, which spaces the values evenly and labels each one. A
-  zipped or text axis is always ordinal.
-- **family** and **slice** work as above. With family `none`, the tile draws each
-  of its traces (add more under **Traces**) as one curve at the slice values.
-- Points are joined by straight lines, with a marker at each. A failed point has
-  no marker and breaks the line.
-- The X and Y cursors work as on other plots. The readout shows the selected
-  curve's (or trace's) value at X1 and X2: exact at a point, and marked `≈`
-  between two points, where it is read off the line. An X cursor dragged within a
-  few pixels of a point snaps onto it, a Y cursor snaps to a nearby point's value,
-  and the hover crosshair snaps to a nearby point the same way. On an ordinal
-  axis, the X cursors and the crosshair sit on the values and there is no ΔX.
-- Tiles in one x-group share their slices. They share zoom and X cursors only
-  with the tiles in the group that have the same x axis and scale.
-- **Export** gives the **PNG** as shown, or a **CSV** over the visible range, the
-  whole sweep or between the X cursors: the x value, then one column per curve,
-  e.g. `bias_op__out_vs_R1_by_C1.csv` with header `R1,/out C1=1n,/out C1=10n`. A
-  failed point leaves its cell empty; nothing is interpolated.
+* kicad-cli is taken from the `KICAD_CLI` environment variable if set,
+  otherwise from `PATH`. It ships with KiCad 8 and later. Simulation does not
+  need it.
+* **KiCad AppImage.** An AppImage can take many seconds to start the first
+  time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
+  kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
+  once and point `KICAD_CLI` at its kicad-cli:
 
-**Downloads.** Once the run has ended, the values tile's download menu offers
-the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
-the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
-hold the points that ran. Results stay in the server's memory until the study runs
-again or the server stops; nothing is written to the project. Reloading the page
-or switching to another project doesn't lose them: reopening the project shows
-them again, and a sweep that is still running keeps going on the server and is
-followed again, with its Cancel button.
+  ```bash
+  ./KiCad-10.0.9-x86_64.AppImage --appimage-extract    # writes ./squashfs-root
+  export KICAD_CLI=$PWD/squashfs-root/usr/bin/kicad-cli
+  ```
+
+  If that kicad-cli doesn't run on its own (it may need the AppImage's
+  libraries), point `KICAD_CLI` at a small wrapper script that starts the
+  AppImage's own kicad-cli, and make the script executable:
+
+  ```sh
+  #!/bin/sh
+  exec "$HOME/.local/bin/KiCad-10.0.9-x86_64.AppImage" kicad-cli "$@"
+  ```
+* **Path variables.** Each KiCad version keeps its own path variables
+  (Preferences › Configure Paths), so one that a model library's path uses must
+  be defined in every version you export with. Otherwise the export fails with
+  "Simulation model library not found". An environment variable of the same name
+  also works.
+* The export runs `kicad-cli sch export netlist --format spice`, so the netlist
+  is the same as the editor's export (including absolute `.include` paths). It
+  **replaces** the existing `_spice/<name>.cir`, as KiCad does, so hand edits to
+  the netlist are lost. `_spice/` is created when it is missing. The new file is written under a temporary name and renamed into
+  place, so a failed export leaves the previous netlist untouched and prints
+  kicad-cli's message.
+* `run --export-netlist` stops without running any study if the export fails.
+* A schematic saved by a newer KiCad than your `kicad-cli` may fail to load. The error then says so
+  and names both versions, for example `opa_ckts.kicad_sch was saved by KiCad 11.0, but kicad-cli is
+  from KiCad 10.0 ... Use kicad-cli from KiCad 11.0 or later (set KICAD_CLI to its path).`
+* A netlist is **out of date** when the schematic, or any sub-sheet file it
+  references, was saved after the netlist was written. The web UI flags this
+  (see below). Changes to model libraries are not tracked.
+
+#### Simulating one sheet of a hierarchy
+
+To simulate part of a design, put it in its own sheet and give the study a
+`sheet`: the sheet's **hierarchical path**, made of KiCad sheet names (not file
+names) from the root down, such as `/dut/` or `/amp/bias/`. `dut`, `/dut` and
+`/dut/` all mean the same sheet. Leave `sheet` out, or use `"/"`, for the whole
+design.
+
+```json
+{
+    "project": "slew",
+    "studies": [
+        {
+            "id": "dut",
+            "name": "DUT only",
+            "type": "op",
+            "sheet": "/dut/",
+            "probes": {"voltage": ["/DUT_OUT"], "current": []},
+            "sources": [{"name": "out", "type": "V", "nets": ["OUT", "GND"], "DC": 5}]
+        }
+    ]
+}
+```
+
+```bash
+kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes _spice/slew.dut.cir
+kicadspice run --export-netlist study.json                 # exports each study's netlist once, then runs
+```
+
+* The sheet is exported as if it were the root, like KiCad's "current sheet as
+  root" is meant to work: its components keep their references from the whole
+  design, and unlabelled nets stay connected. Net names are relative to the
+  sheet: a label `DUT_OUT` in the sheet is `/DUT_OUT`, not `/dut/DUT_OUT`.
+  Global labels and power nets keep their names. Probes, parameters and
+  sources use the sheet's names, and the sheet's ports become nets you drive
+  with test harness sources.
+* The netlist sits in the root schematic's `_spice` folder, named after the path:
+  `/dut/` of `slew.kicad_sch` is `_spice/slew.dut.cir`, and `/amp/bias/` is
+  `_spice/<root>.amp.bias.cir`. Characters other than letters, digits, `-` and `_` in
+  a sheet name become `_`.
+* Sheets inside the sheet are included. A sheet file placed more than once has
+  one hierarchical path per placement, each with its own references.
+* kicadspice exports from temporary copies of the sheet's files in the root's
+  folder (hidden names ending in `.kicadspice-tmp.kicad_sch`, removed afterwards)
+  and uses the root's `.kicad_pro`, so project text variables and
+  `${KIPRJMOD}` work as in a whole-design export. Your schematic files are
+  never changed.
+* A sheet's netlist is out of date when the sheet's file, or a sheet inside it,
+  is saved after it. Saving another part of the design doesn't mark it.
+* A sub-sheet file can also be a config's `project` (for example
+  `dut.kicad_sch`). If it is placed once in its design, kicadspice exports it as
+  that sheet. If it is placed more than once, the export fails: use the root
+  schematic as the project and set the study's `sheet` instead.
+* Sheet exports need a project saved by KiCad 7 or later. Open and save a KiCad
+  6 project in KiCad 8 first.
+
+#### Library paths
+
+A relative `.include` or `.lib` path in the netlist is resolved against the
+netlist's folder, which is `_spice/`. So `.include "lib/local.lib"` finds
+`_spice/lib/local.lib`, and `.include "lib/models/local.lib"` finds
+`_spice/lib/models/local.lib`. A file beside the schematic is not found by a
+relative path. Absolute paths and KiCad path variables such as `${KIPRJMOD}`
+(expanded when KiCad exports the netlist) work unchanged. KiCad writes the path
+of a `Sim.Library` field into the netlist as an absolute path, so only
+hand-written relative includes depend on `_spice/`. Runs still write their
+working files to a private temporary folder, not to the project.
+
+A relative `.include` inside an included library is looked up in that library's
+folder first (checked with ngspice 47): with `.include "lib/nested.lib"` in the
+netlist and `.include "models/inner.lib"` in `nested.lib`, ngspice finds
+`_spice/lib/models/inner.lib`, and failing that `_spice/models/inner.lib`.
+
+If ngspice can't find a library, the study reports an error such as:
+
+```
+ngspice could not find the library file(s): jellybean.lib. Relative .include/.lib
+paths are resolved against /path/to/project/_spice. Put the file(s) there or in its
+lib/ sub-folder (e.g. /path/to/project/_spice/lib) and reference them relative to
+the netlist (e.g. lib/<file>), or reference them by an absolute path or a KiCad
+path variable (e.g. ${KIPRJMOD}, or a user path variable) in the symbol's
+Sim.Library field and re-export the netlist.
+Simulator output:
+...
+```
+
+Copy the file into `_spice/lib/`, or point the symbol's `Sim.Library` field at
+it and re-export the netlist. Relative file names written by a `.control` block
+(such as `write out.raw`) are written to `_spice/`.
 
 ## Web UI
+
+### Starting the web UI with `kicadspice serve`
 
 `kicadspice serve` starts a browser UI for creating a project config, editing
 `op`, `tran` and `ac` studies, running them, and plotting `tran` waveforms and
@@ -1136,6 +1020,73 @@ kicadspice serve --root ~/projects --port 9000
   target. Links that stay inside the root work as the files they point to.
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
+
+### Opening the UI for a project (`kicadspice ui`)
+
+`kicadspice ui` starts the web UI in the background (if it is not already
+running) and opens your browser on a project, so there is no terminal to keep
+open:
+
+```bash
+kicadspice ui                               # the project in the current folder
+kicadspice ui boards/amp/amp.kicad_pro      # or a .kicad_pro / .kicad_sch file
+kicadspice ui boards/amp                    # or a folder
+kicadspice ui --no-browser boards/amp       # print the URL only
+kicadspice ui --list                        # running servers: root<TAB>URL
+kicadspice ui --stop boards/amp             # stop the server for that folder
+kicadspice ui --stop --all                  # stop every server
+```
+
+* The server's root is the project file's folder (or the folder you name), and
+  the page opens at `http://127.0.0.1:<port>/?project=amp.kicad_sch`. A folder
+  with exactly one `.kicad_pro` (with its `.kicad_sch`) opens that project; a
+  folder with several opens the project list. The `?project=` parameter takes
+  any root-relative schematic path, and is removed from the address once the
+  project is open. A path that is not a listed project shows a message instead.
+* A second `kicadspice ui` for the same folder reuses the running server and
+  opens another tab. A different folder gets its own server. The command prints
+  the URL and exits; the server keeps running until you `--stop` it.
+  `kicadspice serve` is unchanged (foreground) but is listed and stopped the
+  same way.
+* **When the server stops.** A page left open shows a banner. After a normal stop
+  (`--stop`, Ctrl+C, the KiCad plugin) it says the server stopped and the tab can
+  be closed: saved configs are kept in the project, run results shown in the page
+  are not, and unsaved edits are lost. If the connection breaks without a stop
+  (the server was killed), the page says the connection was lost, keeps retrying
+  and shows how to start the server again; the banner goes away when the server
+  for the same folder is back. If a server for another folder now uses the
+  address, the page says so and asks you to reload.
+* **Ports and layouts.** A new server uses the port that folder had last time,
+  else 8000, else the next free port. Your saved workspace layouts live in the
+  browser's storage for that address, port included, so keeping the port keeps
+  the layouts. If another program takes the port, the folder gets a new one and
+  starts with empty layouts.
+* The registry of running servers is `servers.json` in the cache folder
+  (`~/.cache/kicadspice`, or `$XDG_CACHE_HOME/kicadspice`; `%LOCALAPPDATA%\kicadspice` on
+  Windows; set `KICADSPICE_CACHE_DIR` to move it). It is readable only by you
+  because it holds each server's stop token.
+
+### Launcher troubleshooting
+
+* **"The server exited before it answered" / "did not answer within 30 s".**
+  The server's output is in `<cache>/logs/server-<id>.log` (replaced on each
+  start); the error message gives the exact path. A missing dependency or a
+  scratch directory inside the project root (`TMPDIR`) shows up there.
+* **A server you cannot find.** `kicadspice ui --list` shows the ones that
+  answer; a server that was killed leaves no entry. `--stop` ends a server
+  normally, so its temporary files are removed.
+* **The browser did not open.** The URL is still printed, with the reason when
+  it is known; open it by hand. Use `--no-browser` on a machine without one. On
+  Linux, a process started without the desktop's `DISPLAY` / `WAYLAND_DISPLAY`
+  (by an app such as Claude, a service or a cron job) takes them from the user's
+  session (`systemctl --user show-environment`) and opens the URL with
+  `xdg-open`, which is also used when a display is set and `BROWSER` is not (so the
+  browser's own messages stay out of the terminal); "no desktop session was found" means that session has no display
+  either. A set `BROWSER` is used as it is, without that lookup. Over SSH no
+  browser is opened on the remote desktop; with X forwarding (`DISPLAY` set)
+  the browser opens through the forwarded display, as before.
+
+### Workflow
 
 In the UI:
 
@@ -1303,10 +1254,7 @@ In the UI:
    background when it starts (allowing 20 s for `kicad-cli version`, since a
    KiCad AppImage can be slow to start) and again about once a minute. Until
    that check answers, the banner says **Checking kicad-cli…** and the button
-   stays enabled: an export does not wait for the check. The kicad-cli version
-   shown is that of the default kicad-cli; an export may use another one,
-   chosen for the project's KiCad version (see "Which kicad-cli" under
-   [Exporting the Netlist](#exporting-the-netlist)).
+   stays enabled: an export does not wait for the check.
 7. **Sheet**, below a study's description, appears when the design has
    sheets. Pick the sheet the study simulates, or **Whole design**. The
    pickers, the out-of-date banner and **Export netlist** then work on that
@@ -1606,168 +1554,194 @@ other types are shown read-only, with a note naming the type
 is saved. Saving rewrites
 the file with 4-space indentation.
 
-## Opening the UI for a project (`kicadspice ui`)
+#### Editing and running sweeps in the web UI
 
-`kicadspice ui` starts the web UI in the background (if it is not already
-running) and opens your browser on a project, so there is no terminal to keep
-open:
+In the UI, every swept setting is a line of the study's **Parameters** grid, so
+its nominal value is always visible. The cell just before a line's remove button
+is its *axis cell*: blank means the setting is fixed, and a number is the axis
+that sweeps it. Click it to choose an axis, **New axis** or **Fixed**. Lines on the
+same axis move together (zipped). Putting a line with an empty value on an axis
+fills the value from the netlist, and a swept line with an empty value can't be
+saved.
 
-```bash
-kicadspice ui                               # the project in the current folder
-kicadspice ui boards/amp/amp.kicad_pro      # or a .kicad_pro / .kicad_sch file
-kicadspice ui boards/amp                    # or a folder
-kicadspice ui --no-browser boards/amp       # print the URL only
-kicadspice ui --list                        # running servers: root<TAB>URL
-kicadspice ui --stop boards/amp             # stop the server for that folder
-kicadspice ui --stop --all                  # stop every server
+```text
+PARAMETERS (3)
+  P vin              = 1      [1]
+  M __RV1 position   = 0.2    [2]
+  E R5    [value]    = 10k    [ ]     <- fixed
+
+SWEEP  3 x 11 x 2 = 66 points
+  :: [x] 1  [         ] vin                         [delete]
+            [list v] [-5, 0, 5                  ]
+  :: [x] 2  [Gain pot ] __RV1.position              [delete]
+            [lin v] [0      ] [1      ] [11  ]
+  :: [x] 3  R5, R6                                  [delete]
+       [fold] list: (10k, 10k), (4.7k, 22k) 2pts
 ```
 
-* The server's root is the project file's folder (or the folder you name), and
-  the page opens at `http://127.0.0.1:<port>/?project=amp.kicad_sch`. A folder
-  with exactly one `.kicad_pro` (with its `.kicad_sch`) opens that project; a
-  folder with several opens the project list. The `?project=` parameter takes
-  any root-relative schematic path, and is removed from the address once the
-  project is open. A path that is not a listed project shows a message instead.
-* A second `kicadspice ui` for the same folder reuses the running server and
-  opens another tab. A different folder gets its own server. The command prints
-  the URL and exits; the server keeps running until you `--stop` it.
-  `kicadspice serve` is unchanged (foreground) but is listed and stopped the
-  same way.
-* **When the server stops.** A page left open shows a banner. After a normal stop
-  (`--stop`, Ctrl+C, the KiCad plugin) it says the server stopped and the tab can
-  be closed: saved configs are kept in the project, run results shown in the page
-  are not, and unsaved edits are lost. If the connection breaks without a stop
-  (the server was killed), the page says the connection was lost, keeps retrying
-  and shows how to start the server again; the banner goes away when the server
-  for the same folder is back. If a server for another folder now uses the
-  address, the page says so and asks you to reload.
-* **Ports and layouts.** A new server uses the port that folder had last time,
-  else 8000, else the next free port. Your saved workspace layouts live in the
-  browser's storage for that address, port included, so keeping the port keeps
-  the layouts. If another program takes the port, the folder gets a new one and
-  starts with empty layouts.
-* The registry of running servers is `servers.json` in the cache folder
-  (`~/.cache/kicadspice`, or `$XDG_CACHE_HOME/kicadspice`; `%LOCALAPPDATA%\kicadspice` on
-  Windows; set `KICADSPICE_CACHE_DIR` to move it). It is readable only by you
-  because it holds each server's stop token.
+The **Sweep** section, after Parameters, lists the axes in order. Each axis has a
+drag handle to reorder it, a checkbox icon to turn it off (saved as
+`"enabled": false`), its number, and a delete button. A one-target axis shows a
+**label** input, then its column name as read-only text (the label is saved as
+`label`; clear it to go back to the column name). Its values are always open on
+the line below: choose `lin`, `log` or `step` and fill in its range, or `list`
+and type the values separated by commas (`1, 2.2, 4.7k`). An input that can't be
+used, such as a `num` that isn't a whole number of at least 2, is highlighted.
+Small numbers show in scientific notation (`1e-4`).
 
-### KiCad plugin
+A zipped axis shows its targets' names joined. On the line below, its fold button
+(under the checkbox) is followed by a summary such as
+`list: (10k, 10k), (4.7k, 22k) 2pts` while folded. Zipped axes start folded when
+a config loads, and one you have just made starts open. Open, it is a table with
+one column per setting (a label input over the column name) and one row per
+point. The title bar shows the point count, and is highlighted above 100 points,
+the limit beyond which `--force-sweep` is needed.
 
-The `kicad_plugin/` folder in this repository is a KiCad 9+ plugin that adds an
-**Open in kicadspice** button to KiCad's toolbar. It asks KiCad for the
-project of the open board (or, failing that, the open schematic) and runs
-`kicadspice ui <project>.kicad_pro`, so the UI opens on that project. It does
-not contain kicadspice: install kicadspice as a command first (for example with
-`uv tool install` or `pipx install`) and check that `kicadspice ui --help` works
-in a terminal.
+The UI does not edit a target's `name` (the column name override). A `name` in the
+config is shown as the column name and kept when you save; to set or clear one,
+edit the config file.
 
-The button is in the PCB editor, so open the board even when you only work on
-the schematic. On KiCad 11 it can be added to the schematic editor too (step 4).
+Labels are display names. The role bar (family, x and slice menus), legend,
+readout, plot titles, the points table and the axis menu show the label, with the
+column name in tooltips where it differs. Edits show at once, before saving or
+re-running. Data, exports, CSV headers and file names keep column names, and the
+sidecar records the labels as they ran.
 
-To install it by hand:
+Renaming a swept line, changing its kind or removing it in the grid updates the
+sweep to match. A target with no matching line, for example from a hand-written
+config, is highlighted in the Sweep section, with a button that adds the line.
 
-1. Copy `kicad_plugin/` into your KiCad version's plugins folder under any name,
-   for example `kicadspice`:
+**Running.** A study with an enabled axis has two buttons in the study list:
+**Run sweep** (the playlist icon) runs its sweep on the server, in the
+background, as `kicadspice run --sweep` would, and **Run** (the play icon) runs
+it once with its `parameters`, as `kicadspice run` without `--sweep` would. A
+study whose axes are all off has only **Run**. A sweep uses the saved config as it was when
+it started, so you can keep editing, saving, and running other studies while it
+runs. A sweep of more than 100 points asks for confirmation first. While it runs,
+the study's values tile shows `Point 4 of 9` with a progress bar, and its Run
+sweep button becomes **Cancel**. Cancelling stops after the point that is running and
+keeps the finished points. **Run all** and **Run selected** run the sweep of each
+study that has one, one study at a time, waiting for each sweep to finish.
 
-   | KiCad | Linux plugins folder                            | Windows plugins folder                                   | Button in                                   |
-   |-------|-------------------------------------------------|----------------------------------------------------------|---------------------------------------------|
-   | 9.0   | `~/.local/share/kicad/9.0/plugins/kicadspice/`  | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\`  | PCB editor                                  |
-   | 10.0  | `~/.local/share/kicad/10.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\10.0\plugins\kicadspice\` | PCB editor                                  |
-   | 11.0  | `~/.local/share/kicad/11.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\11.0\plugins\kicadspice\` | PCB editor; schematic editor too (step 4)   |
+```text
+Step . tran                                    [download]
+Point 4 of 9  [#########.........]  [Cancel]
+point | R1    | status
+    0 | 1k    | ok
+    1 | 2k    | ok
+    2 | 4k    | ok
+```
 
-   (Tools > External Plugins > Open Plugin Directory opens the folder for the
-   older kind of plugin, `scripting/plugins`; this plugin does not go there.)
-2. Turn on Preferences > Preferences > Plugins > **Enable KiCad API**. On Linux
-   that page also sets the Python interpreter KiCad builds plugin environments
-   with (for example `/usr/bin/python3`); on Windows KiCad uses its own Python.
-   Each KiCad version keeps its own preferences, so do this in every version
-   you use.
-3. Restart KiCad and open a board. The first time, KiCad builds the plugin's
-   Python environment in the background and installs `kicad-python` into it,
-   which needs a network connection and can take a minute; the button appears
-   once that is done. Preferences > PCB Editor > Plugins lists the action and
-   whether its button is shown.
-4. Optional, **KiCad 11 only**: to have the button in the schematic editor as
-   well, change `"scopes": ["pcb"]` to `"scopes": ["pcb", "schematic"]` in the
-   copied `plugin.json` and restart KiCad. The button then works from either
-   editor. Don't do this in KiCad 9 or 10: they show the button in the
-   schematic editor but can't tell the plugin the project there, and after it
-   has been used there KiCad 9 stops running the plugin from the PCB editor
-   until KiCad is restarted.
+**Results.** The values tile lists one row per point: its swept values, its
+status (or error), and, for an `op` study, each probe's value. The table is for
+reading only: clicking a row does nothing. What a waveform tile plots is chosen on
+the tile itself. If you edit the study after it ran, the tile says the results are
+from an earlier version.
 
-KiCad started from a desktop menu often has a shorter `PATH` than your terminal
-(on Linux it usually lacks `~/.local/bin`). The plugin therefore looks for
-kicadspice in this order:
+**Families of curves.** A waveform tile of a `tran` or `ac` sweep has a role bar
+above its plot:
 
-1. the `KICADSPICE_EXE` environment variable, if set (the full path of the
-   executable);
-2. `kicadspice` on `PATH`;
-3. the usual user install folders: `~/.local/bin` on Linux;
-   `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
-   `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
+```text
+[/out v] |V| ∠   family: [R1 v] [All v]  showing 13 of 25   slice: [C1 v] < 10n >
+```
 
-The plugin also asks KiCad where its own kicad-cli is and passes that to
-kicadspice as `KICADSPICE_KICAD_CLI`. It is a preference, not an override like
-`KICAD_CLI`: a project saved by a newer KiCad is still exported with a newer
-kicad-cli when one is installed (see "Which kicad-cli" under [Exporting the Netlist](#exporting-the-netlist)). A
-kicadspice server that is already running for the project's folder keeps the
-environment it was started with, so it doesn't see a later KiCad's hint; it
-still chooses kicad-cli for each project from `PATH` and the install folders.
-Older KiCad or kicad-python versions that can't report it are handled as before.
+- The bar starts with the probe whose curves are drawn: the tile's selected
+  trace. When the tile has several traces, it is a list: choose another to plot
+  its family. To take a trace off the tile, untick it under **Traces** in the side
+  bar; the family stays as it is. On an AC tile, its `|V|` and `∠` toggles hide the magnitude or phase
+  curves, e.g. to see just the magnitudes.
 
-When something goes wrong, the plugin shows an error dialog saying what
-happened. On Linux it uses wxPython, which KiCad's packages install, or else
-`zenity`. The full message is also written to `kicadspice-plugin.log` in the
-system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
-names. The log records every run, successful or not (time, KiCad version,
-whether the project came from the board or the schematic, its path, the
-kicad-cli that KiCad reported and the launcher's output), and keeps only the
-most recent ~64 KB. The messages are:
+- **family** is the axis whose values become the curves: the tile draws its
+  selected trace once per family value. It starts as the sweep's first axis.
+- **slice** holds each other axis at one value. Step it with `<` and `>`, which
+  move through the values that have finished and stop at the ends. Tiles in the
+  same x-group step their slices together.
+- Choosing a slice's axis in the family menu (or the family's axis in a slice
+  menu) swaps the two: the old family axis becomes a slice at the selected
+  curve's value. A zipped axis is one entry, named after its columns.
+- Long values are shortened to 3 decimal places (`0.56234132519` shows as
+  `0.562`); hover for the full value. Exports keep full values.
+- **none** in the family menu plots a single point, the one at the slice values,
+  with the tile's own traces, readout and exports, as before. The head label names
+  it, e.g. `Step · tran · point 4: R1=2k, C1=100n`.
 
-* **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
-  see it (a user environment variable on Windows; on Linux, for example, in
-  `~/.profile`, then log in again) and restart KiCad.
-* **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) in this
-  KiCad version and try again.
-* **No board or schematic open** or **No project folder.** Open the project's
-  board in the PCB editor (in KiCad 11 with step 4, the board or the schematic)
-  from its KiCad project. A file opened on its own has no project folder; run
-  `kicadspice ui path/to/project.kicad_pro` instead.
-* **kicadspice could not open the project.** The dialog shows the launcher's
-  error, the same one `kicadspice ui` prints in a terminal.
-* **kicadspice could not open a browser.** The UI is running; the dialog shows
-  the launcher's output with the URL to open yourself.
-* **Clicking the button does nothing.** Check the log: it gains an entry for
-  every run, so a click with no new entry means KiCad did not start the plugin.
-  Restart KiCad; on KiCad 9 or 10, also undo step 4 if you made it.
-* **No button.** Check that the plugin's folder holds `plugin.json` directly,
-  that **Enable KiCad API** is on in this KiCad version (each version has its
-  own setting), and that the action is ticked under Preferences > PCB Editor >
-  Plugins. If it is not listed at all, the plugin's Python
-  environment could not be built; start KiCad from a terminal with
-  `KICAD_ENABLE_WXTRACE=1 WXTRACE=KICAD_API kicad` to see why.
+The subset menu after the family chooses which values to draw: **All**, **Every
+nth** (which always keeps the first and last value), a **Range** from one value
+to another, or a **Pick** list of checkboxes. All draws at most 20 curves: past
+that it draws every nth value and says `showing 13 of 25`. Other subsets draw up
+to 200.
 
-### Launcher troubleshooting
+In family view, the tile draws only its selected trace; its other traces are kept
+and come back with family `none`. Ticking another probe under **Traces** switches
+the family to `none` first, then adds the trace, so you see all the traces at the slice values. Curves appear as
+their points finish while the sweep runs. A point that failed draws no line, and
+its legend entry is struck through, with the error in its tooltip.
 
-* **"The server exited before it answered" / "did not answer within 30 s".**
-  The server's output is in `<cache>/logs/server-<id>.log` (replaced on each
-  start); the error message gives the exact path. A missing dependency or a
-  scratch directory inside the project root (`TMPDIR`) shows up there.
-* **A server you cannot find.** `kicadspice ui --list` shows the ones that
-  answer; a server that was killed leaves no entry. `--stop` ends a server
-  normally, so its temporary files are removed.
-* **The browser did not open.** The URL is still printed, with the reason when
-  it is known; open it by hand. Use `--no-browser` on a machine without one. On
-  Linux, a process started without the desktop's `DISPLAY` / `WAYLAND_DISPLAY`
-  (by an app such as Claude, a service or a cron job) takes them from the user's
-  session (`systemctl --user show-environment`) and opens the URL with
-  `xdg-open`, which is also used when a display is set and `BROWSER` is not (so the
-  browser's own messages stay out of the terminal); "no desktop session was found" means that session has no display
-  either. A set `BROWSER` is used as it is, without that lookup. Over SSH no
-  browser is opened on the remote desktop; with X forwarding (`DISPLAY` set)
-  the browser opens through the forwarded display, as before.
+**Colours and legend.** By default a numeric family is coloured by rank on a
+viridis gradient, clipped at the end that would vanish against the theme's
+background. A text family uses the 8 trace colours, then repeats them dashed, then
+dotted. Choose **Curve colours** (gradient or categorical) in the tile's settings.
+Up to 8 curves get a chip each in the legend; a gradient family with more gets a
+colour bar with its first and last value and a mark per curve.
 
-## Driving kicadspice from an agent (`kicadspice mcp`)
+**Highlight and readout.** The selected curve is drawn thicker than the rest; it is
+the first one that finished, until you click another curve, chip or mark. Moving the
+pointer over curves doesn't change it. The selected curve is the one the cursors,
+the readout and its gate statistics measure, and the readout row names it, e.g.
+`R1=2k`.
+
+**Export.** In family view, a tile exports **PNG** (with its legend; a colour bar
+for big families) and, for a `tran` sweep, the sweep's **Parquet** table, the
+format for curves of differing lengths, once the sweep has ended. An `ac` family
+exports **CSV**: one table with a column pair (real, imaginary) per curve, e.g.
+`bode_ac__out_by_R1.csv`, over the visible range, the whole sweep or between the X
+cursors.
+
+A tile's family, slices, subset and colours are saved with the workspace layout
+and come back when you reopen the project.
+
+**Sweep plots for `op` studies.** An `op` sweep can plot its probes against a
+swept value. While the study has an enabled sweep axis, or its latest result is a
+sweep, **+ Add tile…** lists each probe as a sweep plot, e.g. `/out (sweep plot)`.
+Running the study adds only the values tile, so add the plots you want once.
+
+```text
+[/out v]   x: [R1 v] [linear v]   family: [C1 v] [All v]   slice: [V1 v] < 5 >
+```
+
+- **x** is the swept axis along the plot's x axis. It starts as the sweep's first
+  axis, and the family as its second (or none). Choosing an axis that has another
+  role swaps the two. A one-axis sweep shows only x.
+- The scale menu next to it picks **linear**, **log** (when every value is
+  positive) or **ordinal**, which spaces the values evenly and labels each one. A
+  zipped or text axis is always ordinal.
+- **family** and **slice** work as above. With family `none`, the tile draws each
+  of its traces (add more under **Traces**) as one curve at the slice values.
+- Points are joined by straight lines, with a marker at each. A failed point has
+  no marker and breaks the line.
+- The X and Y cursors work as on other plots. The readout shows the selected
+  curve's (or trace's) value at X1 and X2: exact at a point, and marked `≈`
+  between two points, where it is read off the line. An X cursor dragged within a
+  few pixels of a point snaps onto it, a Y cursor snaps to a nearby point's value,
+  and the hover crosshair snaps to a nearby point the same way. On an ordinal
+  axis, the X cursors and the crosshair sit on the values and there is no ΔX.
+- Tiles in one x-group share their slices. They share zoom and X cursors only
+  with the tiles in the group that have the same x axis and scale.
+- **Export** gives the **PNG** as shown, or a **CSV** over the visible range, the
+  whole sweep or between the X cursors: the x value, then one column per curve,
+  e.g. `bias_op__out_vs_R1_by_C1.csv` with header `R1,/out C1=1n,/out C1=10n`. A
+  failed point leaves its cell empty; nothing is interpolated.
+
+**Downloads.** Once the run has ended, the values tile's download menu offers
+the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
+the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
+hold the points that ran. Results stay in the server's memory until the study runs
+again or the server stops; nothing is written to the project. Reloading the page
+or switching to another project doesn't lose them: reopening the project shows
+them again, and a sweep that is still running keeps going on the server and is
+followed again, with its Cancel button.
+
+## Agentic Interface (MCP)
 
 `kicadspice mcp [PATH]` serves the Model Context Protocol on standard input and
 output, so an agent (Claude Code, or any MCP client) can read a project, change
