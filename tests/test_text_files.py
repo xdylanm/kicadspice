@@ -171,6 +171,10 @@ def test_ngspice_log_mixing_utf8_and_code_page_lines(tmp_path):
     assert "\r" not in error
 
 
+def test_ngspice_output_line_endings_become_lf():
+    assert ngspice.decode_output(b"a\r\nb\rc\n") == "a\nb\nc\n"
+
+
 def test_ngspice_log_invalid_byte_is_replaced(tmp_path):
     log = tmp_path / "n.log"
     log.write_bytes(b"Error: bad \x81 path\n")  # 0x81 is neither UTF-8 nor cp1252
