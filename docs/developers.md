@@ -4,7 +4,7 @@ Install for development with `pip install -e ".[dev]"`. The sections below say h
 
 ## Continuous integration
 
-Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`). The `test` job runs everything except the tests that need KiCad; the `kicad` job runs those on Linux, once each for KiCad 9.0, 10.0 and 11.0 (see [Testing KiCad versions](#testing-kicad-versions)). `test (windows)` and `kicad (windows)` do the same on Windows, with the official Windows builds of ngspice (`ngspice_con`) and KiCad. On Windows a pull request runs only KiCad 10.0, the latest stable; a push to `main` runs all three. The Windows KiCad builds are pinned in `ci.yml` (`KICAD_WINDOWS`) and bumped by hand, while Linux follows each version's latest release. By convention, changes merge to `main` only through a pull request whose checks have passed; this is not yet enforced by branch protection (planned once the repo is public). Reproduce locally with:
+Every pull request to `main` runs the test suite via GitHub Actions (`.github/workflows/ci.yml`). The `test` job runs everything except the tests that need KiCad; the `kicad` job runs those on Linux, once each for KiCad 9.0, 10.0 and 11.0 (see [Testing KiCad versions](#testing-kicad-versions)). The `package` job builds the sdist and wheel and checks that the wheel installs and runs outside the repository (see [Checking a distribution](#checking-a-distribution)). `test (windows)` and `kicad (windows)` do the same as `test` and `kicad` on Windows, with the official Windows builds of ngspice (`ngspice_con`) and KiCad. On Windows a pull request runs only KiCad 10.0, the latest stable; a push to `main` runs all three. The Windows KiCad builds are pinned in `ci.yml` (`KICAD_WINDOWS`) and bumped by hand, while Linux follows each version's latest release. By convention, changes merge to `main` only through a pull request whose checks have passed; this is not yet enforced by branch protection (planned once the repo is public). Reproduce locally with:
 
 ```bash
 pip install -e ".[dev]" && pytest
@@ -55,3 +55,20 @@ exec "$HOME/.local/bin/kicad-10.0.9-x86_64.AppImage" kicad-cli "$@"
 **CI.** Each `kicad` job installs its version from KiCad's Ubuntu package archive (`ppa:kicad/kicad-<version>-releases`), so it tests the latest release published there. A skipped test fails the job.
 
 **Windows.** Point each variable at that version's `bin\kicad-cli.exe`, for example `%LOCALAPPDATA%\Programs\KiCad\10.0\bin\kicad-cli.exe`.
+
+## Checking a distribution
+
+`scripts/check_dist.py` builds the sdist and the wheel and checks them the way the CI `package` job does:
+
+* `twine check --strict` on both;
+* the wheel has every static UI file, the vendored assets and their license texts, and the expected metadata (version from `src/kicadspice/__init__.py`, license `MIT`, no author email, the project links);
+* the sdist has no local folders such as `.claude/` or `openspec/`;
+* the wheel installs into a fresh virtual environment, and from a folder outside the repository `kicadspice --version` prints the right version and `kicadspice serve` returns the page and a vendored asset.
+
+```bash
+pip install -e ".[dev]"          # provides build and twine
+python scripts/check_dist.py     # one line per check; exits 1 if any failed
+python scripts/check_dist.py --keep   # keep the built files and print where they are
+```
+
+It needs Python 3.13 or later and network access, to install the build backend and the wheel's dependencies. The version is set only in `src/kicadspice/__init__.py`; `pyproject.toml` reads it from there.

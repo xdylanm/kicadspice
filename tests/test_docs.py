@@ -12,9 +12,6 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ["README.md", "docs/usage.md", "docs/api.md", "docs/design.md",
         "docs/developers.md", "kicad_plugin/README.md"]
 GITHUB = "https://github.com/xdylanm/kicadspice/blob/main/"
-# Files the README links to that another change adds (package-metadata adds the
-# changelog). Remove an entry once its file is in the repository.
-NOT_YET = {"CHANGELOG.md"}
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _LINK = re.compile(r"(?<!\!)\[(?:[^\]]|\][^(])*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -81,8 +78,6 @@ def check_link(source: Path, target: str, root: Path = ROOT) -> str | None:
         path, _, anchor = target.partition("#")
         dest = source if not path else (source.parent / path)
     dest = Path(os.path.normpath(dest))
-    if not dest.exists() and dest.is_relative_to(root) and dest.relative_to(root).as_posix() in NOT_YET:
-        return None
     if not dest.exists():
         return f"file not found: {dest.relative_to(root) if dest.is_relative_to(root) else dest}"
     if anchor and dest.suffix == ".md":
