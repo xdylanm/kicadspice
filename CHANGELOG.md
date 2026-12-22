@@ -14,6 +14,8 @@ The first release.
 - Probe the currents through circuit elements alongside node voltages.
 - Set a project-wide ngspice compatibility mode and solver options once in the config.
 - Wrap a circuit module in a generated test harness that applies stimulus the schematic doesn't contain.
+- Version the config format (`format_version`, currently 1; a newer format is refused with a message to update kicadspice) and publish a JSON Schema for it, printed by `kicadspice schema` and referenced by a config's `$schema`, so editors can check and complete configs.
+- Refuse config keys kicadspice does not know, with a suggestion for a misspelled one, instead of ignoring them.
 - Read text files as UTF-8, and write redirected output as UTF-8, on every platform.
 
 ### Netlist export
