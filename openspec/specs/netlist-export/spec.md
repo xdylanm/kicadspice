@@ -237,11 +237,11 @@ When the schematic being exported as a whole design is itself a sheet file of so
 - **THEN** the export runs on the file itself, as before
 
 ### Requirement: Supported schematic format
-Exporting a sheet, and exporting a sub-sheet file as the project, SHALL require schematics that keep their instance data on each symbol, as KiCad 7 and later save them. When a schematic in the export keeps its instance data only in a root-level `symbol_instances` list (KiCad 6), the export SHALL fail. The message SHALL name the file and tell the user to open and save the project in KiCad 8 or later. A whole-design export of a root schematic SHALL NOT be subject to this rule.
+Exporting a sheet, and exporting a sub-sheet file as the project, SHALL require schematics that keep their instance data on each symbol, as KiCad 7 and later save them. When a schematic in the export keeps its instance data only in a root-level `symbol_instances` list (KiCad 6), the export SHALL fail. The message SHALL name the file and tell the user to open and save the project in KiCad 9 or later. A whole-design export of a root schematic SHALL NOT be subject to this rule.
 
 #### Scenario: KiCad 6 sheet
 - **WHEN** a sheet export involves a schematic saved by KiCad 6
-- **THEN** the export fails, naming the file and saying to save it in KiCad 8 or later, and no file is written
+- **THEN** the export fails, naming the file and saying to save it in KiCad 9 or later, and no file is written
 
 ### Requirement: Netlists from before the _spice folder
 A netlist of the same name beside the project's schematic (`<root>.cir` or `<root>.<sheet names>.cir`, where netlists were kept before the `_spice` folder) SHALL never be read, simulated, moved, modified or deleted by kicadspice. When the `_spice` netlist that an operation needs is missing and that old netlist exists, every message that reports the netlist as missing (the `kicadspice run` error, the web UI's netlist status and its netlist-unavailable notice) SHALL name the old file and say that netlists now live in the `_spice` folder, and that the user should export the netlist again or move the old file into `_spice`. When no old netlist exists, the message SHALL NOT mention one.
