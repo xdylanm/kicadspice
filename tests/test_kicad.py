@@ -464,6 +464,24 @@ def test_temporary_netlist_that_cannot_be_created_names_the_netlist(tmp_path, mo
     assert str(caught.value) == f"Cannot write the netlist p.cir in {target.parent}: permission denied."
 
 
+@pytest.mark.skipif(os.name != "nt", reason="on POSIX a rename over a read-only file succeeds")
+def test_read_only_netlist(tmp_path, monkeypatch, project):
+    import stat
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+    target.write_text(OLD)
+    os.chmod(target, stat.S_IREAD)
+    try:
+        with pytest.raises(NetlistExportError) as caught:
+            export_netlist(project)
+    finally:
+        os.chmod(target, stat.S_IREAD | stat.S_IWRITE)
+    assert str(caught.value) == f"Cannot write {target}: the file is read-only."
+    assert target.read_text() == OLD
+    assert _no_temp(target.parent)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows file locking")
 @pytest.mark.parametrize("command", ["run", "export-netlist"])
 def test_netlist_held_open_by_another_program(tmp_path, monkeypatch, capsys, project, command):
