@@ -1,4 +1,4 @@
-"""The KiCad PCB editor plugin in kicad_plugin/: its metadata and its logic, without KiCad."""
+"""The KiCad plugin in kicad_plugin/: its metadata and its logic, without KiCad."""
 
 import importlib.util
 import json
@@ -35,6 +35,15 @@ def test_plugin_json_declares_one_pcb_button():
         assert action[key]
         for icon in action[key]:
             assert (PLUGIN_DIR / icon).read_bytes().startswith(PNG_SIGNATURE)
+
+
+def test_docs_give_the_kicad_11_edit_as_it_appears_in_plugin_json():
+    # The optional KiCad 11 step tells users to edit this exact text, so it must match the manifest.
+    manifest = (PLUGIN_DIR / "plugin.json").read_text(encoding="utf-8")
+    edit = '`"scopes": ["pcb"]` to `"scopes": ["pcb", "schematic"]`'
+    assert '"scopes": ["pcb"]' in manifest
+    for doc in (PLUGIN_DIR / "README.md", PLUGIN_DIR.parent / "docs" / "usage.md"):
+        assert edit in " ".join(doc.read_text(encoding="utf-8").split())
 
 
 def test_requirements_list_only_kicad_python():
@@ -104,6 +113,154 @@ def test_project_without_a_folder(plugin, project):
     assert "kicadspice ui" in error.value.body
 
 
+class FakeKiCad:
+    """A kipy KiCad with a board and/or schematics; `schematics` None means the query raises."""
+
+    def __init__(self, board=None, schematics=(), major=11):
+        self.board, self.schematics, self.major, self.types = board, schematics, major, []
+
+    def get_version(self):
+        if self.major is None:
+            raise RuntimeError("no version")
+        return SimpleNamespace(major=self.major, minor=0, patch=2)
+
+    def get_board(self):
+        if self.board is None:
+            raise RuntimeError("no board")
+        return SimpleNamespace(get_project=lambda: self.board)
+
+    def get_open_documents(self, doc_type):
+        self.types.append(doc_type)
+        if self.schematics is None:
+            raise RuntimeError("no handler available")
+        return self.schematics
+
+    def get_project(self, document):
+        return document.project
+
+
+BOARD = SimpleNamespace(name="amp", path="/work/amp")
+EMPTY = SimpleNamespace(name="", path="")
+SHEET = SimpleNamespace(project=SimpleNamespace(name="amp", path="/work/amp"))
+
+
+def test_project_from_the_board(plugin):
+    kicad = FakeKiCad(board=BOARD, schematics=None, major=9)
+    details = {}
+    assert plugin.open_project(kicad, 1, details) is BOARD
+    assert kicad.types == []  # the schematic is not asked when a board is open
+    assert details == {"version": "9.0.2", "source": "board"}
+
+
+def test_project_from_the_schematic(plugin):
+    kicad = FakeKiCad(schematics=[SHEET])
+    details = {}
+    assert plugin.open_project(kicad, 1, details) is SHEET.project
+    assert kicad.types == [1]
+    assert details["source"] == "schematic"
+
+
+def test_board_with_an_empty_project_counts_as_none(plugin):
+    assert plugin.open_project(FakeKiCad(board=EMPTY, schematics=[SHEET]), 1) is SHEET.project
+    with pytest.raises(plugin.PluginError) as error:
+        plugin.open_project(FakeKiCad(board=EMPTY, schematics=None, major=9), 1)
+    assert error.value.title == "No board or schematic open"
+    assert "PCB editor" in error.value.body and "board" in error.value.body
+
+
+@pytest.mark.parametrize("major", [9, 10, None])
+def test_nothing_open_on_an_older_or_unknown_kicad_names_the_board(plugin, major):
+    with pytest.raises(plugin.PluginError) as error:
+        plugin.open_project(FakeKiCad(schematics=None, major=major), 1)
+    assert error.value.title == "No board or schematic open"
+    assert "open the project's board in the pcb editor" in error.value.body.lower()
+
+
+def test_nothing_open_on_kicad_11_is_generic(plugin):
+    with pytest.raises(plugin.PluginError) as error:
+        plugin.open_project(FakeKiCad(), 1)
+    assert "schematic editor" in error.value.body
+    assert "KiCad 9" not in error.value.body
+
+
+def test_launcher_without_a_browser_is_an_error(plugin):
+    def run(command, **options):
+        return SimpleNamespace(
+            returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="Could not open a browser; open http://127.0.0.1:8000/ yourself.\n"
+        )
+
+    with pytest.raises(plugin.PluginError) as error:
+        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
+    assert "127.0.0.1:8000" in error.value.body
+
+
+def test_launcher_output_is_returned(plugin):
+    def run(command, **options):
+        return SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="")
+
+    assert plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run) == "http://127.0.0.1:8000/"
+
+
+def _run_main(plugin, monkeypatch, tmp_path, kicad, run_result=None, executable="/bin/kicadspice"):
+    log = tmp_path / "plugin.log"
+    shown = []
+    monkeypatch.setattr(plugin, "log_path", lambda: log)
+    monkeypatch.setattr(plugin, "show_dialog", lambda title, body, platform, attempts=None: shown.append((title, body)) or True)
+    if isinstance(kicad, Exception):
+        def connect():
+            raise kicad
+    else:
+        def connect():
+            return kicad, 1
+    monkeypatch.setattr(plugin, "connect", connect)
+    monkeypatch.setattr(plugin, "find_kicadspice", lambda *args: executable)
+    result = run_result or SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="")
+    launcher = plugin.run_launcher
+    monkeypatch.setattr(plugin, "run_launcher", lambda exe, project, environ, platform: launcher(exe, project, environ, platform, lambda command, **options: result))
+    return plugin.main(), log, shown
+
+
+def test_successful_run_is_logged_without_a_dialog(plugin, monkeypatch, tmp_path):
+    status, log, shown = _run_main(plugin, monkeypatch, tmp_path, FakeKiCad(board=BOARD, major=9))
+    assert status == 0 and shown == []
+    text = log.read_text(encoding="utf-8")
+    assert "KiCad: 9.0.2" in text and "Project from: board" in text
+    assert str(Path("/work/amp/amp.kicad_pro")) in text
+    assert "Result: ok" in text and "127.0.0.1:8000" in text
+
+
+def test_failed_run_is_logged_and_shown(plugin, monkeypatch, tmp_path):
+    status, log, shown = _run_main(plugin, monkeypatch, tmp_path, FakeKiCad(schematics=None, major=9))
+    assert status == 1
+    [(title, body)] = shown
+    assert "No board or schematic open" in title and str(log) in body
+    assert "Result: failed: No board or schematic open" in log.read_text(encoding="utf-8")
+
+
+def test_unreachable_api_is_logged(plugin, monkeypatch, tmp_path):
+    error = plugin.PluginError("KiCad API not reachable", "refused")
+    status, log, shown = _run_main(plugin, monkeypatch, tmp_path, error)
+    assert status == 1 and len(shown) == 1
+    assert "KiCad API not reachable" in log.read_text(encoding="utf-8")
+
+
+def test_no_browser_run_shows_a_dialog(plugin, monkeypatch, tmp_path):
+    result = SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="Could not open a browser; open http://127.0.0.1:8000/ yourself.\n")
+    status, log, shown = _run_main(plugin, monkeypatch, tmp_path, FakeKiCad(board=BOARD), result)
+    assert status == 1 and "could not open a browser" in shown[0][0]
+    assert "Result: failed" in log.read_text(encoding="utf-8")
+
+
+def test_log_keeps_entries_and_drops_the_oldest_past_the_limit(plugin, tmp_path):
+    log = tmp_path / "plugin.log"
+    for n in range(10):
+        plugin.append_log(plugin.log_entry({}, "ok", f"run {n}\n" + "x" * 100), log, limit=600)
+    text = log.read_text(encoding="utf-8")
+    assert len(text.encode("utf-8")) <= 600
+    assert "run 9" in text and "run 0\n" not in text
+    assert text.startswith("== ")
+
+
 def test_launcher_runs_ui_without_the_plugins_python(plugin):
     calls = []
 
@@ -157,9 +314,9 @@ def test_report_shows_a_dialog_and_writes_the_log(plugin, tmp_path, monkeypatch,
 def test_report_without_any_dialog_still_logs(plugin, tmp_path, monkeypatch, capsys):
     log = tmp_path / "kicadspice-plugin.log"
     monkeypatch.setattr(plugin, "log_path", lambda: log)
-    plugin.report(plugin.PluginError("No board open", "Open a board."), "linux", [lambda t, b: False])
+    plugin.report(plugin.PluginError("No board or schematic open", "Open a board."), "linux", [lambda t, b: False])
     assert "Open a board." in log.read_text(encoding="utf-8")
-    assert "No board open" in capsys.readouterr().err
+    assert "No board or schematic open" in capsys.readouterr().err
 
 
 def test_long_output_is_cut_in_the_dialog_only(plugin, tmp_path):

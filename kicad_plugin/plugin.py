@@ -1,4 +1,4 @@
-"""KiCad PCB editor plugin: open the kicadspice web UI on the open board's project.
+"""KiCad plugin: open the kicadspice web UI on the project of the open board or schematic.
 
 KiCad runs this with its own Python environment (KiCad's bundled Python on Windows), so it does
 not import kicadspice. It asks KiCad for the project through the IPC API and runs the user's
@@ -21,7 +21,9 @@ from typing import Any
 
 ENV_VAR = "KICADSPICE_EXE"
 DIALOG_LINES = 20  # longer launcher output is cut to its last lines in the dialog (the log has it all)
-GUIDE_HINT = "See the kicadspice usage guide, section \"KiCad PCB editor plugin\", for help."
+GUIDE_HINT = "See the kicadspice usage guide, section \"KiCad plugin\", for help."
+LOG_LIMIT = 64 * 1024  # bytes; older log entries are dropped past this
+BROWSER_FAILURE = "could not open a browser"  # what `kicadspice ui` prints when it has no browser to open
 LAUNCH_TIMEOUT = 90  # seconds; the launcher returns once the browser is open
 # Variables that belong to this plugin's Python or to KiCad's API session, not to kicadspice's.
 DROPPED_VARIABLES = ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "KICAD_API_SOCKET", "KICAD_API_TOKEN")
@@ -32,8 +34,8 @@ INSTALL_HELP = (
     "then restart KiCad."
 )
 API_HELP = (
-    "Enable the KiCad API server under Preferences > Preferences > Plugins "
-    "(\"Enable KiCad API\"), then run the plugin again."
+    "Turn on \"Enable KiCad API\" under Preferences > Preferences > Plugins in this KiCad "
+    "(each KiCad version has its own setting), restart KiCad if it was off, then run the plugin again."
 )
 
 
@@ -87,7 +89,7 @@ def project_file(project: Any) -> Path:
     if not folder or not name:
         raise PluginError(
             "No project folder",
-            "KiCad did not report the board's project folder. Save the board inside a KiCad project, "
+            "KiCad did not report the project folder. Save the board or schematic inside a KiCad project, "
             "or run `kicadspice ui <path to the .kicad_pro>` from a terminal.",
         )
     return Path(folder) / f"{name}.kicad_pro"
@@ -104,8 +106,11 @@ def run_launcher(
     environ: Mapping[str, str],
     platform: str,
     run: Callable[..., Any] = subprocess.run,
-) -> None:
-    """Run `kicadspice ui <project>`; a nonzero exit or a timeout is a PluginError with its output."""
+) -> str:
+    """Run `kicadspice ui <project>` and return its output.
+
+    A nonzero exit, a timeout, or an exit 0 that says no browser could be opened is a PluginError with the output.
+    """
     options: dict[str, Any] = {}
     if platform == "win32":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -126,18 +131,44 @@ def run_launcher(
     if result.returncode != 0:
         output = (result.stderr or result.stdout or "").strip() or f"exit status {result.returncode}"
         raise PluginError("kicadspice could not open the project", output)
+    output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part and part.strip())
+    if BROWSER_FAILURE in output.lower():
+        raise PluginError("kicadspice could not open a browser", output)
+    return output
 
 
 def log_path() -> Path:
-    """The plugin's log of its last failure, in the system temp folder."""
+    """The plugin's log of its runs, in the system temp folder."""
     return Path(tempfile.gettempdir()) / "kicadspice-plugin.log"
 
 
-def write_log(title: str, body: str, path: Path | None = None) -> Path | None:
-    """Record a failure in full (the dialog may shorten it); None when it cannot be written."""
+def log_entry(details: Mapping[str, Any], result: str, body: str = "") -> str:
+    """One log entry: the time, what was found about KiCad and the project, and the outcome."""
+    lines = [f"== {datetime.datetime.now().isoformat(timespec='seconds')} kicadspice plugin ==",
+             f"KiCad: {details.get('version') or 'unknown'}",
+             f"Project from: {details.get('source') or '-'}",
+             f"Project: {details.get('project') or '-'}",
+             f"Result: {result}"]
+    if body.strip():
+        lines.append(body.strip())
+    return "\n".join(lines) + "\n"
+
+
+def append_log(entry: str, path: Path | None = None, limit: int = LOG_LIMIT) -> Path | None:
+    """Append an entry, dropping the oldest ones past `limit` bytes; None when the log cannot be written."""
     path = log_path() if path is None else path
     try:
-        path.write_text(f"{datetime.datetime.now().isoformat(timespec='seconds')} kicadspice: {title}\n\n{body}\n", encoding="utf-8")
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        text = text + ("\n" if text and not text.endswith("\n\n") else "") + entry
+        while len(text.encode("utf-8")) > limit:
+            start = text.find("\n== ", 1)
+            if start < 0:
+                break  # a single entry: keep it whole
+            text = text[start + 1 :]
+        path.write_text(text, encoding="utf-8")
     except OSError:
         return None
     return path
@@ -200,37 +231,98 @@ def show_dialog(title: str, body: str, platform: str, attempts: list[Callable[[s
     return False
 
 
-def report(error: PluginError, platform: str | None = None, attempts: list[Callable[[str, str], bool]] | None = None) -> None:
+def report(
+    error: PluginError,
+    platform: str | None = None,
+    attempts: list[Callable[[str, str], bool]] | None = None,
+    details: Mapping[str, Any] | None = None,
+) -> None:
     """Tell the user in a dialog; the full message also goes to standard error and the log."""
     platform = sys.platform if platform is None else platform
     print(f"kicadspice: {error.title}: {error.body}", file=sys.stderr)
-    log = write_log(error.title, error.body)
+    log = append_log(log_entry(details or {}, f"failed: {error.title}", error.body))
     show_dialog(f"kicadspice: {error.title}", dialog_text(error.body, log), platform, attempts)
 
 
-def board_project() -> Any:
-    """The open board's project, from the running KiCad."""
+def usable(project: Any) -> bool:
+    """Whether the API gave a project with a folder and a name (KiCad 9 gives an empty one when no board is loaded)."""
+    return bool(getattr(project, "path", "") and getattr(project, "name", ""))
+
+
+def kicad_version(kicad: Any) -> tuple[str | None, int | None]:
+    """The running KiCad's version as text and major number; None where it can't be read."""
+    try:
+        version = kicad.get_version()
+        major = int(version.major)
+        parts = [getattr(version, name, None) for name in ("major", "minor", "patch")]
+        return ".".join(str(part) for part in parts if part is not None), major
+    except Exception:
+        return None, None
+
+
+def nothing_open_message(major: int | None) -> str:
+    """What to do when no project was found; KiCad 9 and 10 (and an unknown version) report it through the board only."""
+    if major is not None and major >= 11:
+        return "Open a board in the PCB editor or a schematic in the schematic editor, then run the plugin again."
+    return (
+        "Open the project's board in the PCB editor, then run the plugin again. KiCad 9 and 10 report the project "
+        "only through the board."
+    )
+
+
+def open_project(kicad: Any, schematic_type: Any, details: dict[str, Any] | None = None) -> Any:
+    """The project of the open board, else of the open schematic, from a kipy `KiCad`.
+
+    `details` receives the KiCad version and the source ("board" or "schematic") for the log. KiCad 9 and 10
+    have no schematic API (a failed query counts as no schematic open) and report no project for a missing board.
+    """
+    details = {} if details is None else details
+    version, major = kicad_version(kicad)
+    details["version"] = version
+    try:
+        project = kicad.get_board().get_project()
+        if usable(project):
+            details["source"] = "board"
+            return project
+    except Exception:
+        pass  # no board open (or none with a readable project): try the schematic
+    try:
+        schematics = list(kicad.get_open_documents(schematic_type))
+        if schematics:
+            project = kicad.get_project(schematics[0])
+            if usable(project):
+                details["source"] = "schematic"
+                return project
+    except Exception:
+        pass
+    raise PluginError("No board or schematic open", nothing_open_message(major))
+
+
+def connect() -> tuple[Any, Any]:
+    """The running KiCad (a kipy `KiCad`) and kipy's schematic document type."""
     try:
         from kipy import KiCad
+        from kipy.proto.common.types import DocumentType
 
         kicad = KiCad()
         kicad.ping()
     except Exception as error:  # kipy raises connection errors of several kinds
         raise PluginError("KiCad API not reachable", f"{error}\n\n{API_HELP}") from None
-    try:
-        return kicad.get_board().get_project()
-    except Exception as error:
-        raise PluginError("No board open", f"Open a board in the PCB editor, then run the plugin again.\n\n({error})") from None
+    return kicad, DocumentType.DOCTYPE_SCHEMATIC
 
 
 def main() -> int:
+    details: dict[str, Any] = {}
     try:
-        project = project_file(board_project())
+        kicad, schematic_type = connect()
+        project = project_file(open_project(kicad, schematic_type, details))
+        details["project"] = str(project)
         executable = find_kicadspice(os.environ, shutil.which, Path.home(), sys.platform)
-        run_launcher(executable, project, os.environ, sys.platform)
+        output = run_launcher(executable, project, os.environ, sys.platform)
     except PluginError as error:
-        report(error)
+        report(error, details=details)
         return 1
+    append_log(log_entry(details, "ok", output))
     return 0
 
 
