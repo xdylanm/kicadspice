@@ -25,8 +25,9 @@ context: |
   - lightweight, concise, and example-based documentation is preferred
   - document usage in docs/usage.md 
   - document API in docs/api.md
+  - document testing and continuous integration in docs/developers.md
   Design principles: 
-  - Follow the design principles outlined in the README.md file.
+  - Follow the design principles outlined in docs/design.md.
   - netlistmod is the *only* boundary for editing netlists. No modules should parse a netlist.
     Don't duplicate parsing logic locally.
   - Path portability applies to controller code as much as to the KiCad

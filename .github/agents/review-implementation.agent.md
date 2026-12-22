@@ -21,7 +21,7 @@ You do not write or edit code — your job is to verify, not to fix.
 
 # Input
 
-- `openspec/config.yaml` and `README.md`, for the conventions and design
+- `openspec/config.yaml` and `docs/design.md`, for the conventions and design
   principles the "code quality" verdict below is judged against
 - `openspec/changes/<slug>/proposal.md`, `design.md`, and the delta `specs/`
 - `openspec/changes/<slug>/tasks.md`
