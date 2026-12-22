@@ -156,6 +156,12 @@ environment variable for its own files.) The **Export netlist** button and
 your KiCad settings just as the schematic editor does (checked with KiCad 9.0.9),
 so the exported `.include` is an absolute path.
 
+**Long paths on Windows:** ngspice runs in the project's `_spice/` folder, and
+Windows can't start a program in a folder whose path is longer than 258
+characters, even with long paths enabled. A study in such a project fails with
+"the project path is too long for ngspice on Windows"; move the project to a
+shorter path.
+
 **Netlists from older versions** were written beside the schematic
 (`my-project.cir`). kicadspice no longer reads them: it reports the netlist as
 missing, names the old file and says to export again or move it into `_spice/`.
@@ -409,6 +415,12 @@ elsewhere instead (that directory is created, and no `_spice/data/` is):
 ```bash
 kicadspice run --output-dir ./results study.json
 ```
+
+If the output folder can't be created, `run` prints one line naming it and the
+likely cause and runs no study. On Windows, don't end a quoted folder with a
+backslash: `--output-dir "C:\out dir\"` arrives as `C:\out dir"`. If a CSV file
+can't be written, for example because it is open in Excel, that study fails with
+a message naming the file; close it and run again.
 
 In text output, a successful `"tran"` study lists the CSV file path written
 for each probe; with `--json`, its `probes` object maps each probe to the

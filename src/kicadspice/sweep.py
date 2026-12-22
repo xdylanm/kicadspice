@@ -37,6 +37,7 @@ from kicadspice.cli import (
     study_file_stem,
 )
 from kicadspice.harness import netlistmod_ready
+from kicadspice.oserrors import describe_output_error
 
 POINT_LIMIT = 100
 RESERVED_COLUMNS = ("point", "time", "frequency")
@@ -480,12 +481,23 @@ def run_sweep_study(
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
 
     cancelled = False
-    csv_handle = csv_path.open("w", encoding="utf-8", newline="") if csv_path else None
+    csv_handle = None
+    opening = csv_path or parquet_path
+    try:
+        csv_handle = csv_path.open("w", encoding="utf-8", newline="") if csv_path else None
+        opening = parquet_path
+        parquet_writer = pq.ParquetWriter(parquet_path, schema)
+    except OSError as error:
+        if csv_handle:
+            csv_handle.close()
+        if hasattr(point_iter, "close"):
+            point_iter.close()
+        return _output_failure(study, error, opening)
     try:
         csv_writer = csv.writer(csv_handle) if csv_handle else None
         if csv_writer:
             csv_writer.writerow(schema.names)
-        with pq.ParquetWriter(parquet_path, schema) as writer:
+        with parquet_writer as writer:
             point = first
             while point is not None:
                 run.points.append(point)
@@ -514,7 +526,10 @@ def run_sweep_study(
         "columns": [_column_entry(name, target) for name, target in zip(columns, targets)],
         "points": [_point_entry(point, columns) for point in run.points],
     }
-    sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8", newline="\n")
+    try:
+        sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8", newline="\n")
+    except OSError as error:
+        return _output_failure(study, error, sidecar_path)
 
     files = {"parquet": str(parquet_path), "sidecar": str(sidecar_path)}
     if csv_path:
@@ -536,6 +551,11 @@ def run_sweep_study(
         # Kept out of the JSON report; the text table shows it.
         result["_op_values"] = {point.point: point.data for point in run.points if point.status == "ok"}
     return result
+
+
+def _output_failure(study: dict[str, Any], error: OSError, path: Path) -> dict[str, Any]:
+    """The study's error result when one of its data files cannot be written."""
+    return {"id": study["id"], "name": study["name"], "status": "error", "error": describe_output_error(error, path)}
 
 
 def _column_entry(name: str, target: dict[str, Any]) -> dict[str, Any]:

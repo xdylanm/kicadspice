@@ -25,6 +25,7 @@ from kicadspice.kicad import (
     sheet_netlist_path,
 )
 from kicadspice.ngspice import run_ngspice
+from kicadspice.oserrors import describe_output_error, output_error
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
 
@@ -732,20 +733,26 @@ def select_studies(
 def _write_tran_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, float]]) -> str:
     """Write one probe's waveform to ``output_dir/file_name`` and return the written path as a string."""
     csv_path = output_dir / file_name
-    with csv_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["time", probe])
-        writer.writerows(points)
+    try:
+        with csv_path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["time", probe])
+            writer.writerows(points)
+    except OSError as error:
+        raise output_error(error, csv_path) from error
     return str(csv_path)
 
 
 def _write_ac_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, complex]]) -> str:
     """Write one probe's complex response to ``output_dir/file_name`` and return the written path as a string."""
     csv_path = output_dir / file_name
-    with csv_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["frequency", f"{probe}_re", f"{probe}_im"])
-        writer.writerows((frequency, value.real, value.imag) for frequency, value in points)
+    try:
+        with csv_path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["frequency", f"{probe}_re", f"{probe}_im"])
+            writer.writerows((frequency, value.real, value.imag) for frequency, value in points)
+    except OSError as error:
+        raise output_error(error, csv_path) from error
     return str(csv_path)
 
 
@@ -938,7 +945,11 @@ def report_run(
         if output_dir
         else resolve_schematic(config_path, data["project"]).parent / SPICE_DIR / "data"
     )
-    effective_output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        effective_output_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(describe_output_error(error, effective_output_dir, folder=True), file=sys.stderr)
+        return 1
 
     simulator = data.get("simulator")
     swept = {study["id"]: study for study in studies if sweep and has_active_sweep(study)}
