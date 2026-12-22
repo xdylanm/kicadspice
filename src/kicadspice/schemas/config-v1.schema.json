@@ -1,0 +1,577 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
+  "title": "kicadspice study configuration, format 1",
+  "type": "object",
+  "required": [
+    "project",
+    "studies"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The schematic's name without .kicad_sch."
+    },
+    "description": {
+      "description": "Free text for the user; any value is accepted."
+    },
+    "simulator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "compatibility": {
+          "enum": [
+            "ps",
+            "hs",
+            "lt",
+            "ltps",
+            "spe",
+            "s3",
+            "ki",
+            "eg",
+            "psa",
+            "hsa",
+            "lta",
+            "ltpsa",
+            "spea",
+            "s3a",
+            "kia",
+            "ega",
+            "a"
+          ]
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          }
+        }
+      }
+    },
+    "studies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/study"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "spiceValue": {
+      "description": "A number or a SPICE value such as \"10k\".",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "study": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type",
+        "probes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "op",
+            "tran",
+            "ac"
+          ]
+        },
+        "description": {
+          "description": "Free text for the user; any value is accepted."
+        },
+        "sheet": {
+          "type": "string",
+          "description": "Hierarchical path of a sheet, such as \"/dut/\"."
+        },
+        "probes": {
+          "$ref": "#/$defs/probes"
+        },
+        "analysis": {
+          "type": "object"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameter"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "sweep": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/axis"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "op"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "analysis": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tran"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "analysis"
+            ],
+            "properties": {
+              "analysis": {
+                "$ref": "#/$defs/tranAnalysis"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ac"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "analysis"
+            ],
+            "properties": {
+              "analysis": {
+                "$ref": "#/$defs/acAnalysis"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "probes": {
+      "description": "Node names, or an object with voltage and current probe lists (the list form is the older spelling).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/names"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "voltage": {
+              "$ref": "#/$defs/names"
+            },
+            "current": {
+              "$ref": "#/$defs/names"
+            }
+          }
+        }
+      ]
+    },
+    "tranAnalysis": {
+      "type": "object",
+      "required": [
+        "tstep",
+        "tstop"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tstep": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "tstop": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "tstart": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "uic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "acAnalysis": {
+      "type": "object",
+      "required": [
+        "variation",
+        "points",
+        "fstart",
+        "fstop"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variation": {
+          "enum": [
+            "dec",
+            "oct",
+            "lin"
+          ]
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fstart": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "fstop": {
+          "$ref": "#/$defs/spiceValue"
+        }
+      }
+    },
+    "parameter": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/partEntry"
+        },
+        {
+          "$ref": "#/$defs/modelEntry"
+        },
+        {
+          "$ref": "#/$defs/paramEntry"
+        }
+      ]
+    },
+    "partEntry": {
+      "description": "Sets a part's value, params, or dc/ac source settings (dc and ac in any case).",
+      "type": "object",
+      "required": [
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "$ref": "#/$defs/paramSettings"
+        }
+      },
+      "patternProperties": {
+        "^[dD][cC]$": {
+          "type": "string",
+          "minLength": 1
+        },
+        "^[aA][cC]$": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "object",
+              "required": [
+                "mag"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mag": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "phase": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "modelEntry": {
+      "type": "object",
+      "required": [
+        "model",
+        "params"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "$ref": "#/$defs/paramSettings"
+        }
+      }
+    },
+    "paramEntry": {
+      "type": "object",
+      "required": [
+        "param",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "param": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "paramSettings": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "nets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "const": "V"
+        },
+        "nets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "DC": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "AC": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/spiceValue"
+            },
+            {
+              "type": "object",
+              "required": [
+                "mag"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mag": {
+                  "$ref": "#/$defs/spiceValue"
+                },
+                "phase": {
+                  "$ref": "#/$defs/spiceValue"
+                }
+              }
+            }
+          ]
+        },
+        "stimulus": {
+          "$ref": "#/$defs/stimulus"
+        }
+      }
+    },
+    "stimulus": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "PULSE",
+            "SIN",
+            "EXP",
+            "PWL",
+            "SFFM",
+            "AM",
+            "TRNOISE",
+            "TRRANDOM"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/spiceValue"
+          }
+        },
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/spiceValue"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "axis": {
+      "type": "object",
+      "required": [
+        "targets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/target"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "start": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "stop": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "step": {
+          "$ref": "#/$defs/spiceValue"
+        },
+        "num": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "scale": {
+          "enum": [
+            "lin",
+            "log"
+          ]
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1
+        }
+      }
+    },
+    "target": {
+      "description": "What one axis varies: a .param, a model param, a part's value/dc/ac, or a part's param.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field": {
+          "enum": [
+            "value",
+            "dc",
+            "ac"
+          ]
+        },
+        "param": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "param"
+          ]
+        },
+        {
+          "required": [
+            "ref",
+            "field"
+          ]
+        }
+      ]
+    }
+  }
+}

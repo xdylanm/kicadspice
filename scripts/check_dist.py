@@ -6,12 +6,13 @@ What it does, in a temporary folder that is removed afterwards:
 1. builds the sdist and the wheel (``python -m build``) and runs ``twine check`` on both;
 2. checks the wheel: every static UI file of the source tree, the vendored license texts
    and the LICENSE file are in it, its metadata has the version from ``__init__.py``, the
-   MIT license expression and no author email; and checks that the sdist holds LICENSE and
+   MIT license expression and no author email; the config schema is in it; and checks that the sdist holds LICENSE and
    CHANGELOG.md but nothing from local folders (``.claude/``, ``.venv/``, ``openspec/``);
 3. checks that every asset in ``vendor/VERSION.txt`` names a license file that exists;
 4. installs the wheel into a fresh virtual environment, then, from a folder outside the
    repository, runs ``kicadspice --version`` and ``kicadspice serve`` on a free port, and
-   fetches the UI page and a vendored asset.
+   checks that ``kicadspice schema`` prints the config schema, and fetches the UI page and a
+   vendored asset.
 
 Run it from anywhere, with the dev extras installed (``pip install -e ".[dev]"``, which
 provides ``build`` and ``twine``). It needs network access, to install the build backend
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import email
+import json
 import os
 import re
 import shutil
@@ -107,6 +109,7 @@ def check_wheel(failures: Failures, wheel: Path, licences: list[str]) -> None:
         for path in STATIC.rglob("*")
         if path.is_file() and "__pycache__" not in path.parts
     }
+    failures.check("kicadspice/schemas/config-v1.schema.json" in names, "wheel holds the config schema", "not in the wheel")
     missing = sorted(expected - names)
     failures.check(not missing, f"wheel holds all {len(expected)} static files", "missing " + ", ".join(missing))
     for licence in licences:
@@ -163,6 +166,13 @@ def check_install(failures: Failures, wheel: Path, work: Path) -> None:
     result = run([str(exe), "--version"], cwd=outside, env=env)
     expected = f"kicadspice {source_version()}"
     failures.check(result.stdout.strip() == expected, "kicadspice --version", f"printed {result.stdout.strip()!r}, expected {expected!r}")
+    printed = run([str(exe), "schema"], cwd=outside, env=env)
+    try:
+        schema_id = json.loads(printed.stdout).get("$id")
+    except ValueError:
+        schema_id = None
+    expected_id = "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json"
+    failures.check(printed.returncode == 0 and schema_id == expected_id, "kicadspice schema", f"printed {printed.stdout[:100]!r}")
     where = run([str(python), "-c", "import kicadspice; print(kicadspice.__file__)"], cwd=outside, env=env).stdout.strip()
     failures.check(Path(where).is_relative_to(env_dir), "installed package is imported, not the source tree", where)
 
