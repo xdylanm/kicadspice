@@ -386,3 +386,110 @@ def test_real_export_names_newer_saving_version(tmp_path, monkeypatch, kicad_cli
         else:
             export_netlist(schematic)
             assert sheet_netlist_path(schematic).is_file()
+
+
+# --- files that cannot be written (#154) ---
+
+
+class _Denied(PermissionError):
+    winerror = 5  # ERROR_ACCESS_DENIED, as MoveFileEx reports a target another program holds open
+
+
+def _held_netlist(monkeypatch, cause: str):
+    """Make the final replace fail as it does for a netlist held open, with the description giving ``cause``."""
+    from kicadspice import oserrors
+
+    def refuse(source, target):
+        raise _Denied(13, "Access is denied", str(source), None, str(target))
+
+    monkeypatch.setattr(os, "replace", refuse)
+    monkeypatch.setattr(oserrors, "WINDOWS", True)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: {"locked": 32, "denied": 5}[cause])
+
+
+def test_netlist_that_cannot_be_replaced_names_the_netlist(tmp_path, monkeypatch, project):
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+    target.write_text(OLD)
+    _held_netlist(monkeypatch, "locked")
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(project)
+    assert str(caught.value) == f"Cannot write {target}: it is open in another program; close it there and run again."
+    assert TEMP_SUFFIX not in str(caught.value)
+    assert target.read_text() == OLD
+    assert _no_temp(target.parent)
+
+
+def test_netlist_refused_by_permissions(tmp_path, monkeypatch, project):
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+    target.write_text(OLD)
+    _held_netlist(monkeypatch, "denied")
+    with pytest.raises(NetlistExportError, match="^Cannot write .*p.cir: permission denied.$"):
+        export_netlist(project)
+    assert _no_temp(target.parent)
+
+
+def test_folder_where_the_netlist_goes(tmp_path, monkeypatch, project):
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+    target.mkdir()
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(project)
+    assert str(caught.value) == f"Cannot write {target}: {target} is a folder."
+    assert _no_temp(target.parent)
+
+
+def test_file_in_the_way_of_the_spice_folder(tmp_path, monkeypatch, project):
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    blocker = tmp_path / "_spice"
+    blocker.write_text("x")
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(project)
+    assert str(caught.value) == f"Cannot create the output folder {blocker}: {blocker} is a file, not a folder."
+
+
+def test_temporary_netlist_that_cannot_be_created_names_the_netlist(tmp_path, monkeypatch, project):
+    import tempfile
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+
+    def refuse(dir, prefix, suffix):
+        raise PermissionError(13, "Permission denied", str(Path(dir) / f"{prefix}x{suffix}"))
+
+    monkeypatch.setattr(tempfile, "mkstemp", refuse)
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(project)
+    assert str(caught.value) == f"Cannot write the netlist p.cir in {target.parent}: permission denied."
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file locking")
+@pytest.mark.parametrize("command", ["run", "export-netlist"])
+def test_netlist_held_open_by_another_program(tmp_path, monkeypatch, capsys, project, command):
+    import _winapi
+    import json
+
+    from kicadspice.cli import main
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    target = _netlist(project)
+    target.write_text(OLD)
+    config = tmp_path / "p.json"
+    study = {"id": "dc", "name": "DC", "type": "op", "probes": ["/a"]}
+    config.write_text(json.dumps({"project": str(project), "studies": [study]}))
+    args = ["run", "--export-netlist", str(config)] if command == "run" else ["export-netlist", str(project)]
+    # Open it as a program that does not share it would: no other process can write or replace it.
+    handle = _winapi.CreateFile(str(target), 0x80000000, 0, 0, 3, 0, 0)
+    try:
+        code = main(args)
+    finally:
+        _winapi.CloseHandle(handle)
+    captured = capsys.readouterr()
+    line = f"Cannot write {target}: it is open in another program; close it there and run again."
+    if command == "run":
+        line = "Netlist export failed, so no study was run: " + line
+    assert code != 0
+    assert captured.err == line + "\n" and captured.out == ""
+    assert target.read_text() == OLD
+    assert _no_temp(target.parent)

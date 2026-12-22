@@ -407,3 +407,26 @@ def test_real_sub_sheet_project_export(tmp_path, monkeypatch, hier, kicad_cli):
     full = _pins(export_netlist(hier))
     _assert_matches_full(export_netlist(hier.parent / "amp.kicad_sch"), full, AMP | BIAS)
     assert _no_temp(hier.parent)
+
+
+@pytest.mark.parametrize(("method", "original"), [("write_text", "amp.kicad_sch"), ("write_bytes", "hier.kicad_pro")])
+def test_temporary_copy_that_cannot_be_written(tmp_path, monkeypatch, hier, method, original):
+    """A copy that fails part way names the copied file and folder, not the temporary name, and is removed (#154)."""
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls)))
+    real = getattr(Path, method)
+
+    def fail_part_way(self, data, *args, **kwargs):
+        if TEMP_SUFFIX in self.name:
+            real(self, data[:10], *args, **kwargs)
+            raise OSError(28, "No space left on device", str(self))
+        return real(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method, fail_part_way)
+    before = _digest(hier.parent)
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(hier, sheet="/amp/")
+    assert str(caught.value) == f"Cannot write a temporary copy of {original} in {hier.parent}: No space left on device."
+    assert not calls.exists()  # kicad-cli never ran
+    assert _digest(hier.parent) == before
+    assert _no_temp(hier.parent)

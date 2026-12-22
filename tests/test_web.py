@@ -2285,3 +2285,32 @@ def test_page_reports_and_answers_only_after_its_project_loads():
         assert body.index("await loadEnded();") < body.index("reply(")
     open_project = app[app.index("async function openProject() {"):app.index("async function loadProject() {")]
     assert "projectLoad.value = load" in open_project and "projectLoad.value === load" in open_project
+
+
+def test_netlist_export_that_cannot_replace_names_the_netlist(root, tmp_path, monkeypatch):
+    """A netlist held open elsewhere gives the one-line description, which MCP's export_netlist relays (#154)."""
+    import os
+
+    from kicadspice import oserrors
+    from tests.support import fake_kicad_cli
+
+    class Denied(PermissionError):
+        winerror = 5
+
+    def refuse(source, target):
+        raise Denied(13, "Access is denied", str(source), None, str(target))
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    monkeypatch.setattr(os, "replace", refuse)
+    monkeypatch.setattr(oserrors, "WINDOWS", True)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: 32)
+    client = TestClient(create_app(root))
+    netlist = (root / DIVIDER).parent / "_spice" / "basic_R_divider.cir"
+    before = netlist.read_bytes()
+    response = client.post("/api/projects/netlist/export", json={"path": DIVIDER})
+    assert response.status_code == 422
+    assert response.json()["error"] == (
+        f"Cannot write {netlist.resolve()}: it is open in another program; close it there and run again."
+    )
+    assert netlist.read_bytes() == before
+    assert not any(".kicadspice-tmp" in p.name for p in netlist.parent.iterdir())

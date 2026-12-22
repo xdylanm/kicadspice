@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from kicadspice.ngspice import NO_WINDOW
+from kicadspice.oserrors import describe_output_error, describe_temporary_error
 from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
 
 EXPORT_TIMEOUT = 60.0
@@ -177,10 +178,16 @@ def _run_export(
     ``original`` is the schematic whose files a failure is checked against for a newer KiCad version
     (``source`` itself when omitted; a temporary copy's original otherwise).
     """
-    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise NetlistExportError(describe_output_error(error, target.parent, folder=True)) from error
     # A fresh, private name (mkstemp creates it with O_EXCL): a fixed name could be planted as a symlink
     # that kicad-cli would write through. kicad-cli overwrites the empty file, on Windows too.
-    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=TEMP_SUFFIX)
+    try:
+        handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=TEMP_SUFFIX)
+    except OSError as error:
+        raise NetlistExportError(describe_temporary_error(error, target.parent, f"the netlist {target.name}")) from error
     os.close(handle)
     temporary = Path(name)
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(source)]
@@ -201,7 +208,11 @@ def _run_export(
         if not temporary.is_file() or temporary.stat().st_size == 0:
             message = f"kicad-cli exited without writing a netlist for {label}."
             raise NetlistExportError(message + (f"\n{output}" if output else ""))
-        os.replace(temporary, target)
+        try:
+            os.replace(temporary, target)
+        except OSError as error:
+            # The error names the temporary file too; describe the netlist only (issue #154).
+            raise NetlistExportError(describe_output_error(error, target, example=None)) from error
     finally:
         temporary.unlink(missing_ok=True)
     return target
@@ -428,13 +439,20 @@ def _export_patched(
                     child_key = _sheet_file(path, ref.file).resolve()
                     edits.append((ref.file_atom.start, ref.file_atom.end, quote(copies[child_key])))
             copy_path = directory / copies[key]
-            copy_path.write_text(apply_edits(sch.text, edits), encoding="utf-8", newline="\n")
+            try:
+                copy_path.write_text(apply_edits(sch.text, edits), encoding="utf-8", newline="\n")
+            except OSError as error:  # a partly written copy is removed by _remove_companions
+                raise _copy_error(error, directory, path) from error
             written.append(copy_path)
         top_copy = directory / copies[Path(top).resolve()]
         project = _project_file(schematic, sub_sheet)
         if project is not None:
             project_copy = top_copy.with_suffix(".kicad_pro")
-            shutil.copyfile(project, project_copy)
+            settings = project.read_bytes()
+            try:
+                project_copy.write_bytes(settings)
+            except OSError as error:
+                raise _copy_error(error, directory, project) from error
             written.append(project_copy)
         label = schematic.name if top == schematic else f"{top.name} (a sheet of {schematic.name})"
         return _run_export(executable, top_copy, label, target, timeout, original=schematic)
@@ -442,6 +460,11 @@ def _export_patched(
         for path in written:
             path.unlink(missing_ok=True)
         _remove_companions(directory, token)
+
+
+def _copy_error(error: OSError, directory: Path, original: Path) -> NetlistExportError:
+    """The export error for a temporary copy of ``original`` that cannot be written in ``directory``."""
+    return NetlistExportError(describe_temporary_error(error, directory, f"a temporary copy of {original.name}"))
 
 
 def _remove_companions(directory: Path, token: str) -> None:
