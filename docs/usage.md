@@ -199,6 +199,9 @@ kicadspice run --export-netlist study.json             # export the project's ne
   place, so a failed export leaves the previous netlist untouched and prints
   kicad-cli's message.
 * `run --export-netlist` stops without running any study if the export fails.
+* A schematic saved by a newer KiCad than your `kicad-cli` may fail to load. The error then says so
+  and names both versions, for example `opa_ckts.kicad_sch was saved by KiCad 11.0, but kicad-cli is
+  from KiCad 10.0 ... Use kicad-cli from KiCad 11.0 or later (set KICAD_CLI to its path).`
 * A netlist is **out of date** when the schematic, or any sub-sheet file it
   references, was saved after the netlist was written. The web UI flags this
   (see below). Changes to model libraries are not tracked.

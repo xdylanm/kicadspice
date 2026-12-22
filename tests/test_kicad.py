@@ -18,10 +18,13 @@ from kicadspice.kicad import (
     netlist_status,
     legacy_netlist_path,
     missing_netlist_message,
+    kicad_cli_major_minor,
+    list_sheets,
     schematic_files,
+    schematic_generator_version,
     sheet_netlist_path,
 )
-from tests.support import fake_kicad_cli, shell_exe, symlink_or_skip
+from tests.support import KICAD_VERSIONS, fake_kicad_cli, shell_exe, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
 OLD = ".title old\nR9 x 0 1\n.end\n"
@@ -269,3 +272,117 @@ def test_real_export_of_unloadable_schematic(tmp_path, monkeypatch, kicad_cli):
         export_netlist(bad)
     assert sheet_netlist_path(bad).read_text() == OLD
     assert _no_temp(tmp_path)
+
+
+# --- a schematic saved by a newer KiCad ---
+
+
+def _saved_by(path: Path, version: str | None) -> Path:
+    field = f'\t(generator_version "{version}")\n' if version else ""
+    path.write_text(f'(kicad_sch\n\t(version 20250114)\n\t(generator "eeschema")\n{field}\t(uuid "u")\n)\n')
+    return path
+
+
+def _versioned_cli(directory: Path, version_body: str, export: str = 'echo "Failed to load schematic"; exit 3\n',
+                   calls: Path | None = None) -> Path:
+    log = f'echo "$@" >> "{calls.as_posix()}"\n' if calls else ""
+    return shell_exe(directory / "vcli", log + f'if [ "$1" = version ]; then {version_body}; fi\nOUT=$7\n' + export)
+
+
+@pytest.mark.parametrize("name", ["9.0", "10.0", "11.0"])
+def test_generator_version_of_saved_projects(name):
+    for platform in ("linux", "windows"):
+        path = ASSETS / "opa" / platform / name / "opa_ckts" / "opa_ckts.kicad_sch"
+        assert schematic_generator_version(path) == tuple(int(n) for n in name.split("."))
+
+
+def test_generator_version_unknown(tmp_path):
+    assert schematic_generator_version(_saved_by(tmp_path / "a.kicad_sch", None)) is None
+    assert schematic_generator_version(_saved_by(tmp_path / "b.kicad_sch", "x")) is None
+    assert schematic_generator_version(tmp_path / "missing.kicad_sch") is None
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("echo 10.0.9; exit 0", (10, 0)),
+        ("echo 11.0.0; exit 0", (11, 0)),
+        ("echo 10.0.9; exit 1", None),
+        ("exit 0", None),
+        ("echo nonsense; exit 0", None),
+    ],
+)
+def test_kicad_cli_major_minor(tmp_path, body, expected):
+    assert kicad_cli_major_minor(str(_versioned_cli(tmp_path, body))) == expected
+
+
+def test_failed_export_of_newer_schematic_names_both_versions(tmp_path, monkeypatch):
+    sch = _saved_by(tmp_path / "p.kicad_sch", "11.0")
+    monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, "echo 10.0.9; exit 0")))
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(sch)
+    message = str(caught.value)
+    assert message.startswith("p.kicad_sch was saved by KiCad 11.0, but kicad-cli is from KiCad 10.0")
+    assert "Use kicad-cli from KiCad 11.0 or later (set KICAD_CLI to its path)." in message
+    assert "exit status 3" in message and "Failed to load schematic" in message
+
+
+@pytest.mark.parametrize("saved, cli", [("10.0", "10.0.9"), ("9.0", "10.0.9"), (None, "10.0.9"), ("11.0", None)])
+def test_failed_export_without_newer_schematic_is_usual_error(tmp_path, monkeypatch, saved, cli):
+    sch = _saved_by(tmp_path / "p.kicad_sch", saved)
+    version = f"echo {cli}; exit 0" if cli else "exit 1"
+    monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, version)))
+    with pytest.raises(NetlistExportError) as caught:
+        export_netlist(sch)
+    assert "saved by" not in str(caught.value)
+    assert str(caught.value).startswith("kicad-cli could not export the netlist of p.kicad_sch (exit status 3)")
+
+
+def test_newest_sheet_file_version_is_used(tmp_path, monkeypatch):
+    shutil_copy = __import__("shutil").copytree
+    shutil_copy(ASSETS / "opa" / "linux" / "10.0" / "opa_ckts", tmp_path / "d")
+    top = tmp_path / "d" / "opa_ckts.kicad_sch"
+    child = next(p for p in schematic_files(top) if p != top)
+    child.write_text(child.read_text().replace('(generator_version "10.0")', '(generator_version "11.0")', 1))
+    monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, "echo 10.0.9; exit 0")))
+    with pytest.raises(NetlistExportError, match=f"{child.name} was saved by KiCad 11.0"):
+        export_netlist(top)
+
+
+def test_failed_sheet_export_of_newer_schematic_names_both_versions(tmp_path, monkeypatch):
+    import shutil
+
+    shutil.copytree(ASSETS / "opa" / "linux" / "11.0" / "opa_ckts", tmp_path / "d")
+    top = tmp_path / "d" / "opa_ckts.kicad_sch"
+    sheet = list_sheets(top)[1]["path"]
+    monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, "echo 10.0.9; exit 0")))
+    with pytest.raises(NetlistExportError, match="saved by KiCad 11.0, but kicad-cli is from KiCad 10.0"):
+        export_netlist(top, sheet=sheet)
+    assert _no_temp(top.parent)
+
+
+def test_successful_export_does_not_check_versions(tmp_path, monkeypatch):
+    sch = _saved_by(tmp_path / "p.kicad_sch", "11.0")
+    calls = tmp_path / "calls.txt"
+    export = 'echo ".title x" > "$OUT"; echo "R1 a 0 1k" >> "$OUT"\n'
+    monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, "echo 10.0.9; exit 0", export, calls)))
+    export_netlist(sch)
+    assert all(line.split()[0] != "version" for line in calls.read_text().splitlines())
+
+
+def test_real_export_names_newer_saving_version(tmp_path, monkeypatch, kicad_cli):
+    """Each saved opa_ckts project exports unless a newer KiCad saved it, which fails with both versions named."""
+    import shutil
+
+    cli = tuple(int(n) for n in kicad_cli.split("."))
+    platform = "windows" if os.name == "nt" else "linux"
+    for version in KICAD_VERSIONS:
+        shutil.copytree(ASSETS / "opa" / platform / version / "opa_ckts", tmp_path / version)
+        schematic = tmp_path / version / "opa_ckts.kicad_sch"
+        if tuple(int(n) for n in version.split(".")) > cli:
+            with pytest.raises(NetlistExportError) as caught:
+                export_netlist(schematic)
+            assert f"saved by KiCad {version}, but kicad-cli is from KiCad {kicad_cli}" in str(caught.value)
+        else:
+            export_netlist(schematic)
+            assert sheet_netlist_path(schematic).is_file()
