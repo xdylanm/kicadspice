@@ -17,10 +17,10 @@ The MCP server (`mcp_server.serve_stdio` → FastMCP `run("stdio")`) does not us
 
 ## Decisions
 
-**One call at the top of `cli.main`.** `main` is the single entry point of the `kicadspice` script and of `python -m kicadspice.cli`, which is also how the launcher starts the detached server. A helper `_utf8_redirected_output()` reconfigures `sys.stdout` and `sys.stderr` with `reconfigure(encoding="utf-8")`, keeping each stream's `errors` handler, when the stream is not a TTY and its encoding is not already UTF-8. This fixes every print at once, so no call site has to be found and wrapped.
+**One call at the top of `cli.main`.** `main` is the single entry point of the `kicadspice` script and of `python -m kicadspice.cli`, which is also how the launcher starts the detached server. A helper `_utf8_redirected_output()` reconfigures `sys.stdout` and `sys.stderr` with `reconfigure(encoding="utf-8")`, keeping each stream's `errors` handler, when the stream's encoding is not already UTF-8 and, on POSIX only, it is not a TTY. This fixes every print at once, so no call site has to be found and wrapped.
 - *Alternative: set `PYTHONIOENCODING=utf-8` (or `PYTHONUTF8=1`) in the environment the launcher gives the detached server.* That fixes only the server, not `run` or `ui --stop` when a user or a program captures their output. UTF-8 mode would also change `open()`'s default encoding and other behaviour of the server, which is #145's concern.
 - *Alternative: `errors="replace"` on the ANSI code page.* It avoids the crash but loses the characters, and a reader cannot recover the path.
-- *Why skip consoles:* on Windows a console stream is already Unicode-safe; on POSIX a terminal's encoding comes from its locale, and writing UTF-8 to a non-UTF-8 terminal would garble it. The `isatty()` check keeps both as they are.
+- *Why skip consoles:* on Windows a console stream is already Unicode-safe and reports `utf-8` (`_WindowsConsoleIO`), so the encoding check alone leaves it as it is. `isatty()` is not used on Windows: it is also true for the `NUL` device and COM ports, which still encode with cp1252, so `kicadspice ui --list > NUL` would still crash. On POSIX a terminal's encoding comes from its locale, and writing UTF-8 to a non-UTF-8 terminal would garble it, so there a TTY is left as it is.
 - *Why keep `errors`:* stdout stays strict and stderr keeps `backslashreplace`, as Python sets them; with UTF-8 the only strict failures left are lone surrogates, which kicadspice does not print.
 
 **The MCP stream is unaffected.** The SDK writes to `sys.stdout.buffer` through its own UTF-8 wrapper; reconfiguring the outer `TextIOWrapper` first (nothing has been written yet) does not change the buffer. The existing MCP stdio tests cover that the protocol still works.
@@ -30,5 +30,5 @@ The MCP server (`mcp_server.serve_stdio` → FastMCP `run("stdio")`) does not us
 ## Risks / Trade-offs
 
 - [A program that read kicadspice's redirected output on Windows as cp1252 now sees UTF-8 bytes for non-ASCII text] → Before this change such text either crashed kicadspice (most non-Latin-1 characters) or was rare; ASCII output is byte-for-byte the same. The KiCad plugin, the one known consumer, is updated.
-- [`reconfigure` is unavailable when a stream is replaced by an object without it, e.g. in tests or embedding] → The helper skips streams that are `None`, lack `reconfigure`, or raise on `isatty()`.
+- [`reconfigure` is unavailable when a stream is replaced by an object without it, e.g. in tests or embedding] → The helper skips streams that are `None`, lack `reconfigure`, or raise when checked or reconfigured (e.g. closed).
 - [A server started by an older installed kicadspice] → Out of scope; the fix applies once the new version is installed.

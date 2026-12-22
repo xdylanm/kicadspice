@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import kicadspice
 from kicadspice import cli, launcher
 from tests.support import fake_kicad_cli
@@ -59,6 +61,7 @@ def test_redirected_streams_become_utf8_keeping_their_errors(monkeypatch):
 
 
 def test_consoles_and_other_streams_are_left_alone(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")  # a POSIX terminal keeps its locale's encoding
     console = FakeStream(True)
     monkeypatch.setattr(sys, "stdout", console)
     monkeypatch.setattr(sys, "stderr", None)
@@ -66,6 +69,30 @@ def test_consoles_and_other_streams_are_left_alone(monkeypatch):
     assert console.encoding == "cp1252"
     monkeypatch.setattr(sys, "stdout", io.StringIO())  # no reconfigure()
     cli._utf8_redirected_output()
+
+
+def test_windows_tty_that_is_not_a_console_becomes_utf8(monkeypatch):
+    """On Windows isatty() is true for NUL and COM ports, which still encode with cp1252; a real console
+    reports utf-8 (and is left alone by the encoding check)."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    device = FakeStream(True)
+    monkeypatch.setattr(sys, "stdout", device)
+    monkeypatch.setattr(sys, "stderr", None)
+    cli._utf8_redirected_output()
+    assert device.encoding == "utf-8"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the NUL device is Windows'")
+def test_output_to_nul_with_a_mu_in_it(tmp_path):
+    """`ui --stop` prints the root it looked for; NUL is a character device, so isatty() is true for it."""
+    root = tmp_path / f"{MU} test"
+    root.mkdir()
+    with open("NUL", "w") as nul:
+        result = subprocess.run(
+            [sys.executable, "-m", "kicadspice.cli", "ui", "--stop", str(root)],
+            stdout=nul, stderr=subprocess.PIPE, env=plain_env(), stdin=subprocess.DEVNULL, timeout=120,
+        )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
 
 
 # --- the command, with its output captured --------------------------------------------------------

@@ -1112,14 +1112,16 @@ def _utf8_redirected_output() -> None:
 
     Python otherwise encodes them with the platform's default (cp1252 on Windows), where printing a path
     or name with e.g. a Greek mu raises UnicodeEncodeError. A console is left alone: Windows writes it as
-    Unicode already, and a POSIX terminal expects its locale's encoding. Each stream keeps its errors
-    handler. The MCP server is unaffected: it writes UTF-8 to stdout's buffer through its own wrapper."""
+    Unicode already and reports it as utf-8, and a POSIX terminal expects its locale's encoding. On Windows
+    only the encoding decides, since isatty() is also true for NUL and COM ports, which are still cp1252.
+    Each stream keeps its errors handler. The MCP server is unaffected: it writes UTF-8 to stdout's buffer
+    through its own wrapper."""
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
         try:
-            if stream.isatty() or codecs.lookup(stream.encoding).name == "utf-8":
+            if codecs.lookup(stream.encoding).name == "utf-8" or (sys.platform != "win32" and stream.isatty()):
                 continue
             reconfigure(encoding="utf-8", errors=stream.errors)
         except (ValueError, LookupError, OSError):  # a closed stream, or one that cannot be changed: as it is
