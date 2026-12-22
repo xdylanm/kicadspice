@@ -25,7 +25,7 @@ None.
 
 ## Impact
 
-- `src/kicadspice/kicad.py`, `ngspice.py`, `cli.py`, `mcp_results.py`, `web/projects.py`, `web/runs.py`, `web/static/app.js`.
+- `src/kicadspice/kicad.py`, `ngspice.py`, a new `processes.py`, `cli.py`, `mcp_results.py`, `web/projects.py`, `web/static/app.js`.
 - The first export in a process with `KICAD_CLI` set now also runs `kicad-cli version` (about 0.5 s).
 - Run responses of the HTTP API can have a new optional `warning` field.
 - `docs/usage.md`, `docs/api.md`, `CHANGELOG.md`.

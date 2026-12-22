@@ -12,6 +12,7 @@ from kicadspice.kicad import (
     PLUGIN_KICAD_CLI,
     KicadCliError,
     NetlistExportError,
+    VersionCheck,
     cached_major_minor,
     export_netlist,
     find_kicad_cli,
@@ -281,7 +282,7 @@ def test_a_changed_executable_is_checked_again(tmp_path):
 
 def test_a_timed_out_version_check_is_not_remembered(tmp_path, monkeypatch):
     cli = _exe(tmp_path / "kicad-cli")
-    answers = iter([(None, True), ((10, 0), False)])
+    answers = iter([VersionCheck(timed_out=True), VersionCheck((10, 0))])
     calls = []
     monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: calls.append(exe) or next(answers))
     assert cached_major_minor(cli) is None
@@ -362,9 +363,42 @@ def test_timed_out_version_exports_and_is_waited_for_once(tmp_path, monkeypatch,
     monkeypatch.delenv("KICAD_CLI", raising=False)
     monkeypatch.setenv(PLUGIN_KICAD_CLI, _counting_cli(tmp_path / "hint", "8.0.9", tmp_path / "calls.txt", GOOD_EXPORT))
     checks = []
-    monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: checks.append(exe) or (None, True))
+    monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: checks.append(exe) or VersionCheck(timed_out=True))
     assert export_netlist(_saved_by(tmp_path / "p.kicad_sch", saved)).is_file()
     assert len(checks) == 1
+
+
+def test_failed_export_does_not_repeat_a_timed_out_check(tmp_path, monkeypatch):
+    monkeypatch.setenv("KICAD_CLI", _counting_cli(tmp_path / "set", "9.0.0", tmp_path / "calls.txt"))
+    checks = []
+    monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: checks.append(exe) or VersionCheck(timed_out=True))
+    with pytest.raises(NetlistExportError, match="exit status 3"):
+        export_netlist(_saved_by(tmp_path / "p.kicad_sch", "10.0"))
+    assert len(checks) == 1
+
+
+def test_info_uses_one_check_for_choosing_and_reporting(tmp_path, monkeypatch, world, clis):
+    """A candidate that times out and would answer 8.0 the second time is not reported as too old."""
+    world(path=clis["path"], standard=[clis["10.0"]])
+    checks = []
+
+    def run_version(executable, timeout):
+        checks.append((executable, timeout))
+        return VersionCheck(timed_out=True) if len(checks) == 1 else VersionCheck((8, 0), text="8.0.9")
+
+    monkeypatch.setattr(kicad, "_run_version", run_version)
+    info = kicad_cli_info(timeout=3)
+    assert info["checking"] is True and "8.0" not in info["reason"]
+    assert checks == [(clis["path"], 3)]
+
+
+def test_info_reports_the_candidate_that_is_not_too_old(monkeypatch, world, clis):
+    world(path=clis["path"], standard=[clis["10.0"]])
+    answers = {clis["path"]: VersionCheck((8, 0), text="8.0.9"), clis["10.0"]: VersionCheck((10, 0), text="10.0.1")}
+    checks = []
+    monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: checks.append(exe) or answers[exe])
+    assert kicad_cli_info() == {"available": True, "version": "10.0.1"}
+    assert checks == [clis["path"], clis["10.0"]]
 
 
 def test_too_old_kicad_cli_is_reported_unavailable(tmp_path, monkeypatch):

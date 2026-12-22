@@ -165,22 +165,28 @@ def test_ngspice_version_timeout_gives_no_warning_and_is_remembered(monkeypatch,
     monkeypatch.setenv("NGSPICE_EXE", str(fake_ngspice(tmp_path)))
     checks = []
 
-    def hang(command, **kwargs):
-        checks.append(kwargs["timeout"])
-        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+    def hang(command, timeout):
+        checks.append(timeout)
+        raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setattr(ngspice.subprocess, "run", hang)
+    monkeypatch.setattr(ngspice, "run_briefly", hang)
     assert old_ngspice_warning() is None and old_ngspice_warning() is None
     assert checks == [ngspice.VERSION_TIMEOUT]
 
 
-def test_windows_gui_build_is_not_asked_for_its_version(monkeypatch, tmp_path):
-    for name in ("ngspice.exe", "ngspice_con.exe"):
+@pytest.mark.parametrize("console", [True, False])
+def test_windows_gui_build_is_not_asked_for_its_version(monkeypatch, tmp_path, console):
+    for name in ("ngspice.exe", "ngspice_con.exe") if console else ("ngspice.exe",):
         (tmp_path / name).write_text("")
         (tmp_path / name).chmod(0o755)
     monkeypatch.setattr(ngspice, "WINDOWS", True)
     asked = []
     monkeypatch.setattr(ngspice, "_run_version", lambda exe: asked.append(Path(exe).name) or 44)
     monkeypatch.setenv("NGSPICE_EXE", str(tmp_path / "ngspice.exe"))
-    assert "ngspice 44" in old_ngspice_warning()
-    assert asked == ["ngspice_con.exe"]
+    warning = old_ngspice_warning()
+    assert ("ngspice 44" in warning and asked == ["ngspice_con.exe"]) if console else (warning is None and asked == [])
+
+
+def test_version_is_read_whatever_the_exit_status(monkeypatch, tmp_path):
+    monkeypatch.setenv("NGSPICE_EXE", str(shell_exe(tmp_path / "ngspice-x", "echo '** ngspice-44 : x'; exit 1\n")))
+    assert ngspice_major_version() == 44
