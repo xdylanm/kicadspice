@@ -8,7 +8,8 @@ Source: https://github.com/xdylanm/kicadspice/issues/138
 
 - `plugin.json`'s action declares the schematic editor as well (`"scopes": ["pcb", "schematic"]`), so KiCad 11 shows the button in both editors. KiCad 9 and 10 keep showing it in the PCB editor only.
 - The plugin finds the project from the open board, and otherwise from the open schematic. A KiCad whose API can't list schematics (9, 10) is treated as having none. With neither open it reports "No board or schematic open".
-- Docs (`docs/usage.md` plugin section, `kicad_plugin/README.md`, the plugin's own help texts): **Enable KiCad API** must be turned on in each KiCad version; the plugins folder for KiCad 11 (`11.0`); the button's editors per KiCad version; "No button" troubleshooting names the per-version setting. The usage section is renamed from "KiCad PCB editor plugin" to "KiCad plugin", and the plugin's guide hint follows.
+- Docs (`docs/usage.md` plugin section, `kicad_plugin/README.md`, the plugin's own help texts): install notes per KiCad version (a table of 9.0, 10.0 and 11.0 with the Linux and Windows plugins folders and the editors that show the button); **Enable KiCad API** must be turned on in each KiCad version; "No button" troubleshooting names the per-version setting. The usage section is renamed from "KiCad PCB editor plugin" to "KiCad plugin", and the plugin's guide hint follows.
+- With the user's re-test in KiCad 9, 10 and 11 (button shown in 11's schematic editor and opening the UI; 9 and 10 still showing the PCB button), this covers every open item of #95's "KiCad 11: plugin button in the schematic editor" section: Button, Older versions, RC1 check and Docs.
 
 ## Capabilities
 
