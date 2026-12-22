@@ -23,6 +23,11 @@ installed as a command first.
    restart KiCad. Not in KiCad 9 or 10, where it stops the PCB button working
    until KiCad is restarted.
 
+The plugin tells kicadspice which kicad-cli belongs to the KiCad you clicked in
+(as `KICADSPICE_KICAD_CLI`), so with several KiCad versions installed the
+netlist is exported with a kicad-cli that can read the project. A `KICAD_CLI`
+you set yourself still wins.
+
 If kicadspice is not found, set `KICADSPICE_EXE` to the full path of the
 `kicadspice` executable. See the "KiCad plugin" section of
 [docs/usage.md](../docs/usage.md) for details and troubleshooting.

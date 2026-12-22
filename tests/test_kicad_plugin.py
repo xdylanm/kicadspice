@@ -349,3 +349,65 @@ def test_no_html_page_is_written(plugin):
 def test_dialog_order(plugin):
     assert plugin.dialogs("win32") == [plugin.windows_dialog]
     assert plugin.dialogs("linux") == [plugin.wx_dialog, plugin.zenity_dialog]
+
+
+# --- passing KiCad's own kicad-cli to kicadspice ---
+
+
+class KiCadWithCli(FakeKiCad):
+    def __init__(self, cli, **kwargs):
+        super().__init__(**kwargs)
+        self.cli, self.asked = cli, []
+
+    def get_kicad_binary_path(self, name):
+        self.asked.append(name)
+        if isinstance(self.cli, Exception):
+            raise self.cli
+        return self.cli
+
+
+def test_kicad_cli_path_from_kicad(plugin):
+    kicad = KiCadWithCli(r"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe")
+    assert plugin.kicad_cli_path(kicad) == r"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe"
+    assert kicad.asked == ["kicad-cli"]
+
+
+@pytest.mark.parametrize("cli", [RuntimeError("no handler"), "", None])
+def test_kicad_cli_path_unknown(plugin, cli):
+    assert plugin.kicad_cli_path(KiCadWithCli(cli)) is None
+    assert plugin.kicad_cli_path(FakeKiCad()) is None  # a kipy without the call
+
+
+def test_with_kicad_cli_sets_the_preference_not_the_override(plugin):
+    environ = {"PATH": "/usr/bin", "KICAD_CLI": "/opt/k9/kicad-cli", plugin.KICAD_CLI_VAR: "/old"}
+    result = plugin.with_kicad_cli(environ, "/opt/k10/kicad-cli")
+    assert result == {"PATH": "/usr/bin", "KICAD_CLI": "/opt/k9/kicad-cli", "KICADSPICE_KICAD_CLI": "/opt/k10/kicad-cli"}
+    assert plugin.with_kicad_cli(environ, None) == environ
+
+
+def _main_environment(plugin, monkeypatch, tmp_path, kicad):
+    seen = []
+    log = tmp_path / "plugin.log"
+    monkeypatch.setattr(plugin, "log_path", lambda: log)
+    monkeypatch.setattr(plugin, "show_dialog", lambda *a, **k: True)
+    monkeypatch.setattr(plugin, "connect", lambda: (kicad, 1))
+    monkeypatch.setattr(plugin, "find_kicadspice", lambda *args: "/bin/kicadspice")
+    monkeypatch.delenv(plugin.KICAD_CLI_VAR, raising=False)
+    monkeypatch.setattr(plugin, "run_launcher", lambda exe, project, environ, platform: seen.append(dict(environ)) or "ok")
+    assert plugin.main() == 0
+    [environ] = seen
+    return environ, log.read_text(encoding="utf-8")
+
+
+def test_main_passes_kicads_kicad_cli_and_logs_it(plugin, monkeypatch, tmp_path):
+    kicad = KiCadWithCli("/opt/kicad-10/bin/kicad-cli", board=BOARD, major=10)
+    environ, log = _main_environment(plugin, monkeypatch, tmp_path, kicad)
+    assert environ["KICADSPICE_KICAD_CLI"] == "/opt/kicad-10/bin/kicad-cli"
+    assert "kicad-cli: /opt/kicad-10/bin/kicad-cli" in log
+
+
+def test_main_runs_when_kicad_cant_report_its_kicad_cli(plugin, monkeypatch, tmp_path):
+    kicad = KiCadWithCli(RuntimeError("unsupported"), board=BOARD, major=9)
+    environ, log = _main_environment(plugin, monkeypatch, tmp_path, kicad)
+    assert "KICADSPICE_KICAD_CLI" not in environ
+    assert "kicad-cli: unknown" in log and "Result: ok" in log

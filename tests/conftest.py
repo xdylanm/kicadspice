@@ -16,6 +16,30 @@ def _private_cache_dir(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("KICADSPICE_CACHE_DIR", str(tmp_path_factory.mktemp("kicadspice-cache")))
 
 
+@pytest.fixture(autouse=True)
+def _no_standard_kicad_installs(monkeypatch):
+    """kicadspice sees no KiCad in its standard install folders and no plugin kicad-cli, so a test whose
+    PATH has no kicad-cli finds none, and one that sets KICAD_CLI is not affected by this machine's installs.
+
+    Tests of that search use the ``standard_kicad_installs`` fixture. The version cache starts empty.
+    """
+    from kicadspice import kicad
+
+    monkeypatch.setattr(kicad, "_standard_kicad_clis", lambda: [])
+    monkeypatch.delenv(kicad.PLUGIN_KICAD_CLI, raising=False)
+    kicad.clear_version_cache()
+    yield
+    kicad.clear_version_cache()
+
+
+@pytest.fixture
+def standard_kicad_installs(monkeypatch):
+    """Undo ``_no_standard_kicad_installs``: search the standard install folders named by the environment."""
+    from kicadspice import kicad
+
+    monkeypatch.setattr(kicad, "_standard_kicad_clis", kicad.installed_kicad_clis)
+
+
 @pytest.fixture(params=[pytest.param(version, id=f"kicad-{version}", marks=pytest.mark.kicad) for version in KICAD_VERSIONS])
 def kicad_cli(request, monkeypatch):
     """Run the test once per KiCad version with that version's real kicad-cli as KICAD_CLI; gives the version.
