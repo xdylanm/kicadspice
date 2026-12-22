@@ -37,7 +37,7 @@ def decode_output(data: bytes) -> str:
     ngspice writes text from files (netlist lines, include paths) as UTF-8 but echoes paths from its
     command line in the ANSI code page on Windows, so one log can hold both. Each line is read as
     UTF-8 and, when it is not valid UTF-8, in the locale's encoding with undecodable bytes replaced.
-    CRLF becomes LF, as text mode would read it.
+    CRLF and a lone CR become LF, as text mode would read them.
     """
     lines = []
     for line in data.splitlines(keepends=True):
@@ -45,7 +45,7 @@ def decode_output(data: bytes) -> str:
             lines.append(line.decode("utf-8"))
         except UnicodeDecodeError:
             lines.append(line.decode(locale.getencoding(), errors="replace"))
-    return "".join(lines).replace("\r\n", "\n")
+    return "".join(lines).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def read_log(log_path: Path) -> str:
