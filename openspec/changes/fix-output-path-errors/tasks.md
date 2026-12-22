@@ -1,14 +1,14 @@
 ## 1. Describe output path errors
 
-- [x] 1.1 Add `src/kicadspice/oserrors.py` with `OutputError(RuntimeError)` and `describe_output_error(error, path, folder=False)` covering a missing drive or parent, a file in the way, an invalid Windows name (with the trailing-backslash hint), a locked file, a read-only file, other permission errors and a fallback
-- [x] 1.2 Unit tests for each cause in `tests/test_oserrors.py` (platform-independent, constructing the errors; the lock heuristic by monkeypatching the Windows flag)
+- [x] 1.1 Add `src/kicadspice/oserrors.py` with `OutputError(RuntimeError)` and `describe_output_error(error, path, folder=False)` covering a missing drive or parent, a path too long, a file in the way (the first non-folder among the path and its parents), a folder where a file goes, an invalid Windows name (winerror 123 or EINVAL without winerror; with the trailing-backslash hint), a locked file (Windows write probe to tell a lock from access denied), a read-only file, other permission errors and a fallback
+- [x] 1.2 Unit tests for each cause in `tests/test_oserrors.py` (platform-independent, constructing the errors; the lock probe by monkeypatching the Windows flag and the probe)
 
 ## 2. kicadspice run
 
 - [x] 2.1 `report_run`: catch `OSError` from creating the output directory, print the described error, return 1 before running any study
 - [x] 2.2 CSV writers raise `OutputError` with the described error, so `run_study` reports it as the study's error and the other studies run
-- [x] 2.3 `run_sweep_study`: describe `OSError` opening the CSV and Parquet files and writing the sidecar, returning a study error result
-- [x] 2.4 Tests (in `tests/test_oserrors.py`): output dir below a regular file (exit 1, one line, no traceback); a CSV that cannot be written (a folder in its place) fails only its study; a Windows-only test with a real lock; a sweep whose Parquet cannot be written
+- [x] 2.3 `run_sweep_study`: describe `OSError` opening, writing rows to and closing the CSV and Parquet files and writing the sidecar, returning a study error result
+- [x] 2.4 Tests (in `tests/test_oserrors.py`): output dir below a regular file (exit 1, one line, no traceback); a CSV that cannot be written (a folder in its place) fails only its study; a Windows-only test with a real lock; a sweep whose Parquet cannot be opened, or fails on a row write or on close
 
 ## 3. ngspice working folder
 

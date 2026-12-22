@@ -493,11 +493,21 @@ def run_sweep_study(
         if hasattr(point_iter, "close"):
             point_iter.close()
         return _output_failure(study, error, opening)
+    failure: dict[str, Any] | None = None
+
+    def write(path: Path, action: Callable[[], Any]) -> bool:
+        """Run one write; an OSError becomes the study's failure, naming ``path``."""
+        nonlocal failure
+        try:
+            action()
+        except OSError as error:
+            failure = failure or _output_failure(study, error, path)
+            return False
+        return True
+
     try:
         csv_writer = csv.writer(csv_handle) if csv_handle else None
-        if csv_writer:
-            csv_writer.writerow(schema.names)
-        with parquet_writer as writer:
+        if csv_writer is None or write(csv_path, lambda: csv_writer.writerow(schema.names)):
             point = first
             while point is not None:
                 run.points.append(point)
@@ -505,9 +515,10 @@ def run_sweep_study(
                     rows = _rows(study, point, numeric)
                     table = pa.table([pa.array(rows[key], type=schema.field(i).type) for i, key in enumerate(internal)],
                                      schema=schema)
-                    writer.write_table(table)
-                    if csv_writer:
-                        csv_writer.writerows(zip(*(rows[key] for key in internal)))
+                    if not write(parquet_path, lambda: parquet_writer.write_table(table)):
+                        break
+                    if csv_writer and not write(csv_path, lambda: csv_writer.writerows(zip(*(rows[key] for key in internal)))):
+                        break
                 if on_point:
                     on_point(point)
                 if len(run.points) < len(points) and should_stop and should_stop():
@@ -515,10 +526,13 @@ def run_sweep_study(
                     break
                 point = next(point_iter, None)
     finally:
+        write(parquet_path, parquet_writer.close)
         if csv_handle:
-            csv_handle.close()
+            write(csv_path, csv_handle.close)
         if hasattr(point_iter, "close"):
             point_iter.close()  # a stop leaves the generator (and any thread pool) part way
+    if failure is not None:
+        return failure
 
     sidecar = {
         "study": {"id": study["id"], "name": study["name"], "type": study["type"]},

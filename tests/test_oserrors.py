@@ -20,6 +20,10 @@ class Locked(PermissionError):
     winerror = 32  # ERROR_SHARING_VIOLATION, as pyarrow reports a file Excel has open
 
 
+class TooLong(FileNotFoundError):
+    winerror = 206  # ERROR_FILENAME_EXCED_RANGE
+
+
 # --- the description ---
 
 
@@ -43,12 +47,37 @@ def test_quote_in_a_windows_name_explains_the_trailing_backslash(monkeypatch):
     assert "leave off the trailing backslash" in message and "\n" not in message
 
 
-def test_file_in_the_way_of_a_folder(tmp_path):
+def test_other_windows_einval_errors_are_not_called_invalid_names(monkeypatch):
+    monkeypatch.setattr(oserrors, "WINDOWS", True)
+    error = OSError(None, "The cloud file provider is not running", "f", 362)
+    assert describe_output_error(error, "f") == "Cannot write f: The cloud file provider is not running."
+
+
+@pytest.mark.parametrize("kind", [FileExistsError, NotADirectoryError])
+def test_file_in_the_way_of_a_folder_names_the_file(tmp_path, kind):
     blocker = tmp_path / "file"
-    error = FileExistsError(17, "File exists", str(blocker))
-    assert describe_output_error(error, blocker / "out", folder=True) == (
-        f"Cannot create the output folder {blocker / 'out'}: {blocker} is a file, not a folder."
+    blocker.write_text("x")
+    out = blocker / "a" / "out"
+    # On POSIX, mkdir(parents=True) names the whole requested path, not the file in the way.
+    error = kind(20, "Not a directory", str(out))
+    assert describe_output_error(error, out, folder=True) == (
+        f"Cannot create the output folder {out}: {blocker} is a file, not a folder."
     )
+
+
+def test_file_in_the_way_that_is_gone():
+    error = NotADirectoryError(20, "Not a directory", "nowhere/out")
+    assert describe_output_error(error, "nowhere/out", folder=True).endswith(": part of the path is a file, not a folder.")
+
+
+def test_folder_where_a_file_goes(tmp_path):
+    error = PermissionError(13, "Permission denied")  # what Windows and pyarrow report for a folder
+    assert describe_output_error(error, tmp_path) == f"Cannot write {tmp_path}: {tmp_path} is a folder."
+
+
+def test_path_too_long(tmp_path):
+    error = TooLong(2, "The filename or extension is too long", str(tmp_path / "a.csv"))
+    assert describe_output_error(error, tmp_path / "a.csv") == f"Cannot write {tmp_path / 'a.csv'}: the path is too long."
 
 
 def test_sharing_violation_says_open_in_another_program(tmp_path):
@@ -56,13 +85,27 @@ def test_sharing_violation_says_open_in_another_program(tmp_path):
     assert message == f"Cannot write {tmp_path / 'a.parquet'}: it is open in another program (such as Excel); close it there and run again."
 
 
-def test_permission_denied_on_a_writable_file_is_probably_a_lock_on_windows(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("probe", "cause"), [
+    (32, "it is open in another program (such as Excel); close it there and run again"),
+    (5, "permission denied"),  # an ACL or Controlled Folder Access, not a lock
+    (None, "it is probably open in another program (such as Excel); close it there and run again"),
+    (0, "it is probably open in another program (such as Excel); close it there and run again"),
+])
+def test_permission_denied_on_a_writable_file_on_windows_is_probed(monkeypatch, tmp_path, probe, cause):
     target = tmp_path / "a.csv"
     target.write_text("x")
     error = PermissionError(13, "Permission denied", str(target))
     monkeypatch.setattr(oserrors, "WINDOWS", True)
-    assert "probably open in another program (such as Excel); close it there" in describe_output_error(error, target)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: probe)
+    assert describe_output_error(error, target) == f"Cannot write {target}: {cause}."
+
+
+def test_permission_denied_elsewhere_is_not_probed(monkeypatch, tmp_path):
+    target = tmp_path / "a.csv"
+    target.write_text("x")
     monkeypatch.setattr(oserrors, "WINDOWS", False)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: pytest.fail("probed"))
+    error = PermissionError(13, "Permission denied", str(target))
     assert describe_output_error(error, target) == f"Cannot write {target}: permission denied."
 
 
@@ -82,6 +125,7 @@ def test_replace_onto_a_target_names_the_target(monkeypatch, tmp_path):
     target = tmp_path / "a.csv"
     target.write_text("x")
     monkeypatch.setattr(oserrors, "WINDOWS", True)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: None if path == target else pytest.fail("wrong file"))
     error = PermissionError(13, "Access is denied", str(tmp_path / ".download-x"), None, str(target))
     assert "probably open in another program" in describe_output_error(error, target)
 
@@ -111,8 +155,7 @@ def test_output_dir_below_a_file_is_one_line_and_runs_nothing(tmp_path, capsys):
     assert main(["run", "--output-dir", str(out), str(_config(tmp_path, [OP]))]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err.startswith(f"Cannot create the output folder {out}: ")
-    assert captured.err.count("\n") == 1 and "Traceback" not in captured.err
+    assert captured.err == f"Cannot create the output folder {out}: {blocker} is a file, not a folder.\n"
 
 
 @needs_sim
@@ -121,7 +164,7 @@ def test_unwritable_csv_fails_only_its_study(tmp_path, capsys):
     (out / "step_tran__Vout.csv").mkdir(parents=True)  # a folder where the CSV goes cannot be opened for writing
     assert main(["run", "--output-dir", str(out), str(_config(tmp_path, [TRAN, OP]))]) == 1
     text = capsys.readouterr().out
-    assert f"ERROR: Cannot write {out / 'step_tran__Vout.csv'}: " in text
+    assert f"ERROR: Cannot write {out / 'step_tran__Vout.csv'}: {out / 'step_tran__Vout.csv'} is a folder." in text
     assert "/Vout: 2.5 V" in text  # the op study after it still ran
 
 
@@ -149,7 +192,7 @@ def test_csv_locked_by_another_program(tmp_path, capsys):
     text = capsys.readouterr().out
     assert code == 1
     assert (
-        f"ERROR: Cannot write {csv_path}: it is probably open in another program (such as Excel); "
+        f"ERROR: Cannot write {csv_path}: it is open in another program (such as Excel); "
         "close it there and run again." in text
     )
     assert "/Vout: 2.5 V" in text
@@ -165,6 +208,31 @@ def test_sweep_data_file_that_cannot_be_written_is_a_study_error(tmp_path, capsy
     (result,) = json.loads(capsys.readouterr().out)["studies"]
     assert code == 1
     assert result["status"] == "error" and result["error"].startswith(f"Cannot write {out / 'div_op.parquet'}: ")
+
+
+@needs_sim
+@pytest.mark.parametrize("failing", ["write_table", "close"])
+def test_sweep_write_failure_mid_run_is_a_study_error(monkeypatch, tmp_path, capsys, failing):
+    import pyarrow.parquet as pq
+
+    original = getattr(pq.ParquetWriter, failing)
+
+    def fail(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pq.ParquetWriter, failing, fail)
+    study = {"id": "op", "name": "Div", "type": "op", "probes": ["/Vout"],
+             "sweep": [{"targets": [{"param": "n"}], "values": ["2", "6"]}]}
+    other = {"id": "dc", "name": "DC", "type": "op", "probes": ["/Vout"]}
+    out = tmp_path / "out"
+    config = _config(tmp_path, [study, other], PARAM_DIVIDER)
+    code = main(["run", "--sweep", "--json", "--output-dir", str(out), str(config)])
+    swept, plain = json.loads(capsys.readouterr().out)["studies"]
+    assert code == 1
+    assert swept == {"id": "op", "name": "Div", "status": "error",
+                     "error": f"Cannot write {out / 'div_op.parquet'}: No space left on device."}
+    assert plain["status"] == "ok"
 
 
 # --- ngspice's working folder ---
