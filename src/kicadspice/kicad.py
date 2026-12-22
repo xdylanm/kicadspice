@@ -83,6 +83,58 @@ def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
     return {"available": True, "version": completed.stdout.strip().splitlines()[0] if completed.stdout.strip() else ""}
 
 
+GENERATOR_VERSION = re.compile(r'\(generator_version\s+"(\d+)\.(\d+)')
+HEADER_BYTES = 4096
+
+
+def schematic_generator_version(path: Path) -> tuple[int, int] | None:
+    """(major, minor) of the KiCad that saved the schematic file, from its ``generator_version``; None if unknown."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            header = handle.read(HEADER_BYTES)
+    except OSError:
+        return None
+    match = GENERATOR_VERSION.search(header)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def kicad_cli_major_minor(executable: str, timeout: float | None = None) -> tuple[int, int] | None:
+    """(major, minor) from ``executable version``; None when it fails, times out or prints no version."""
+    try:
+        completed = subprocess.run(
+            [executable, "version"],
+            capture_output=True,
+            text=True,
+            timeout=VERSION_TIMEOUT if timeout is None else timeout,
+            creationflags=NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = completed.stdout.strip().splitlines()
+    match = re.match(r"\s*(\d+)\.(\d+)", lines[0]) if completed.returncode == 0 and lines else None
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _newer_schematic_note(executable: str, schematic: Path) -> str:
+    """Why a failed export may be a KiCad version mismatch, or "" when the schematic is not known to be newer."""
+    saved: tuple[int, int] | None = None
+    newest = schematic
+    for path in schematic_files(schematic):
+        version = schematic_generator_version(path)
+        if version is not None and (saved is None or version > saved):
+            saved, newest = version, path
+    if saved is None:
+        return ""
+    installed = kicad_cli_major_minor(executable)
+    if installed is None or saved <= installed:
+        return ""
+    return (
+        f"{newest.name} was saved by KiCad {saved[0]}.{saved[1]}, but kicad-cli is from KiCad "
+        f"{installed[0]}.{installed[1]} and can't read files from newer versions. Use kicad-cli from KiCad "
+        f"{saved[0]}.{saved[1]} or later (set KICAD_CLI to its path).\n"
+    )
+
+
 def _tail(text: str) -> str:
     return "\n".join(text.strip().splitlines()[-OUTPUT_TAIL_LINES:])
 
@@ -115,8 +167,14 @@ def export_netlist(
     return _run_export(executable, schematic, schematic.name, target, timeout)
 
 
-def _run_export(executable: str, source: Path, label: str, target: Path, timeout: float) -> Path:
-    """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors."""
+def _run_export(
+    executable: str, source: Path, label: str, target: Path, timeout: float, original: Path | None = None
+) -> Path:
+    """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors.
+
+    ``original`` is the schematic whose files a failure is checked against for a newer KiCad version
+    (``source`` itself when omitted; a temporary copy's original otherwise).
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
     # A fresh, private name (mkstemp creates it with O_EXCL): a fixed name could be planted as a symlink
     # that kicad-cli would write through. kicad-cli overwrites the empty file, on Windows too.
@@ -135,7 +193,8 @@ def _run_export(executable: str, source: Path, label: str, target: Path, timeout
             raise KicadCliError(f"kicad-cli could not be started: {error}") from error
         output = _tail((completed.stdout or "") + "\n" + (completed.stderr or ""))
         if completed.returncode != 0:
-            message = f"kicad-cli could not export the netlist of {label} (exit status {completed.returncode})."
+            message = _newer_schematic_note(executable, original or source)
+            message += f"kicad-cli could not export the netlist of {label} (exit status {completed.returncode})."
             raise NetlistExportError(message + (f"\n{output}" if output else ""))
         if not temporary.is_file() or temporary.stat().st_size == 0:
             message = f"kicad-cli exited without writing a netlist for {label}."
@@ -376,7 +435,7 @@ def _export_patched(
             shutil.copyfile(project, project_copy)
             written.append(project_copy)
         label = schematic.name if top == schematic else f"{top.name} (a sheet of {schematic.name})"
-        return _run_export(executable, top_copy, label, target, timeout)
+        return _run_export(executable, top_copy, label, target, timeout, original=schematic)
     finally:
         for path in written:
             path.unlink(missing_ok=True)
