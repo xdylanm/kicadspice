@@ -6,6 +6,7 @@ import csv
 import json
 import re
 import sys
+from importlib import resources
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -14,6 +15,19 @@ from netlistmod import Dialect, Netlist, SpiceNetlistError
 
 from kicadspice import __version__
 from kicadspice import currents as current_probes
+from kicadspice.config_format import (
+    AC_ANALYSIS_KEYS,
+    MODEL_ENTRY_KEYS,
+    PARAM_ENTRY_KEYS,
+    PART_ENTRY_KEYS,
+    STUDY_KEYS,
+    TOP_LEVEL_KEYS,
+    TRAN_ANALYSIS_KEYS,
+    SCHEMA_FILE,
+    ConfigError,
+    check_format_version,
+    check_keys,
+)
 from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
 from kicadspice.kicad import (
     SPICE_DIR,
@@ -32,10 +46,6 @@ from kicadspice.simulator import SimulatorError, options_line, simulator_init, v
 
 def _is_text(item: Any) -> bool:
     return isinstance(item, str) and bool(item)
-
-
-class ConfigError(Exception):
-    """A problem with the study configuration itself, found before any study runs."""
 
 
 _SOURCE_SETTINGS = ("dc", "ac")
@@ -442,6 +452,7 @@ def load_config(config_path: Path) -> dict[str, Any]:
         raise ConfigError(f"Cannot parse config file {config_path} as JSON: {error}") from error
     if not isinstance(data, dict):
         raise ConfigError(f"Config file {config_path} must contain a JSON object.")
+    check_format_version(data)
     return data
 
 
@@ -531,6 +542,10 @@ def _validate_ac_analysis(study_name: str, analysis: dict[str, Any]) -> None:
 
 def validate_config(data: dict[str, Any]) -> None:
     """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
+    check_format_version(data)  # first: a newer format may use keys this kicadspice does not know
+    if "$schema" in data and not isinstance(data["$schema"], str):
+        raise ConfigError(f"Config field '$schema' must be a string (a URL), not {data['$schema']!r}.")
+    check_keys("Config", data, TOP_LEVEL_KEYS)
     if "project" not in data:
         raise ConfigError("Config is missing the required 'project' field.")
     if not isinstance(data["project"], str) or not data["project"].strip():
@@ -547,6 +562,8 @@ def validate_config(data: dict[str, Any]) -> None:
     for index, study in enumerate(studies):
         if not isinstance(study, dict):
             raise ConfigError(f"Study at index {index} must be a JSON object.")
+        named = study["name"] if isinstance(study.get("name"), str) else None
+        check_keys(f"Study {named!r}" if named is not None else f"Study at index {index}", study, STUDY_KEYS)
         for field in REQUIRED_STUDY_FIELDS:
             if field not in study:
                 raise ConfigError(f"Study at index {index} is missing the required '{field}' field.")
@@ -564,10 +581,13 @@ def validate_config(data: dict[str, Any]) -> None:
             raise ConfigError(
                 f"Study {label!r} has unsupported type {study['type']!r}; only 'op', 'tran' and 'ac' are supported."
             )
+        if study["type"] == "op" and "analysis" in study:
+            raise ConfigError(f"Study {label!r} is an 'op' study, which has no 'analysis'; remove it.")
         if study["type"] == "tran":
             analysis = study.get("analysis")
             if not isinstance(analysis, dict):
                 raise ConfigError(f"Study {label!r} is missing the required 'analysis' object for a 'tran' study.")
+            check_keys(f"Study {label!r}", analysis, TRAN_ANALYSIS_KEYS, "analysis")
             for analysis_field in REQUIRED_TRAN_ANALYSIS_FIELDS:
                 if analysis_field not in analysis:
                     raise ConfigError(
@@ -578,6 +598,7 @@ def validate_config(data: dict[str, Any]) -> None:
             analysis = study.get("analysis")
             if not isinstance(analysis, dict):
                 raise ConfigError(f"Study {label!r} is missing the required 'analysis' object for an 'ac' study.")
+            check_keys(f"Study {label!r}", analysis, AC_ANALYSIS_KEYS, "analysis")
             for analysis_field in REQUIRED_AC_ANALYSIS_FIELDS:
                 if analysis_field not in analysis:
                     raise ConfigError(
@@ -605,9 +626,12 @@ def validate_config(data: dict[str, Any]) -> None:
                 )
                 if "param" in parameter:
                     _validate_param_entry(prefix, parameter)
+                    check_keys(f"Study {label!r}", parameter, PARAM_ENTRY_KEYS, f"parameters[{param_index}]")
                 elif "model" in parameter:
                     _validate_model_entry(prefix, parameter)
+                    check_keys(f"Study {label!r}", parameter, MODEL_ENTRY_KEYS, f"parameters[{param_index}]")
                 else:
+                    check_keys(f"Study {label!r}", parameter, PART_ENTRY_KEYS, f"parameters[{param_index}]", fold_case=True)
                     _validate_ref_entry(prefix, parameter)
         if "sweep" in study:
             from kicadspice.sweep import validate_sweep  # sweep imports this module
@@ -1151,6 +1175,13 @@ def _utf8_redirected_output() -> None:
             continue
 
 
+def print_schema() -> int:
+    """Write the packaged config schema to standard output, unchanged."""
+    text = (resources.files("kicadspice") / "schemas" / SCHEMA_FILE).read_text(encoding="utf-8")
+    sys.stdout.write(text)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_redirected_output()
     parser = argparse.ArgumentParser(
@@ -1231,12 +1262,18 @@ def main(argv: list[str] | None = None) -> int:
     ui_parser.add_argument("--list", action="store_true", help="list the running servers (root and URL) and exit")
     ui_parser.add_argument("--stop", action="store_true", help="stop the server for PATH (default: the current directory)")
     ui_parser.add_argument("--all", action="store_true", help="with --stop, stop every running server")
+    subparsers.add_parser(
+        "schema",
+        help="print the JSON Schema of the study configuration (for editors and other tools) and exit",
+    )
     mcp_parser = subparsers.add_parser(
         "mcp",
         help="serve the Model Context Protocol on stdin/stdout so an agent can drive kicadspice for a project root",
     )
     mcp_parser.add_argument("path", nargs="?", help="a .kicad_pro or .kicad_sch file, or a folder (default: the current directory)")
     args = parser.parse_args(argv)
+    if args.command == "schema":
+        return print_schema()
     if args.command == "mcp":
         return mcp(args)
     if args.command == "ui":

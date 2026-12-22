@@ -36,6 +36,7 @@ from kicadspice.cli import (
     has_active_sweep,
     study_file_stem,
 )
+from kicadspice.config_format import SWEEP_AXIS_KEYS, check_keys
 from kicadspice.harness import netlistmod_ready
 from kicadspice.oserrors import describe_output_error
 
@@ -208,6 +209,8 @@ def validate_sweep(label: str, study: dict[str, Any]) -> None:
     if not isinstance(sweep, list) or not sweep:
         raise ConfigError(f"Study {label!r} has a 'sweep' that must be a non-empty list of axes.")
     for index, axis in enumerate(sweep):
+        if isinstance(axis, dict):
+            check_keys(f"Study {label!r}", axis, SWEEP_AXIS_KEYS, f"sweep[{index}]")
         if problem := _axis_problem(axis):
             raise ConfigError(f"Study {label!r} has an invalid 'sweep' axis at index {index}: the axis {problem}.")
     seen: set[str] = set()
