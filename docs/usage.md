@@ -1,12 +1,102 @@
 # kicadspice user guide
 
+## Contents
+
+* [Overview](#overview)
+* [Installation](#installation)
+  * [Requirements](#requirements)
+  * [Installing kicadspice](#installing-kicadspice)
+  * [ngspice](#ngspice)
+  * [kicad-cli](#kicad-cli)
+  * [KiCad plugin](#kicad-plugin)
+  * [Project layout](#project-layout)
+* [Quick start](#quick-start)
+* [Study Configuration and Batch Execution](#study-configuration-and-batch-execution)
+  * [General structure](#general-structure)
+  * [Simulator Settings](#simulator-settings)
+  * [Study definition](#study-definition)
+  * [Analyses](#analyses)
+  * [Probes](#probes)
+  * [Parameter Overrides](#parameter-overrides)
+  * [Parameter Sweeps](#parameter-sweeps)
+  * [Test Harness Sources](#test-harness-sources)
+  * [Other operations](#other-operations)
+* [Web UI](#web-ui)
+  * [Starting the web UI with `kicadspice serve`](#starting-the-web-ui-with-kicadspice-serve)
+  * [Opening the UI for a project (`kicadspice ui`)](#opening-the-ui-for-a-project-kicadspice-ui)
+  * [Launcher troubleshooting](#launcher-troubleshooting)
+  * [Workflow](#workflow)
+  * [Traces and plotting](#traces-and-plotting)
+* [Agentic Interface (MCP)](#agentic-interface-mcp)
+  * [Asking the agent to show things in the page](#asking-the-agent-to-show-things-in-the-page)
+
+## Overview
+
+kicadspice simulates KiCad schematics with ngspice. It reads the SPICE netlist that KiCad exports, keeps what to simulate (the *studies*) in a JSON config beside the schematic, and never changes the schematic. A study is an operating point (`op`), a transient analysis (`tran`) or an AC analysis (`ac`), with the nets and currents to probe and, if you want, parameters to override and sweep.
+
+There are four ways to run it, all on the same config:
+
+* **Command line.** `kicadspice run study.json` runs the studies, prints values and writes waveforms to CSV files. Use it in scripts and batch runs (see [Study Configuration and Batch Execution](#study-configuration-and-batch-execution)).
+* **Web UI.** `kicadspice serve` or `kicadspice ui` opens a browser UI to edit studies, run them and plot the results (see [Web UI](#web-ui)).
+* **KiCad plugin.** A button in KiCad that opens the web UI on the open project (see [KiCad plugin](#kicad-plugin)).
+* **An agent.** `kicadspice mcp` lets an AI agent list, edit and run studies and read the results (see [Agentic Interface (MCP)](#agentic-interface-mcp)).
+
+What kicadspice does not do:
+
+* It supports single runs and parameter sweeps. Yield analysis (Monte Carlo and the like), optimization and training reduced-order models must be built on top of it, outside kicadspice, from runs and sweeps.
+* Its plots cover the common traces of single runs and sweeps. More complex visualizations are built outside kicadspice, from the exported data (CSV and Parquet files, or the [HTTP API](api.md)).
+
 ## Installation
 
 ### Requirements
 
-* `ngspice` must be installed and available on `PATH`.
-* Optional: KiCad 8 or later, for `kicad-cli`, to export netlists without opening the
-  schematic editor (see [Exporting the Netlist](#exporting-the-netlist)).
+* Python 3.13 or later.
+* ngspice 47 or later, the version kicadspice is tested with.
+* KiCad 9 or later, for `kicad-cli`, which exports the netlist without opening the
+  schematic editor (see [Exporting the Netlist](#exporting-the-netlist)). Simulating
+  needs only ngspice: if you export the netlist from the schematic editor yourself,
+  you don't need `kicad-cli`.
+
+### Installing kicadspice
+
+```bash
+uv tool install kicadspice       # recommended: installs the kicadspice command
+pipx install kicadspice          # or with pipx
+pip install kicadspice           # or into a virtual environment you have activated
+kicadspice --version
+```
+
+`uv` fetches a suitable Python when yours is older than 3.13. Before kicadspice is on PyPI, install it from GitHub: `uv tool install git+https://github.com/xdylanm/kicadspice`.
+
+### ngspice
+
+kicadspice runs `ngspice` in batch mode. It uses the one named by `NGSPICE_EXE`, else the first one on `PATH`. Check the version with `ngspice -v`.
+
+**Linux.** Many distributions ship an older ngspice than 47. Build the release from source (a C compiler and `make` are enough; this is what the project's CI does):
+
+```bash
+curl -fsSL -o ngspice.tar.gz "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/47/ngspice-47.tar.gz/download"
+tar xzf ngspice.tar.gz && cd ngspice-47
+./configure --prefix="$HOME/ngspice" --disable-debug --with-x=no --without-readline
+make -j"$(nproc)" && make install
+export PATH="$HOME/ngspice/bin:$PATH"       # or: export NGSPICE_EXE="$HOME/ngspice/bin/ngspice"
+```
+
+**Windows.** Download `ngspice-47_64.7z` from the ngspice files on SourceForge (`ng-spice-rework/47`) and extract it, for example with 7-Zip, to `C:\ngspice`. Then do one of these:
+
+* add `C:\ngspice\Spice64\bin` to your `PATH` (search for "environment variables" in Windows settings). kicadspice looks for `ngspice_con` before `ngspice`;
+* or set `NGSPICE_EXE` to `C:\ngspice\Spice64\bin\ngspice_con.exe`.
+
+Use the console build, `ngspice_con.exe`: the Windows `ngspice.exe` is a GUI program that opens a window on every run. Open a new terminal and check with `ngspice_con -v`.
+
+### kicad-cli
+
+kicadspice runs `kicad-cli` only to export netlists. It uses the one named by `KICAD_CLI`, else the first on `PATH`. Check it with `kicad-cli version`.
+
+* **Linux.** Install KiCad 9 or later; the `kicad-cli` command is then on `PATH`. A package from your distribution may be older than 9; on Ubuntu, KiCad's own PPA (`ppa:kicad/kicad-10.0-releases`) has current releases. For an AppImage, see [Exporting the Netlist](#exporting-the-netlist).
+* **Windows.** The KiCad installer doesn't put `kicad-cli` on `PATH`. It is at `<KiCad folder>\bin\kicad-cli.exe`: `C:\Program Files\KiCad\<version>\bin` for an install for all users, or `%LOCALAPPDATA%\Programs\KiCad\<version>\bin` for an install for the current user only. Set `KICAD_CLI` to that file, for example `C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`.
+* **Path variables.** Each KiCad version keeps its own path variables (Preferences > Configure Paths), and `kicad-cli` reads those of its own version. A variable that a model library's path uses must be defined in the KiCad version whose `kicad-cli` you use.
+
 
 ### KiCad plugin
 
@@ -152,6 +242,59 @@ missing, names the old file and says to export again or move it into `_spice/`.
 Old files are never changed or deleted. `kicadspice run` used to write its CSV
 files beside the config; pass `--output-dir` with the config's folder to get that back.
 
+## Quick start
+
+This takes two example projects from the repository from schematic to results: `bjt_inverter` (an NPN transistor inverter driven by a pulse source) for `op`, `tran` and a sweep, and `rc_lowpass` (an RC low-pass filter) for `ac`. Neither needs a model library. You need kicadspice, ngspice and kicad-cli installed (see [Installation](#installation)).
+
+**1. Get the examples.** Copy the two folders out of a clone or a downloaded archive of the repository, and delete the config that comes with `bjt_inverter`, so you can create it yourself:
+
+```bash
+git clone https://github.com/xdylanm/kicadspice
+mkdir quickstart
+cp -r kicadspice/tests/assets/bjt_inverter kicadspice/tests/assets/rc_lowpass quickstart/
+rm quickstart/bjt_inverter/bjt_inverter.json
+```
+
+(On Windows, copy the folders and delete the file in File Explorer.) Keep `rc_lowpass.json`: `rc_lowpass` has no `.kicad_pro`, so the UI lists it only through its config.
+
+**2. Start the UI.**
+
+```bash
+kicadspice serve --root quickstart
+```
+
+Open `http://127.0.0.1:8000/` in a browser. It lists both projects. (`kicadspice ui quickstart/bjt_inverter/bjt_inverter.kicad_pro` or the [KiCad plugin](#kicad-plugin) opens a project directly.)
+
+**3. Export the netlist and create the config.** Pick `bjt_inverter`, click **Create config** (it writes `bjt_inverter.json` with one `op` study) and click **Export netlist**. The copy already has a netlist in `_spice/`; the export replaces it with one made by your `kicad-cli`. See [Pick a project](#pick-a-project) and [Export netlist](#export-netlist).
+
+**4. An `op` study.** Select the study. In its **Probes**, add the voltage probes `/Vb` and `/Vout`, then run it with the play button on its row. The input source is 0 V at time 0, so the transistor is off: `/Vb` is about 0 V (`2.35e-7`) and `/Vout` is 5 V. See [Probes, parameters and analysis](#probes-parameters-and-analysis).
+
+**5. A `tran` study.** Click **+ Add study…** and choose `tran`. Set `tstep` to `1n` and `tstop` to `2u`, and probe `/Vin` and `/Vout`. Run it: the plot shows the input pulse and the inverted output, between about 0.14 V and 5 V. See [Transient Analysis Studies](#transient-analysis-studies) and [Traces and plotting](#traces-and-plotting).
+
+**6. A sweep.** Copy the `tran` study with the copy button on its row. In the copy's **Parameters**, add `R1` (its value `47k` is filled in), open its axis cell, choose **New axis**, pick `list` and enter `22k, 47k, 100k`; probe `/Vout`. Run it: three curves, one per value of `R1`. The output's minimum rises from 0.11 V to 1.2 V as `R1` goes from 22k to 100k, because less base current reaches the transistor. See [Parameter Sweeps](#parameter-sweeps) and [Editing and running sweeps in the web UI](#editing-and-running-sweeps-in-the-web-ui).
+
+**7. An `ac` study.** Go back to the project list and pick `rc_lowpass`. Run its `Bode` study: the plot shows the filter's gain, flat at 0 dB at low frequency, 3 dB down near 1 kHz and falling to about -60 dB at 1 MHz. Its source is a test harness source with an AC value (see [Test Harness Sources](#test-harness-sources)). See [AC Analysis Studies](#ac-analysis-studies).
+
+**8. The same from the command line.** Running saves the config, so the files you just made work with `kicadspice run`. From the folder that holds the projects:
+
+```bash
+cd quickstart
+kicadspice run bjt_inverter/bjt_inverter.json
+kicadspice run --sweep bjt_inverter/bjt_inverter.json
+kicadspice run --sweep rc_lowpass/rc_lowpass_sweep.json
+```
+
+```text
+== Operating point (op) ==
+/Vb: 2.35005e-07 V
+/Vout: 5 V
+== Transient (tran) ==
+/Vin: bjt_inverter/_spice/data/transient_tran__Vin.csv
+/Vout: bjt_inverter/_spice/data/transient_tran__Vout.csv
+```
+
+Results for `tran` and `ac` studies are CSV files in `_spice/data/`; a sweep also writes a Parquet file and a `.sweep.json` summary there. `rc_lowpass_sweep.json` ships with the example and sweeps the filter's `R1`. See [Study Configuration and Batch Execution](#study-configuration-and-batch-execution).
+
 ## Study Configuration and Batch Execution
 
 ### General structure
@@ -169,8 +312,7 @@ kicadspice run --sweep study.json      # run each study's sweep (see Parameter S
 ```
 
 A configuration declares a `project` (the project name) and one or more
-`studies`. Two study types are supported: `"op"` (operating-point) and
-`"tran"` (transient).
+`studies`.
 
 Configs are read as UTF-8 on every platform; a UTF-8 byte order mark is
 ignored, and a file in another encoding is rejected. Text files kicadspice
@@ -285,7 +427,22 @@ move a project's `.spiceinit` such as `set ngbehavior=psa` into the config, add
 `"simulator": {"compatibility": "psa"}`. You can keep the file for KiCad's own
 simulator.
 
+### Study definition
+
+Each entry of `studies` has an `id`, a `name`, an optional free-text `description` and a `type`:
+
+| `type` | Runs | Result |
+|---|---|---|
+| `"op"` | `.op`, the operating point | each probe's value |
+| `"tran"` | `.tran`, a transient analysis | each probe's waveform, as a CSV file |
+| `"ac"` | `.ac`, a small-signal frequency sweep | each probe's complex response, as a CSV file |
+
+More study types will follow.
+
 ### Analyses
+
+An `op` study needs no `analysis`: it reports the operating point, with sources at their value at t = 0. A `tran` or `ac` study has an `analysis` object with the timing or frequency range.
+
 
 #### Transient Analysis Studies
 
@@ -406,6 +563,10 @@ jumping by 360°. Unwrapping assumes the phase moves less than 180° between two
 points. If a fast phase change looks wrong, add points per decade.
 
 ### Probes
+
+A study's `probes` has two lists. `voltage` names nets as the netlist spells them (a label `Vout` on the root sheet is `/Vout`). `current` names elements.
+
+#### Current probes
 
 A `current` entry names an element of the circuit by its designator. A
 transistor needs a terminal after a colon. Each current is shown and named

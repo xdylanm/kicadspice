@@ -13,11 +13,11 @@
 
 ## 4. New content
 
-- [ ] 4.1 Add Contents (down to `###`) and extend the docs test to check that it matches the `##`/`###` headings in order; verify the test passes.
-- [ ] 4.2 Write the Overview (ways to run, boundaries as in the spec).
-- [ ] 4.3 Write the Installation requirements and install steps for Linux and Windows (kicadspice, ngspice 47, kicad-cli with `KICAD_CLI`, per-version path variables), with the pre-release `git+https` note; verify the Linux commands in a fresh venv and record the Windows paths to be checked.
-- [ ] 4.4 Fix "Study Configuration" to list `op`, `tran` and `ac` and say more will follow; verify by reading.
-- [ ] 4.5 Write the Quick start on `tests/assets/bjt_inverter` (op, tran, sweep built in the UI) and `tests/assets/rc_lowpass` (its shipped Bode study, then `kicadspice run rc_lowpass_sweep.json`) as in the design; verify by following it in a scratch copy, outside the repository, with the installed `kicadspice`.
+- [x] 4.1 Add Contents (down to `###`) and extend the docs test to check that it matches the `##`/`###` headings in order; verify the test passes.
+- [x] 4.2 Write the Overview (ways to run, boundaries as in the spec).
+- [x] 4.3 Write the Installation requirements and install steps for Linux and Windows (kicadspice, ngspice 47, kicad-cli with `KICAD_CLI`, per-version path variables), with the pre-release `git+https` note; verify the Linux commands in a fresh venv and record the Windows paths to be checked.
+- [x] 4.4 Fix "Study Configuration" to list `op`, `tran` and `ac` and say more will follow; verify by reading.
+- [x] 4.5 Write the Quick start on `tests/assets/bjt_inverter` (op, tran, sweep built in the UI) and `tests/assets/rc_lowpass` (its shipped Bode study, then `kicadspice run rc_lowpass_sweep.json`) as in the design; verify by following it in a scratch copy, outside the repository, with the installed `kicadspice`.
 
 ## 5. README and versions
 

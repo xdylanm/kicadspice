@@ -123,3 +123,54 @@ def test_broken_links_are_named(tmp_path):
     assert "not found" in check_link(a, "c.md", tmp_path)
     assert "not found" in check_link(a, GITHUB + "docs/c.md", tmp_path)
     assert check_link(a, "https://example.org/x#y", tmp_path) is None
+
+
+GUIDE_SECTIONS = ["Contents", "Overview", "Installation", "Quick start",
+                  "Study Configuration and Batch Execution", "Web UI",
+                  "Agentic Interface (MCP)"]
+
+
+def contents_problem(text: str) -> str | None:
+    """Compare the Contents list with the guide's `##` and `###` headings."""
+    found = [(level, title) for level, title in headings(text) if level in (2, 3)]
+    top = [title for level, title in found if level == 2]
+    if top != GUIDE_SECTIONS:
+        return f"top-level sections are {top}, expected {GUIDE_SECTIONS}"
+    # the anchor each heading has (repeats get -1, -2, ...)
+    expected, seen = [], {}
+    for level, title in found:
+        slug = github_slug(title)
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        expected.append(slug if count == 0 else f"{slug}-{count}")
+    section = text.split("\n## Contents\n", 1)[1].split("\n## ", 1)[0]
+    listed = [target[1:] for _, target in links(section)]
+    expected = expected[1:]  # the Contents section does not list itself
+    missing = [a for a in expected if a not in listed]
+    extra = [a for a in listed if a not in expected]
+    if missing or extra:
+        return f"Contents is missing {missing} and lists {extra} that are not headings"
+    if listed != expected:
+        return "Contents lists the headings in a different order than the guide"
+    return None
+
+
+def test_usage_contents_match_headings():
+    text = (ROOT / "docs/usage.md").read_text(encoding="utf-8")
+    assert contents_problem(text) is None
+
+
+def test_contents_problems_are_reported():
+    others = GUIDE_SECTIONS[1:]
+    body = "".join(f"## {s}\n\n### Sub of {s}\n\n" for s in others)
+    listing = "".join(
+        f"* [{s}](#{github_slug(s)})\n  * [Sub of {s}](#{github_slug('Sub of ' + s)})\n"
+        for s in others)
+    good = f"# G\n\n## Contents\n\n{listing}\n{body}"
+    assert contents_problem(good) is None
+    # a heading is renamed
+    assert "missing" in contents_problem(good.replace("### Sub of Overview\n", "### Renamed\n"))
+    # a link has no heading
+    assert "lists" in contents_problem(good.replace("## Contents\n\n", "## Contents\n\n* [X](#x)\n"))
+    # the sections change
+    assert "top-level" in contents_problem(good.replace("## Quick start", "## Quickstart"))
