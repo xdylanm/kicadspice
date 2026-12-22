@@ -67,7 +67,7 @@ def test_library_path_defaults_to_installed_package(monkeypatch):
     assert path is not None and path.name == "jellybean.lib"
 
 
-@pytest.mark.parametrize("banner,expected", [("** ngspice-42 : Circuit", 42), ("ngspice-47.1 x", 47), ("garbage", None)])
+@pytest.mark.parametrize("banner,expected", [("** ngspice-42 : Circuit", 42), ("***\n** ngspice-47.1 x", 47), ("** ngspice-46+ : x", 46), ("/opt/ngspice-44/bin", None), ("garbage", None)])
 def test_parse_ngspice_major(banner, expected):
     assert parse_ngspice_major(banner) == expected
 

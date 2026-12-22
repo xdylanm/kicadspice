@@ -9,13 +9,12 @@ import sys
 import threading
 from pathlib import Path
 
+from kicadspice.processes import NO_WINDOW, run_briefly
+
 MIN_NGSPICE_VERSION = 47
 VERSION_TIMEOUT = 10.0
 LOG_TAIL_LINES = 40
 
-
-# On Windows, don't let a console child open a console window of its own when the server has none.
-NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 WINDOWS = sys.platform == "win32"
 # The longest working folder Windows starts a program in, even with long paths enabled.
@@ -42,7 +41,8 @@ def find_ngspice() -> str:
 
 
 def parse_ngspice_major(banner: str) -> int | None:
-    match = re.search(r"ngspice-(\d+)", banner)
+    """The major version in the ``** ngspice-47 : ...`` line that ``ngspice -v`` prints (``47+`` in a development build)."""
+    match = re.search(r"^\*\* ngspice-(\d+)", banner, re.M)
     return int(match.group(1)) if match else None
 
 
@@ -59,9 +59,9 @@ def ngspice_major_version() -> int | None:
         path = shutil.which(find_ngspice())
         if path is None:
             return None
-        console = Path(path).with_name("ngspice_con.exe")
-        if WINDOWS and Path(path).stem.lower() == "ngspice" and console.is_file():
-            path = str(console)  # the GUI build opens a window and never answers -v
+        if WINDOWS and Path(path).name.lower() == "ngspice.exe":
+            # The GUI build opens a window and never answers -v; ask the console build beside it, if any.
+            path = str(Path(path).with_name("ngspice_con.exe"))
         stat = os.stat(path)
     except (RuntimeError, OSError):
         return None
@@ -74,13 +74,7 @@ def ngspice_major_version() -> int | None:
 
 def _run_version(executable: str) -> int | None:
     try:
-        completed = subprocess.run(
-            [executable, "-v"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=VERSION_TIMEOUT,
-            creationflags=NO_WINDOW,
-        )
+        completed = run_briefly([executable, "-v"], VERSION_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     return parse_ngspice_major(decode_output(completed.stdout + completed.stderr))

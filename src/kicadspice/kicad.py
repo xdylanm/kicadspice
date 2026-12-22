@@ -18,10 +18,10 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from kicadspice.ngspice import NO_WINDOW
 from kicadspice.oserrors import describe_output_error, describe_temporary_error
+from kicadspice.processes import NO_WINDOW, run_briefly
 from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
 
 MIN_KICAD_VERSION = (9, 0)
@@ -138,6 +138,7 @@ def _candidates() -> tuple[list[str], list[str]]:
 
 
 Version = tuple[int, int] | None
+VersionLookup = Callable[[str], Version]
 
 
 def _too_old(version: Version) -> bool:
@@ -152,7 +153,7 @@ def _too_old_message(executable: str, version: tuple[int, int]) -> str:
     )
 
 
-def find_kicad_cli(schematic: Path | None = None, version_of: Callable[[str], Version] | None = None) -> str:
+def find_kicad_cli(schematic: Path | None = None, version_of: VersionLookup | None = None) -> str:
     """The kicad-cli to use, for exporting ``schematic`` when given. ``version_of`` looks up a version.
 
     ``KICAD_CLI`` always wins. Otherwise the candidates are the plugin's kicad-cli
@@ -193,28 +194,20 @@ def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
     A version check that outlasts ``timeout`` (default ``VERSION_TIMEOUT``) says nothing about whether
     kicad-cli works, so it gives ``{"available": False, "checking": True, "reason"}`` instead.
     """
+    limit = VERSION_TIMEOUT if timeout is None else timeout
+    check = functools.cache(lambda executable: _run_version(executable, limit))  # one answer for choosing and reporting
     try:
-        executable = find_kicad_cli()
-        completed = subprocess.run(
-            [executable, "version"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=VERSION_TIMEOUT if timeout is None else timeout,
-            creationflags=NO_WINDOW,
-        )
+        executable = find_kicad_cli(version_of=lambda path: check(path).version)
     except KicadCliError as error:
         return {"available": False, "reason": str(error)}
-    except subprocess.TimeoutExpired:
+    found = check(executable)
+    if found.timed_out:
         return {"available": False, "checking": True, "reason": CHECKING}
-    except OSError as error:
-        return {"available": False, "reason": f"kicad-cli could not be run: {error}"}
-    if completed.returncode != 0:
-        return {"available": False, "reason": f"kicad-cli version exited with status {completed.returncode}."}
-    version = _parse_version(completed.stdout)
-    if _too_old(version):
-        return {"available": False, "reason": _too_old_message(executable, version)}
-    return {"available": True, "version": completed.stdout.strip().splitlines()[0] if completed.stdout.strip() else ""}
+    if found.problem:
+        return {"available": False, "reason": found.problem}
+    if _too_old(found.version):
+        return {"available": False, "reason": _too_old_message(executable, found.version)}
+    return {"available": True, "version": found.text}
 
 
 GENERATOR_VERSION = re.compile(r'\(generator_version\s+"(\d+)\.(\d+)')
@@ -240,25 +233,29 @@ def _parse_version(output: str) -> Version:
 
 def kicad_cli_major_minor(executable: str, timeout: float | None = None) -> tuple[int, int] | None:
     """(major, minor) from ``executable version``; None when it fails, times out or prints no version."""
-    return _run_version(executable, VERSION_TIMEOUT if timeout is None else timeout)[0]
+    return _run_version(executable, VERSION_TIMEOUT if timeout is None else timeout).version
 
 
-def _run_version(executable: str, timeout: float) -> tuple[tuple[int, int] | None, bool]:
-    """(major, minor) from ``executable version`` (None when unknown), and whether it timed out."""
+class VersionCheck(NamedTuple):
+    """What ``kicad-cli version`` said."""
+
+    version: Version = None  # None when unknown
+    timed_out: bool = False
+    text: str = ""  # its first line
+    problem: str = ""  # why it could not be run, or how it failed
+
+
+def _run_version(executable: str, timeout: float) -> VersionCheck:
     try:
-        completed = subprocess.run(
-            [executable, "version"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            creationflags=NO_WINDOW,
-        )
+        completed = run_briefly([executable, "version"], timeout)
     except subprocess.TimeoutExpired:
-        return None, True
-    except (OSError, subprocess.SubprocessError):
-        return None, False
-    return (_parse_version(completed.stdout) if completed.returncode == 0 else None), False
+        return VersionCheck(timed_out=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        return VersionCheck(problem=f"kicad-cli could not be run: {error}")
+    if completed.returncode != 0:
+        return VersionCheck(problem=f"kicad-cli version exited with status {completed.returncode}.")
+    output = completed.stdout.decode("utf-8", errors="replace").strip()
+    return VersionCheck(_parse_version(output), text=output.splitlines()[0] if output else "")
 
 
 _VERSIONS: dict[tuple[str, int, int], tuple[int, int] | None] = {}
@@ -279,11 +276,11 @@ def cached_major_minor(executable: str) -> tuple[int, int] | None:
     with _VERSIONS_LOCK:
         if key in _VERSIONS:
             return _VERSIONS[key]
-    version, timed_out = _run_version(executable, VERSION_TIMEOUT)
-    if not timed_out:
+    check = _run_version(executable, VERSION_TIMEOUT)
+    if not check.timed_out:
         with _VERSIONS_LOCK:
-            _VERSIONS[key] = version
-    return version
+            _VERSIONS[key] = check.version
+    return check.version
 
 
 def clear_version_cache() -> None:
@@ -302,7 +299,7 @@ def _saved_version(schematic: Path) -> tuple[tuple[int, int] | None, Path]:
     return saved, newest
 
 
-def _checked_note(executable: str) -> str:
+def _checked_note(executable: str, version_of: VersionLookup) -> str:
     """The other kicad-cli candidates and their versions, when KICAD_CLI does not decide; "" when there are none."""
     if os.environ.get("KICAD_CLI"):
         return ""
@@ -313,23 +310,23 @@ def _checked_note(executable: str) -> str:
         return ""
     described = []
     for path in others:
-        version = cached_major_minor(path)
+        version = version_of(path)
         described.append(f"{path} (KiCad {version[0]}.{version[1]})" if version else f"{path} (version unknown)")
     return f" Also checked: {', '.join(described)}."
 
 
-def _newer_schematic_note(executable: str, schematic: Path) -> str:
+def _newer_schematic_note(executable: str, schematic: Path, version_of: VersionLookup) -> str:
     """Why a failed export may be a KiCad version mismatch, or "" when the schematic is not known to be newer."""
     saved, newest = _saved_version(schematic)
     if saved is None:
         return ""
-    installed = cached_major_minor(executable)
+    installed = version_of(executable)
     if installed is None or saved <= installed:
         return ""
     return (
         f"{newest.name} was saved by KiCad {saved[0]}.{saved[1]}, but kicad-cli is from KiCad "
         f"{installed[0]}.{installed[1]} and can't read files from newer versions. Use kicad-cli from KiCad "
-        f"{saved[0]}.{saved[1]} or later (set KICAD_CLI to its path).{_checked_note(executable)}\n"
+        f"{saved[0]}.{saved[1]} or later (set KICAD_CLI to its path).{_checked_note(executable, version_of)}\n"
     )
 
 
@@ -368,16 +365,17 @@ def export_netlist(
         prefix, sub_sheet = _placement(schematic, strict=True)
         resolved = _resolve(schematic, names, prefix)
         check_version()
-        return _export_patched(executable, schematic, resolved.file, resolved.instance_path, sub_sheet, target, timeout)
+        return _export_patched(executable, version_of, schematic, resolved.file, resolved.instance_path, sub_sheet, target, timeout)
     prefix, sub_sheet = _placement(schematic, strict=False)
     check_version()
     if sub_sheet:
-        return _export_patched(executable, schematic, schematic, prefix, True, target, timeout)
-    return _run_export(executable, schematic, schematic.name, target, timeout)
+        return _export_patched(executable, version_of, schematic, schematic, prefix, True, target, timeout)
+    return _run_export(executable, version_of, schematic, schematic.name, target, timeout)
 
 
 def _run_export(
-    executable: str, source: Path, label: str, target: Path, timeout: float, original: Path | None = None
+    executable: str, version_of: VersionLookup, source: Path, label: str, target: Path, timeout: float,
+    original: Path | None = None,
 ) -> Path:
     """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors.
 
@@ -408,7 +406,7 @@ def _run_export(
             raise KicadCliError(f"kicad-cli could not be started: {error}") from error
         output = _tail((completed.stdout or "") + "\n" + (completed.stderr or ""))
         if completed.returncode != 0:
-            message = _newer_schematic_note(executable, original or source)
+            message = _newer_schematic_note(executable, original or source, version_of)
             message += f"kicad-cli could not export the netlist of {label} (exit status {completed.returncode})."
             raise NetlistExportError(message + (f"\n{output}" if output else ""))
         if not temporary.is_file() or temporary.stat().st_size == 0:
@@ -587,7 +585,8 @@ def list_sheets(schematic: Path) -> list[dict[str, Any]]:
 
 
 def _export_patched(
-    executable: str, schematic: Path, top: Path, prefix: str, sub_sheet: bool, target: Path, timeout: float
+    executable: str, version_of: VersionLookup, schematic: Path, top: Path, prefix: str, sub_sheet: bool, target: Path,
+    timeout: float,
 ) -> Path:
     """Export the sheet in ``top`` placed at instance path ``prefix`` as the root, from patched copies.
 
@@ -661,7 +660,7 @@ def _export_patched(
                 raise _copy_error(error, directory, project) from error
             written.append(project_copy)
         label = schematic.name if top == schematic else f"{top.name} (a sheet of {schematic.name})"
-        return _run_export(executable, top_copy, label, target, timeout, original=schematic)
+        return _run_export(executable, version_of, top_copy, label, target, timeout, original=schematic)
     finally:
         for path in written:
             path.unlink(missing_ok=True)
