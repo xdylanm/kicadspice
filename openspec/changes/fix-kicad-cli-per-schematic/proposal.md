@@ -23,6 +23,6 @@ With several KiCad versions installed, kicadspice uses `KICAD_CLI` if set, else 
 
 - `src/kicadspice/kicad.py`: `find_kicad_cli(schematic=None)`, candidate listing, version cache, mismatch note, `NOT_FOUND`.
 - `kicad_plugin/plugin.py`: ask kipy for the kicad-cli path, pass it in the launcher environment, log it.
-- Tests: `tests/conftest.py` (autouse fixture hiding standard installs and the plugin variable), `tests/test_kicad.py`, `tests/test_kicad_plugin.py`.
+- Tests: `tests/conftest.py` (autouse fixture hiding standard installs and the plugin variable), `tests/test_kicad_cli_choice.py` (new), `tests/test_kicad_plugin.py`.
 - Docs: `docs/usage.md`, `kicad_plugin/README.md`.
 - A server already running for a root keeps the environment it started with; the per-schematic search covers projects of other versions regardless.
