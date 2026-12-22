@@ -365,3 +365,14 @@ When the MCP server cannot save a run's or sweep's data file in the project's `_
 - **WHEN** an agent's `tran` run finishes on Windows and its data file in `_spice/data/` is open in a program that locks it
 - **THEN** the run's summary has no data file and a note naming the file and saying it is open in another program and to close it there
 
+### Requirement: Old ngspice warning in the result summary
+When the server's response to a run carries a `warning` (an ngspice older than 47), the run's result summary SHALL include it as `warning`, whether the run succeeded or failed, and once for a sweep. The summary SHALL have no `warning` otherwise.
+
+#### Scenario: Failed run with an old ngspice
+- **WHEN** ngspice is version 44 and the agent runs a study that fails because it needs 47
+- **THEN** the summary has `status` `error`, the study's error, and a `warning` naming 44 and 47
+
+#### Scenario: Sweep with an old ngspice
+- **WHEN** ngspice is version 44 and the agent runs a sweep
+- **THEN** the summary has one `warning`
+
