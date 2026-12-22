@@ -147,6 +147,10 @@ def test_lock_without_the_excel_example(monkeypatch, tmp_path, probe, cause):
     monkeypatch.setattr(oserrors, "_probe_write", lambda path: probe)
     error = PermissionError(13, "Access is denied", str(tmp_path / ".a.cir.x.kicadspice-tmp"), None, str(target))
     assert describe_output_error(error, target, example=None) == f"Cannot write {target}: {cause}."
+
+
+def test_sharing_violation_without_the_excel_example(tmp_path):
+    target = tmp_path / "a.cir"
     assert describe_output_error(Locked(13, "x"), target, example=None) == (
         f"Cannot write {target}: it is open in another program; close it there and run again."
     )

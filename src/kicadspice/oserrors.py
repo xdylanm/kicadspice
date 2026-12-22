@@ -12,7 +12,6 @@ WINDOWS = sys.platform == "win32"
 _ACCESS_DENIED, _SHARING_VIOLATION, _LOCK_VIOLATION, _INVALID_NAME, _PATH_TOO_LONG = 5, 32, 33, 123, 206
 
 
-
 def _locked(example: str | None, probably: bool = False) -> str:
     """The cause for a file another program holds open; ``example`` names a likely program (``None``: none)."""
     such_as = f" (such as {example})" if example else ""
@@ -112,14 +111,17 @@ def describe_output_error(error: OSError, path: Path | str, folder: bool = False
 
 
 def describe_temporary_error(error: OSError, folder: Path | str, what: str) -> str:
-    """One line for a file kicadspice creates under a fresh name of its own in ``folder``: ``Cannot write <what> in <folder>``.
+    """One line for a file kicadspice creates under a fresh name of its own in ``folder``.
 
-    The temporary name in ``error`` is left out; the cause is worked out for ``folder``.
+    The line is ``Cannot write <what> in <folder>: <cause>.`` The temporary name in ``error`` is left out; the cause is worked out for ``folder``.
     """
     folder = Path(folder)
     return f"Cannot write {what} in {folder}: {_cause(error, folder, folder=True, own_name=False)}."
 
 
 def output_error(error: OSError, path: Path | str, folder: bool = False, example: str | None = "Excel") -> OutputError:
-    """An ``OutputError`` whose message is ``describe_output_error(error, path, folder, example)``, to raise from ``error``."""
+    """An ``OutputError`` whose message is ``describe_output_error(error, path, folder, example)``.
+
+    Raise it from ``error``.
+    """
     return OutputError(describe_output_error(error, path, folder, example))

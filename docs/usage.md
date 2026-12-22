@@ -164,9 +164,9 @@ shorter path.
 
 **Netlist open in another program:** the export replaces `_spice/<name>.cir`
 in one rename, which Windows refuses while another program holds the netlist
-open. The export then fails with one line naming the netlist and saying it is
-open in another program; close it there and export again. The previous netlist
-is kept and no temporary file is left.
+open (as some viewers do). The export then fails with one line naming the
+netlist and saying it is open in another program; close it there and run again.
+The previous netlist is kept and no temporary file is left.
 
 **Netlists from older versions** were written beside the schematic
 (`my-project.cir`). kicadspice no longer reads them: it reports the netlist as
