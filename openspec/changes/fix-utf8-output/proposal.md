@@ -20,5 +20,5 @@ On Windows, Python encodes stdout with the ANSI code page (cp1252) when it goes 
 ## Impact
 
 - `src/kicadspice/cli.py` (`main`), `kicad_plugin/plugin.py` (`run_launcher`).
-- Tests: `tests/test_cli.py` or a new test module, `tests/test_launcher.py`, `tests/test_kicad_plugin.py`.
+- Tests: `tests/test_output_encoding.py` (new), `tests/test_kicad_plugin.py`.
 - No new dependencies. Programs that read kicadspice's redirected output on Windows now get UTF-8 instead of cp1252; text with only ASCII characters is unchanged.
