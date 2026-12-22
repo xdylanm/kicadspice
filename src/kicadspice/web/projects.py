@@ -30,6 +30,7 @@ from kicadspice.cli import (
     study_file_stem,
     validate_config,
 )
+from kicadspice.config_format import CONFIG_FORMAT, is_own_schema_url, schema_url
 from kicadspice.currents import branch_entries, probe_entries
 from kicadspice.kicad import (
     KicadCliError,
@@ -218,6 +219,23 @@ def _write_config(path: Path, config: dict[str, Any]) -> str:
         raise
 
 
+def stamp(config: dict[str, Any], created: bool = False) -> dict[str, Any]:
+    """A copy of ``config`` that starts with ``$schema`` and ``format_version``, the other keys in order after them.
+
+    ``$schema`` is added only for a config being created; otherwise an existing one is kept, replaced
+    only when it is kicadspice's own schema URL (for any format) with the current format's.
+    """
+    schema = config.get("$schema")
+    if created or is_own_schema_url(schema):
+        schema = schema_url(CONFIG_FORMAT)
+    stamped: dict[str, Any] = {}
+    if "$schema" in config or created:
+        stamped["$schema"] = schema
+    stamped["format_version"] = CONFIG_FORMAT
+    stamped.update({key: value for key, value in config.items() if key not in ("$schema", "format_version")})
+    return stamped
+
+
 def create_config(root: Path, relative: str) -> dict[str, Any]:
     """Write ``<name>.json`` beside the schematic with one empty ``op`` study; never overwrites."""
     schematic = _schematic(root, relative)
@@ -227,7 +245,7 @@ def create_config(root: Path, relative: str) -> dict[str, Any]:
     study: dict[str, Any] = {"id": "op", "name": "Operating point", "type": "op", "probes": {"voltage": [], "current": []}}
     if parameters := _starter_params(root, schematic):
         study["parameters"] = parameters
-    config = {"project": schematic.stem, "studies": [study]}
+    config = stamp({"project": schematic.stem, "studies": [study]}, created=True)
     return {"config": config, "version": _write_config(config_path, config)}
 
 
@@ -272,6 +290,7 @@ def save_project_config(
         validate_config(config)
     except ConfigError as error:
         raise InvalidConfig(str(error)) from error
+    config = stamp(config)
     if not overwrite and version != version_of(config_path):
         raise Conflict(f"{config_path.name} changed on disk since it was loaded.")
     # Through a link (confined above, so inside the root) to its target: the link stays a link.
