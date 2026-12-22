@@ -24,7 +24,7 @@ The first release.
 - `kicadspice ui` opens the UI for a KiCad project, starting a background server when needed.
 
 ### KiCad plugin
-- A toolbar button in KiCad's PCB editor, and on KiCad 11 the schematic editor, opens the UI for the open project.
+- A toolbar button in KiCad's PCB editor (KiCad 9, 10 and 11) opens the UI for the open project. On KiCad 11 it can also be added to the schematic editor by editing the plugin's `plugin.json`.
 
 ### MCP server
 - `kicadspice mcp` lets an AI agent read projects and netlists, change studies, export netlists, run studies and inspect results, and drive what the web UI shows.
