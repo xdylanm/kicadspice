@@ -1498,9 +1498,9 @@ The netlist the UI checks and exports SHALL be the selected study's: the netlist
 - for `missing`: "No netlist yet", and, when an old netlist exists beside the schematic, a message naming it and saying netlists now live in `_spice/`: export again or move it there;
 - for `stale`: "The schematic was saved after the netlist was exported".
 
-The server SHALL learn whether kicad-cli is available by running `kicad-cli version` in the background, with a timeout of 20 seconds, and SHALL run at most one such check at a time. It SHALL start the first check when it starts, and another when the last answer is older than about a minute. A status request SHALL NOT start a second check while one runs, and SHALL NOT wait for a check, except that a request made while no answer is known yet MAY wait for the running check for at most about a second. Until a check has answered, and after a check timed out, the status SHALL report kicad-cli as **checking**: not available (`available` false, so a client that reads only `available` sees it as before), marked as checking, with a reason saying kicad-cli is starting or slow to respond and is being checked again. A timed-out check SHALL NOT be remembered as unavailable: the next status request SHALL start a new check. When a check times out after kicad-cli was known to be available, the status SHALL keep reporting it available. kicad-cli that cannot be found or started, or whose `version` exits with a non-zero status, SHALL be reported unavailable, and that answer SHALL be kept for about a minute as before.
+The server SHALL learn whether kicad-cli is available by running `kicad-cli version` in the background, with a timeout of 20 seconds, and SHALL run at most one such check at a time. It SHALL start the first check when it starts, and another when the last answer is older than about a minute. A status request SHALL NOT start a second check while one runs, and SHALL NOT wait for a check, except that a request made while no answer is known yet MAY wait for the running check for at most about a second. Until a check has answered, and after a check timed out, the status SHALL report kicad-cli as **checking**: not available (`available` false, so a client that reads only `available` sees it as before), marked as checking, with a reason saying kicad-cli is starting or slow to respond and is being checked again. A timed-out check SHALL NOT be remembered as unavailable: the next status request SHALL start a new check. When a check times out after kicad-cli was known to be available, the status SHALL keep reporting it available. kicad-cli that cannot be found or started, or whose `version` exits with a non-zero status, or that is older than the minimum KiCad version (see the `netlist-export` capability), SHALL be reported unavailable, and that answer SHALL be kept for about a minute as before.
 
-An export SHALL go ahead whatever the last answer was, using its own timeout. A successful export SHALL record kicad-cli as available, and an export that fails because kicad-cli cannot be found SHALL record it as unavailable, so the status reflects it at once.
+An export SHALL go ahead whatever the last answer was, checking its kicad-cli's version itself and using its own timeout. A successful export SHALL record kicad-cli as available, and an export that fails because kicad-cli cannot be found or is too old SHALL record it as unavailable, so the status reflects it at once.
 
 While kicad-cli is unavailable, the button SHALL be disabled, its tooltip and the banner SHALL give the reason and mention `KICAD_CLI`, and the banner SHALL still tell the user to export from KiCad, saving the netlist as the file the status names (in `_spice/`). While kicad-cli is checking, the button SHALL stay enabled, its tooltip SHALL say kicad-cli is being checked, and the banner SHALL say "Checking kicad-cli…" instead of the unavailable message, keeping its Export netlist action; the UI SHALL keep re-checking the status at its usual interval, and SHALL show the available or unavailable state once a check answers, without a page reload.
 
@@ -1561,6 +1561,10 @@ The UI SHALL re-check the status about every 5 seconds while the page is visible
 #### Scenario: No old netlist, no hint
 - **WHEN** a project has no netlist in `_spice/` and none beside its schematic
 - **THEN** the "No netlist yet" banner does not mention an old netlist
+
+#### Scenario: kicad-cli too old
+- **WHEN** the only kicad-cli is KiCad 8.0's and a project is open
+- **THEN** the status reports kicad-cli unavailable with a reason naming 8.0, its path and the 9.0 minimum, and an export request fails with the same message
 
 ### Requirement: Editable field typography
 A text input placed inside a captioned field label (the transient `tstep`/`tstop`/`tstart` fields and the AC analysis `points`/`fstart`/`fstop` fields) SHALL render its value in the same font family, font size and text color as
@@ -4590,4 +4594,19 @@ A config written by the server (a save, or a new project config) SHALL be encode
 #### Scenario: Load a config with a byte order mark
 - **WHEN** a project's config begins with a UTF-8 byte order mark
 - **THEN** the server loads it as it would the same config without the mark
+
+### Requirement: Old ngspice warning
+When a study runs from the web UI with an ngspice older than 47 (see "Minimum ngspice version" in the `cli-node-voltage` capability), the run request's response SHALL carry the warning as `warning`, whether the study succeeds or fails, and for a sweep in the response that starts it. The study's latest result SHALL keep it. The response SHALL have no `warning` otherwise. While a result shown in the page has a warning, the page SHALL show it once in a banner, however many results have it, with a Dismiss button. A dismissed warning SHALL be shown again when the user next runs a study.
+
+#### Scenario: Study fails with an old ngspice
+- **WHEN** ngspice is version 44 and the user runs a study that fails because it needs 47
+- **THEN** the study shows its error, and the banner names 44 and 47
+
+#### Scenario: Sweep with an old ngspice
+- **WHEN** ngspice is version 44 and the user runs a sweep
+- **THEN** the response that starts the sweep has one `warning`, and the banner shows it once
+
+#### Scenario: Supported ngspice
+- **WHEN** ngspice is version 47 or later, or its version can't be read
+- **THEN** the response has no `warning` and no banner is shown
 
