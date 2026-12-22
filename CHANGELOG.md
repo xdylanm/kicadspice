@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to kicadspice are listed here, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - Unreleased
+
+The first release.
+
+### Studies and the command line
+- Describe simulations as studies (`op`, `tran` and `ac`) in a JSON config file and run them with ngspice using `kicadspice run`, with text or JSON results.
+- Sweep a study over parameter values and record the results as one parameterized dataset.
+- Probe the currents through circuit elements alongside node voltages.
+- Set a project-wide ngspice compatibility mode and solver options once in the config.
+- Wrap a circuit module in a generated test harness that applies stimulus the schematic doesn't contain.
+- Read text files as UTF-8, and write redirected output as UTF-8, on every platform.
+
+### Netlist export
+- Refresh a project's SPICE netlist from its KiCad schematic with `kicad-cli` (KiCad 9, 10 and 11), and report when the netlist is older than the schematic.
+
+### Web UI
+- `kicadspice serve` serves a local browser UI to create and edit studies, run them, read probed values, and plot, measure and export waveforms.
+- `kicadspice ui` opens the UI for a KiCad project, starting a background server when needed.
+
+### KiCad plugin
+- A toolbar button in KiCad's PCB editor, and on KiCad 11 the schematic editor, opens the UI for the open project.
+
+### MCP server
+- `kicadspice mcp` lets an AI agent read projects and netlists, change studies, export netlists, run studies and inspect results, and drive what the web UI shows.
+
+### Packaging
+- Distributed under the MIT license with the license texts of the vendored Vue, uPlot and Material Symbols files.

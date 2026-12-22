@@ -1,10 +1,13 @@
 Vue 3.5.13 (MIT) - vue.esm-browser.prod.js
 Source: https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js
+License file: LICENSES/vue.txt
 Replace deliberately; do not float versions.
 
 uPlot 1.6.32 (MIT) - uPlot.esm.js, uPlot.min.css
 Source: https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/
+License file: LICENSES/uplot.txt
 Replace deliberately; do not float versions.
 
 Material Symbols Outlined 24px (Apache-2.0) - paths in icons.js: left_panel_open, left_panel_close, settings, bottom_panel_open, bottom_panel_close, expand_content, collapse_content, delete, remove, play_circle, close, arrow_upward, arrow_downward, progress_activity, check_circle, error, restore_page, fit_screen, width, height, download, more_horiz, drag_indicator, vital_signs, visibility, visibility_off, trip_origin, splitscreen_right, tune, content_copy, expand_circle_down, expand_circle_up, add_circle, stop_circle, playlist_play, check_box, check_box_outline_blank, info
 Source: https://github.com/google/material-design-icons/blob/master/symbols/web/<name>/materialsymbolsoutlined/<name>_24px.svg
+License file: LICENSES/material-symbols.txt

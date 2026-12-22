@@ -1,23 +1,27 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "kicadspice"
-version = "0.1"
-description = "KiCad SPICE utilities"
+dynamic = ["version"]
+description = "Run ngspice studies on KiCad schematics from the command line, a local web UI, the KiCad toolbar or an AI agent"
 readme = "README.md"
 requires-python = ">=3.13"
-license = { text = "MIT" }
+license = "MIT"
+license-files = [
+    "LICENSE",
+    "src/kicadspice/web/static/vendor/LICENSES/*.txt",
+]
 authors = [
-    { name = "xdylanm", email = "xdylanm@github" },
+    { name = "xdylanm" },
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
     "netlistmod>=0.9.0",
@@ -33,6 +37,8 @@ dev = [
     "pytest>=8",
     "httpx>=0.27",
     "openjellybean>=0.6.0",
+    "build>=1.2",
+    "twine>=5",
 ]
 
 [project.scripts]
@@ -40,6 +46,27 @@ kicadspice = "kicadspice.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/xdylanm/kicadspice"
+Source = "https://github.com/xdylanm/kicadspice"
+Issues = "https://github.com/xdylanm/kicadspice/issues"
+Documentation = "https://github.com/xdylanm/kicadspice/blob/main/docs/usage.md"
+Changelog = "https://github.com/xdylanm/kicadspice/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/kicadspice/__init__.py"
+
+# An explicit list, so the sdist never picks up local folders such as .claude/ or openspec/.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/scripts",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
+]
+exclude = ["__pycache__", "*.pyc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
