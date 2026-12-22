@@ -46,7 +46,7 @@ The wheel already includes everything under `src/kicadspice`; `scripts/check_dis
 A new subcommand that reads the file with `importlib.resources.files("kicadspice") / "schemas" / "config-v1.schema.json"` and writes it to standard output unchanged.
 
 ### Writing
-`projects._write_config` stays a byte writer. A new helper `stamp(config, created)` returns a new dict with `$schema` (when `created`, or when the existing one is one of kicadspice's URLs: set to the current format's URL) and `format_version` first, followed by the other keys in their existing order. `create_config` and `save_project_config` call it before writing; the save validates the stamped config.
+`projects._write_config` stays a byte writer. A new helper `stamp(config, created)` returns a new dict with `$schema` (when `created`, or when the existing one is one of kicadspice's URLs: set to the current format's URL) and `format_version` first, followed by the other keys in their existing order. `create_config` and `save_project_config` call it before writing; the save validates the config as supplied and stamps it afterwards, so a supplied `"format_version": 2` is refused rather than overwritten with 1.
 
 ### Keeping the schema in step
 `tests/test_config_schema.py`:
