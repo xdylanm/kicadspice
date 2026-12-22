@@ -4,7 +4,7 @@ On Windows, kicadspice reads and writes several text files without naming an enc
 
 ## What Changes
 
-- Text files kicadspice reads are decoded as UTF-8: study configs (a UTF-8 BOM is accepted), ngspice logs, ASCII raw files, and the output captured from ngspice and kicad-cli. A config that is not UTF-8 is reported as a config error instead of being garbled.
+- Text files kicadspice reads are decoded as UTF-8: study configs (a UTF-8 BOM is accepted), ASCII raw files and the output captured from kicad-cli. ngspice logs and captured ngspice output are decoded line by line, UTF-8 first and the locale encoding otherwise, because ngspice echoes command-line paths in the ANSI code page. A config that is not UTF-8 is reported as a config error instead of being garbled.
 - Text files kicadspice writes are UTF-8 with LF line endings on every platform: the test harness netlist, `.spiceinit`, the stimulus-preview netlist, the sweep sidecar JSON, configs saved by the UI, the launcher's server registry and the temporary schematic copies made for sub-sheet export.
 - CSV files keep the csv module's `\r\n` row endings on every platform (already identical across platforms) and are written with an explicit UTF-8 encoding instead of the code page.
 - Netlists loaded and saved through netlistmod are unchanged: netlistmod already reads and writes bytes, detecting and preserving the encoding.

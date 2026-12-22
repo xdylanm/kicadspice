@@ -26,10 +26,11 @@ A configuration declares a `project` (the project name) and one or more
 `"tran"` (transient).
 
 Configs are read as UTF-8 on every platform; a UTF-8 byte order mark is
-ignored, and a file in another encoding is rejected. Files kicadspice writes
-(configs saved by the UI, sweep sidecars, generated netlists) are UTF-8 with LF
-line endings, so they are identical on Windows and Linux. CSV files are UTF-8
-with the usual `\r\n` row endings.
+ignored, and a file in another encoding is rejected. Text files kicadspice
+writes itself (configs saved by the UI, sweep sidecars, the test harness
+netlist) are UTF-8 with LF line endings, so they are identical on Windows and
+Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
+`_spice/` are written by kicad-cli, so their line endings are KiCad's.
 
 ```json
 {
