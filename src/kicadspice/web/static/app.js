@@ -12,10 +12,14 @@ import { PROBE_KINDS, probeItems, probesOf, editableProbes } from "./probes.js";
 import { Workspace, STATUS_ICON, RUNNABLE_TYPES, emptyLayout, parseLayout, syncTabs, activeTabOf, showTab, findTile, addTile, hasWaveformTiles, addWaveformTiles, clearTab, canonical, tabPlacement, restoreTab } from "./workspace.js";
 import { createHistory, createEdits } from "./history.js";
 import { performAction, viewOf } from "./actions.js";
-import { newPageId, configAction, resultAction, keepOnReload, pageState, sameState, HIDDEN_CLOSE_MS, HIDDEN_REPORT_MS, RECONNECT_MS } from "./sync.js";
+import { newPageId, configAction, resultAction, keepOnReload, pageState, sameState, HIDDEN_CLOSE_MS, HIDDEN_REPORT_MS, RECONNECT_MS, LOST_AFTER_MS, serverNotice, sameRoot } from "./sync.js";
 
 // This page's id for the live update stream and the server's page records; kept across reconnects.
 const pageId = newPageId();
+
+// Set by the App: called when a request could not reach the server, and told the text to show for it.
+let onNetworkError = () => "The connection to the kicadspice server was lost.";
+let onReachable = () => {};  // called when a request got an answer
 
 async function api(method, url, body) {
   const options = { method, headers: { "X-Kicadspice-Page": pageId } };
@@ -23,7 +27,14 @@ async function api(method, url, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(url, options);
+  let response;
+  try { response = await fetch(url, options); }
+  catch {  // the browser's own text ("NetworkError ...", "Failed to fetch") says nothing useful
+    const error = new Error(onNetworkError());
+    error.network = true;
+    throw error;
+  }
+  onReachable();
   let data = null;
   try { data = await response.json(); } catch { /* non-JSON body */ }
   if (!response.ok) {
@@ -97,6 +108,9 @@ const App = {
     <span class="undo-message" role="status" aria-live="polite">{{ undoMessage }}</span>
     <span v-if="dirty" class="dirty">unsaved changes</span>
     <button class="primary" :disabled="!config || !dirty" @click="save()">Save</button>
+  </div>
+  <div v-if="serverBanner" class="banner error server-state" role="alert">
+    <span>{{ serverBanner }}</span>
   </div>
   <div v-if="conflict" class="banner error">
     <span>The config changed on disk since it was loaded.</span>
@@ -641,7 +655,19 @@ const App = {
     provide("exprNames", (exclude) => paramsInScope(study.value, editors.paramDefs(), exclude));
     const simulatorEditor = useSimulatorEditor({ config, choices: simulatorChoices, undoable });
 
-    const fail = (error) => { message.value = error.message || String(error); messageKind.value = "error"; };
+    // "ok", "stopped" (the server said so), "lost" (the connection broke) or "moved" (another server's root).
+    const serverState = ref("ok");
+    const serverRoot = ref("");  // the root the address serves after "moved"
+    const serverBanner = computed(() => serverNotice({
+      state: serverState.value, unsaved: dirty.value || editingDescription.value, project: selectedPath.value, root: serverRoot.value, home: rootPath.value,
+    }));
+    onNetworkError = () => {
+      if (serverState.value === "ok") serverState.value = "lost";
+      return serverNotice({ state: serverState.value, unsaved: dirty.value || editingDescription.value, project: selectedPath.value, root: serverRoot.value, home: rootPath.value });
+    };
+    onReachable = () => { if (serverState.value === "lost" && streamOpen) serverState.value = "ok"; };  // a request got through on an open stream
+    // A network failure is already said by the server banner.
+    const fail = (error) => { if (error && error.network) return; message.value = error.message || String(error); messageKind.value = "error"; };
     // A run batch belongs to the project and config it started with: opening a project or loading a
     // config ends it, and a request still in flight is ignored when it returns.
     let runGeneration = 0;
@@ -1053,7 +1079,7 @@ const App = {
     // decisions); this page tells the server which project and version it holds and whether it has unsaved edits.
     const unsavedNow = () => dirty.value || editingDescription.value;
     let source = null, streamOpen = false, lastReport = null;
-    let reconnectTimer = null, hiddenTimer = null, reportTimer = null;
+    let reconnectTimer = null, hiddenTimer = null, reportTimer = null, lostTimer = null;
     let reloading = false, reloadAgain = false, removedNoted = false;
 
     function reportState(force = false) {
@@ -1185,17 +1211,38 @@ const App = {
       streamOpen = false;
       if (source) { source.close(); source = null; }
     }
+    // The server stopped, or another one answers here: stop reconnecting.
+    function endConnection(state) {
+      serverState.value = state;
+      clearTimeout(reconnectTimer); reconnectTimer = null;
+      clearTimeout(lostTimer); lostTimer = null;
+      closeEvents();
+    }
+    // A stream that opens again: back on the same server, or on another one (a different root).
+    async function onHello() {
+      clearTimeout(lostTimer); lostTimer = null;
+      let root = null;
+      try { root = (await api("GET", "/api/info")).root; } catch { /* judged by the next connection */ }
+      if (!rootPath.value && root) rootPath.value = root;
+      if (root && !sameRoot(rootPath.value, root)) { serverRoot.value = root; endConnection("moved"); return; }
+      if (serverState.value === "lost") serverState.value = "ok";
+      streamOpen = true; reportState(true); recheck();
+    }
     function connectEvents() {
+      if (serverState.value === "stopped" || serverState.value === "moved") return;
       clearTimeout(reconnectTimer); reconnectTimer = null;
       closeEvents();
       const stream = source = new EventSource(`/api/events?page=${pageId}`);
-      stream.addEventListener("hello", () => { streamOpen = true; reportState(true); recheck(); });
+      stream.addEventListener("hello", () => { if (source === stream) onHello(); });
+      stream.addEventListener("stopped", () => { if (source === stream) endConnection("stopped"); });
       stream.addEventListener("config", (e) => onConfig(JSON.parse(e.data)));
       stream.addEventListener("result", (e) => onResult(JSON.parse(e.data)));
       stream.addEventListener("action", (e) => onAction(JSON.parse(e.data)));
       stream.addEventListener("state", (e) => onState(JSON.parse(e.data)));
       stream.addEventListener("error", () => {
+        if (source !== stream) return;
         streamOpen = false;  // the browser retries by itself unless the server refused the stream
+        if (serverState.value === "ok" && !lostTimer) lostTimer = setTimeout(() => { lostTimer = null; if (serverState.value === "ok") serverState.value = "lost"; }, LOST_AFTER_MS);
         if (stream.readyState === EventSource.CLOSED && source === stream) reconnectTimer = setTimeout(connectEvents, RECONNECT_MS);
       });
     }
@@ -1283,7 +1330,7 @@ const App = {
     onMounted(async () => {
       connectEvents();
       if (!visible()) startHiddenTimer();
-      try { rootPath.value = (await api("GET", "/api/info")).root; } catch { /* layouts keyed without a root */ }
+      try { const info = (await api("GET", "/api/info")).root; if (!rootPath.value) rootPath.value = info; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
       // A `?project=` link (from `kicadspice ui`) opens that project, then leaves the address clean.
       const link = deepLinkTarget(window.location.search, projects.value);
@@ -1299,7 +1346,7 @@ const App = {
 
     return {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary, sweepSummary: (st) => pointSummary(st.sweep), POINT_LIMIT,
-      undoMessage, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
+      undoMessage, serverBanner, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, cliChecking, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,

@@ -457,7 +457,9 @@ def open_in_browser(
 
     A Linux process started without the desktop session's variables (by an app launcher, say) recovers
     them (``session_environment``) and opens the URL with xdg-open under them; this process's own
-    environment is left alone. When that finds no display, ``webbrowser`` is tried as before. Raises
+    environment is left alone. When that finds no display, ``webbrowser`` is tried as before. On Linux
+    with a display and no ``BROWSER``, xdg-open is used too (its output kept off the terminal), and
+    ``webbrowser`` when it is not installed. Raises
     ``BrowserUnavailable`` when no browser opened for a known reason.
     """
     env = os.environ if env is None else env
@@ -468,6 +470,10 @@ def open_in_browser(
         if not _webbrowser_open(url):
             raise BrowserUnavailable("no desktop session was found: DISPLAY and WAYLAND_DISPLAY are not set")
         return True
+    if (platform or sys.platform).startswith("linux") and _has_display(env) and not env.get("BROWSER") \
+            and opener_lookup("xdg-open", path=env.get("PATH")):
+        # xdg-open keeps the browser's own messages (GTK warnings) out of this terminal
+        return _xdg_open(url, env, opener_popen if popen is None else popen)
     return _webbrowser_open(url)
 
 
