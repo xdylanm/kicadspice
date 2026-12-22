@@ -11,7 +11,10 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +32,12 @@ TEMP_SUFFIX = ".kicadspice-tmp"
 SPICE_DIR = "_spice"
 # Temporary schematic copies made while a sheet is exported; kicad-cli only loads names ending in .kicad_sch.
 SCHEMATIC_TEMP_SUFFIX = TEMP_SUFFIX + ".kicad_sch"
-NOT_FOUND = "kicad-cli was not found; install KiCad 8 or later, or set KICAD_CLI to its path."
+NOT_FOUND = (
+    "kicad-cli was not found on PATH or in KiCad's usual install folders; install KiCad 8 or later, "
+    "or set KICAD_CLI to its path."
+)
+# The kicad-cli of the KiCad that started the plugin: a preference, unlike KICAD_CLI (see find_kicad_cli).
+PLUGIN_KICAD_CLI = "KICADSPICE_KICAD_CLI"
 CHECKING = "kicad-cli is starting or slow to respond; checking again."
 
 
@@ -45,17 +53,112 @@ class SheetPathError(NetlistExportError):
     """A hierarchical path that does not name a sheet of the design, or a placement that can't be determined."""
 
 
-def find_kicad_cli() -> str:
-    """kicad-cli from KICAD_CLI when set, else from PATH."""
+def _is_executable(path: str) -> bool:
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def _version_key(name: str) -> tuple[int, ...]:
+    """``(10, 0)`` for a folder named ``10.0``; ``()`` for a name that is not a version."""
+    match = re.fullmatch(r"(\d+)(?:\.(\d+))?", name)
+    return tuple(int(part) for part in match.groups() if part is not None) if match else ()
+
+
+def installed_kicad_clis(
+    environ: Mapping[str, str] | None = None, platform: str | None = None, applications: Path = Path("/Applications")
+) -> list[str]:
+    r"""The kicad-cli of each KiCad in its standard install folders, by version folder from oldest to newest.
+
+    Windows: ``%ProgramFiles%\KiCad\<version>\bin`` and ``%LOCALAPPDATA%\Programs\KiCad\<version>\bin``
+    (sorted together by ``<version>``). macOS: ``KiCad.app`` in ``/Applications/KiCad`` and any other
+    ``/Applications/KiCad*`` folder. Linux: none (packages put kicad-cli on PATH).
+    """
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    found: list[tuple[tuple[int, ...], int, str]] = []
+    if platform == "win32":
+        roots = []
+        if environ.get("ProgramFiles"):
+            roots.append(Path(environ["ProgramFiles"]) / "KiCad")
+        if environ.get("LOCALAPPDATA"):
+            roots.append(Path(environ["LOCALAPPDATA"]) / "Programs" / "KiCad")
+        for rank, root in enumerate(roots):
+            try:
+                folders = list(root.iterdir())
+            except OSError:
+                continue
+            for folder in folders:
+                cli = folder / "bin" / "kicad-cli.exe"
+                if cli.is_file():
+                    found.append((_version_key(folder.name), rank, str(cli)))
+    elif platform == "darwin":
+        try:
+            folders = sorted(p for p in applications.iterdir() if p.name.startswith("KiCad"))
+        except OSError:
+            folders = []
+        for rank, folder in enumerate(folders):
+            cli = folder / "KiCad.app" / "Contents" / "MacOS" / "kicad-cli"
+            if cli.is_file():
+                found.append((_version_key(folder.name[len("KiCad"):].strip(" -_")), rank, str(cli)))
+    found.sort(key=lambda item: (item[0], item[1]))
+    return [cli for _, _, cli in found]
+
+
+def _standard_kicad_clis() -> list[str]:
+    """Hook for the standard install folders of this machine (tests replace it)."""
+    return installed_kicad_clis()
+
+
+def _candidates() -> tuple[list[str], list[str]]:
+    """The preferred kicad-cli candidates (the plugin's, PATH's) and the standard installs, each path once."""
+    seen: set[str] = set()
+
+    def fresh(path: str) -> bool:
+        key = os.path.normcase(os.path.abspath(path))
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
+
+    preferred: list[str] = []
+    hint = os.environ.get(PLUGIN_KICAD_CLI, "").strip()
+    if hint and _is_executable(hint) and fresh(hint):
+        preferred.append(hint)
+    on_path = shutil.which("kicad-cli")
+    if on_path and fresh(on_path):
+        preferred.append(on_path)
+    standard = [path for path in _standard_kicad_clis() if fresh(path)]
+    return preferred, standard
+
+
+def find_kicad_cli(schematic: Path | None = None) -> str:
+    """The kicad-cli to use, for exporting ``schematic`` when given.
+
+    ``KICAD_CLI`` always wins. Otherwise the candidates are the plugin's kicad-cli
+    (``KICADSPICE_KICAD_CLI``), the one on PATH, then KiCad's standard installs. For a schematic whose
+    saved version is known, the first of the plugin's and PATH's that can read it is used, else the
+    oldest standard install that can, else the first candidate (whose failure then names the versions).
+    Without a known saved version, no version is checked: the plugin's, PATH's, else the newest install.
+    """
     configured = os.environ.get("KICAD_CLI")
     if configured:
-        if not (os.path.isfile(configured) and os.access(configured, os.X_OK)):
+        if not _is_executable(configured):
             raise KicadCliError(f"KICAD_CLI is set to {configured!r}, which is not an executable file.")
         return configured
-    found = shutil.which("kicad-cli")
-    if found is None:
+    preferred, standard = _candidates()
+    if not preferred and not standard:
         raise KicadCliError(NOT_FOUND)
-    return found
+    saved = _saved_version(Path(schematic))[0] if schematic is not None else None
+    if saved is None:
+        return preferred[0] if preferred else standard[-1]
+    for candidate in preferred:
+        version = cached_major_minor(candidate)
+        if version is not None and version >= saved:
+            return candidate
+    readable = [(version, index) for index, path in enumerate(standard)
+                if (version := cached_major_minor(path)) is not None and version >= saved]
+    if readable:
+        return standard[min(readable)[1]]
+    return (preferred or standard)[0]
 
 
 def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
@@ -102,39 +205,98 @@ def schematic_generator_version(path: Path) -> tuple[int, int] | None:
 
 def kicad_cli_major_minor(executable: str, timeout: float | None = None) -> tuple[int, int] | None:
     """(major, minor) from ``executable version``; None when it fails, times out or prints no version."""
+    return _run_version(executable, VERSION_TIMEOUT if timeout is None else timeout)[0]
+
+
+def _run_version(executable: str, timeout: float) -> tuple[tuple[int, int] | None, bool]:
+    """(major, minor) from ``executable version`` (None when unknown), and whether it timed out."""
     try:
         completed = subprocess.run(
             [executable, "version"],
             capture_output=True,
             encoding="utf-8",
             errors="replace",
-            timeout=VERSION_TIMEOUT if timeout is None else timeout,
+            timeout=timeout,
             creationflags=NO_WINDOW,
         )
+    except subprocess.TimeoutExpired:
+        return None, True
     except (OSError, subprocess.SubprocessError):
-        return None
+        return None, False
     lines = completed.stdout.strip().splitlines()
     match = re.match(r"\s*(\d+)\.(\d+)", lines[0]) if completed.returncode == 0 and lines else None
-    return (int(match.group(1)), int(match.group(2))) if match else None
+    return ((int(match.group(1)), int(match.group(2))) if match else None), False
 
 
-def _newer_schematic_note(executable: str, schematic: Path) -> str:
-    """Why a failed export may be a KiCad version mismatch, or "" when the schematic is not known to be newer."""
+_VERSIONS: dict[tuple[str, int, int], tuple[int, int] | None] = {}
+_VERSIONS_LOCK = threading.Lock()
+
+
+def cached_major_minor(executable: str) -> tuple[int, int] | None:
+    """``kicad_cli_major_minor(executable)``, remembered by path, modification time and size for this process.
+
+    A ``kicad-cli version`` can take seconds (an AppImage's first start, longer). A check that times out
+    is not remembered, so the next call tries again.
+    """
+    try:
+        stat = os.stat(executable)
+    except OSError:
+        return None
+    key = (os.path.normcase(os.path.abspath(executable)), stat.st_mtime_ns, stat.st_size)
+    with _VERSIONS_LOCK:
+        if key in _VERSIONS:
+            return _VERSIONS[key]
+    version, timed_out = _run_version(executable, VERSION_TIMEOUT)
+    if not timed_out:
+        with _VERSIONS_LOCK:
+            _VERSIONS[key] = version
+    return version
+
+
+def clear_version_cache() -> None:
+    with _VERSIONS_LOCK:
+        _VERSIONS.clear()
+
+
+def _saved_version(schematic: Path) -> tuple[tuple[int, int] | None, Path]:
+    """The newest KiCad version that saved any of the schematic's files, and that file; None when unknown."""
     saved: tuple[int, int] | None = None
     newest = schematic
     for path in schematic_files(schematic):
         version = schematic_generator_version(path)
         if version is not None and (saved is None or version > saved):
             saved, newest = version, path
+    return saved, newest
+
+
+def _checked_note(executable: str) -> str:
+    """The other kicad-cli candidates and their versions, when KICAD_CLI does not decide; "" when there are none."""
+    if os.environ.get("KICAD_CLI"):
+        return ""
+    preferred, standard = _candidates()
+    key = os.path.normcase(os.path.abspath(executable))
+    others = [path for path in preferred + standard if os.path.normcase(os.path.abspath(path)) != key]
+    if not others:
+        return ""
+    described = []
+    for path in others:
+        version = cached_major_minor(path)
+        described.append(f"{path} (KiCad {version[0]}.{version[1]})" if version else f"{path} (version unknown)")
+    return f" Also checked, none new enough: {', '.join(described)}."
+
+
+def _newer_schematic_note(executable: str, schematic: Path) -> str:
+    """Why a failed export may be a KiCad version mismatch, or "" when the schematic is not known to be newer."""
+    saved, newest = _saved_version(schematic)
     if saved is None:
         return ""
-    installed = kicad_cli_major_minor(executable)
+    installed = cached_major_minor(executable)
     if installed is None or saved <= installed:
         return ""
     return (
         f"{newest.name} was saved by KiCad {saved[0]}.{saved[1]}, but kicad-cli is from KiCad "
         f"{installed[0]}.{installed[1]} and can't read files from newer versions. Use kicad-cli from KiCad "
-        f"{saved[0]}.{saved[1]} or later (set KICAD_CLI to its path).\n"
+        f"{saved[0]}.{saved[1]} or later (set KICAD_CLI to its path).{_checked_note(executable)}\n"
     )
 
 
@@ -159,7 +321,7 @@ def export_netlist(
     schematic = Path(schematic)
     target = Path(netlist) if netlist is not None else sheet_netlist_path(schematic, sheet)
     names = sheet_names(sheet)
-    executable = find_kicad_cli()
+    executable = find_kicad_cli(schematic)
     if names:
         prefix, sub_sheet = _placement(schematic, strict=True)
         resolved = _resolve(schematic, names, prefix)

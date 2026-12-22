@@ -185,9 +185,29 @@ kicadspice export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_d
 kicadspice run --export-netlist study.json             # export the project's netlist, then run
 ```
 
-* kicad-cli is taken from the `KICAD_CLI` environment variable if set,
-  otherwise from `PATH`. It ships with KiCad 8 and later. Simulation does not
-  need it.
+* kicad-cli ships with KiCad 8 and later. Simulation does not need it.
+* **Which kicad-cli.** When the `KICAD_CLI` environment variable is set, that
+  kicad-cli is always used. Otherwise kicadspice chooses one for each export,
+  so one server can export projects saved by different KiCad versions. It
+  looks, in this order, at:
+
+  1. the kicad-cli of the KiCad that started the [KiCad plugin](#kicad-plugin)
+     (passed as `KICADSPICE_KICAD_CLI`);
+  2. `kicad-cli` on `PATH`;
+  3. KiCad's standard install folders: on Windows
+     `%ProgramFiles%\KiCad\<version>\bin` and
+     `%LOCALAPPDATA%\Programs\KiCad\<version>\bin`; on macOS
+     `/Applications/KiCad*/KiCad.app`. (On Linux, only `PATH`.)
+
+  It uses the first of 1 and 2 that is at least the KiCad version that saved
+  the schematic (its newest sheet file), else the oldest standard install that
+  is, which is the one of the same version when it is installed. For example,
+  with KiCad 9.0's `bin` on `PATH` and KiCad 9.0, 10.0 and 11.0 installed, a
+  project saved by KiCad 10.0 is exported with 10.0. When none is new enough,
+  the first is used and its error says so (see below). When the schematic
+  doesn't say which KiCad saved it, the first of 1 and 2 is used, or the newest
+  standard install. Each kicad-cli's `kicad-cli version` is run at most once
+  per kicadspice process (again if the file changes).
 * **KiCad AppImage.** An AppImage can take many seconds to start the first
   time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
   kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
@@ -221,6 +241,7 @@ kicadspice run --export-netlist study.json             # export the project's ne
 * A schematic saved by a newer KiCad than your `kicad-cli` may fail to load. The error then says so
   and names both versions, for example `opa_ckts.kicad_sch was saved by KiCad 11.0, but kicad-cli is
   from KiCad 10.0 ... Use kicad-cli from KiCad 11.0 or later (set KICAD_CLI to its path).`
+  When `KICAD_CLI` is unset, it also lists the other kicad-cli it checked, with their versions.
 * A netlist is **out of date** when the schematic, or any sub-sheet file it
   references, was saved after the netlist was written. The web UI flags this
   (see below). Changes to model libraries are not tracked.
@@ -1682,13 +1703,23 @@ kicadspice in this order:
    `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
    `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
 
+The plugin also asks KiCad where its own kicad-cli is and passes that to
+kicadspice as `KICADSPICE_KICAD_CLI`. It is a preference, not an override like
+`KICAD_CLI`: a project saved by a newer KiCad is still exported with a newer
+kicad-cli when one is installed (see "Which kicad-cli" under [Exporting the Netlist](#exporting-the-netlist)). A
+kicadspice server that is already running for the project's folder keeps the
+environment it was started with, so it doesn't see a later KiCad's hint; it
+still chooses kicad-cli for each project from `PATH` and the install folders.
+Older KiCad or kicad-python versions that can't report it are handled as before.
+
 When something goes wrong, the plugin shows an error dialog saying what
 happened. On Linux it uses wxPython, which KiCad's packages install, or else
 `zenity`. The full message is also written to `kicadspice-plugin.log` in the
 system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
 names. The log records every run, successful or not (time, KiCad version,
-whether the project came from the board or the schematic, its path and the
-launcher's output), and keeps only the most recent ~64 KB. The messages are:
+whether the project came from the board or the schematic, its path, the
+kicad-cli that KiCad reported and the launcher's output), and keeps only the
+most recent ~64 KB. The messages are:
 
 * **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
   see it (a user environment variable on Windows; on Linux, for example, in

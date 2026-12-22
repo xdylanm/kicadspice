@@ -20,6 +20,9 @@ from pathlib import Path
 from typing import Any
 
 ENV_VAR = "KICADSPICE_EXE"
+# Tells kicadspice which kicad-cli belongs to this KiCad: a preference, not KICAD_CLI's override, so kicadspice
+# can still pick another installed KiCad for a project saved by a newer version.
+KICAD_CLI_VAR = "KICADSPICE_KICAD_CLI"
 DIALOG_LINES = 20  # longer launcher output is cut to its last lines in the dialog (the log has it all)
 GUIDE_HINT = "See the kicadspice usage guide, section \"KiCad plugin\", for help."
 LOG_LIMIT = 64 * 1024  # bytes; older log entries are dropped past this
@@ -95,6 +98,23 @@ def project_file(project: Any) -> Path:
     return Path(folder) / f"{name}.kicad_pro"
 
 
+def kicad_cli_path(kicad: Any) -> str | None:
+    """The running KiCad's own kicad-cli, from kipy; None when this KiCad or kicad-python can't say."""
+    try:
+        path = kicad.get_kicad_binary_path("kicad-cli")
+    except Exception:  # an older KiCad or kipy without the call, or an API error
+        return None
+    return str(path) if path else None
+
+
+def with_kicad_cli(environ: Mapping[str, str], kicad_cli: str | None) -> dict[str, str]:
+    """``environ`` with KICADSPICE_KICAD_CLI naming ``kicad_cli`` when KiCad reported one."""
+    result = dict(environ)
+    if kicad_cli:
+        result[KICAD_CLI_VAR] = kicad_cli
+    return result
+
+
 def launcher_environment(environ: Mapping[str, str]) -> dict[str, str]:
     """The environment for kicadspice, without this plugin's Python and API variables."""
     return {key: value for key, value in environ.items() if key not in DROPPED_VARIABLES}
@@ -148,6 +168,7 @@ def log_entry(details: Mapping[str, Any], result: str, body: str = "") -> str:
     """One log entry: the time, what was found about KiCad and the project, and the outcome."""
     lines = [f"== {datetime.datetime.now().isoformat(timespec='seconds')} kicadspice plugin ==",
              f"KiCad: {details.get('version') or 'unknown'}",
+             f"kicad-cli: {details.get('kicad_cli') or 'unknown'}",
              f"Project from: {details.get('source') or '-'}",
              f"Project: {details.get('project') or '-'}",
              f"Result: {result}"]
@@ -319,8 +340,9 @@ def main() -> int:
         kicad, schematic_type = connect()
         project = project_file(open_project(kicad, schematic_type, details))
         details["project"] = str(project)
+        details["kicad_cli"] = kicad_cli_path(kicad)
         executable = find_kicadspice(os.environ, shutil.which, Path.home(), sys.platform)
-        output = run_launcher(executable, project, os.environ, sys.platform)
+        output = run_launcher(executable, project, with_kicad_cli(os.environ, details["kicad_cli"]), sys.platform)
     except PluginError as error:
         report(error, details=details)
         return 1
