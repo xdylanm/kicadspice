@@ -3,7 +3,7 @@
 Each test starts from a clean copy of the opa_ckts project saved by that KiCad version (no netlist, no
 config), exports with the real kicad-cli, runs the same op, tran and ac studies with ngspice, and
 compares the results with values worked out from the circuit. Everything runs in separate processes,
-as it does for a user. See "Testing KiCad versions" in the README.
+as it does for a user. See "Testing KiCad versions" in docs/developers.md.
 """
 
 import csv

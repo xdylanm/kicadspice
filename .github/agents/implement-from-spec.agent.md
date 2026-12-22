@@ -16,7 +16,7 @@ You are an expert-level software engineering agent. Using `/opsx-apply`, impleme
 
 # Input
 
-Before implementing, read `openspec/config.yaml` and `README.md` for
+Before implementing, read `openspec/config.yaml` and `docs/design.md` for
 project conventions, tech stack, and design principles — do not assume
 these are already in context.
 
