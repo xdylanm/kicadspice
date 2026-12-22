@@ -2,9 +2,7 @@
 
 ## Purpose
 A KiCad plugin (IPC API, KiCad 9 and later) with a PCB editor toolbar button, and optionally on KiCad 11 a schematic editor button, that opens the kicadspice web UI for the open project, so users can start kicadspice from KiCad without a terminal.
-
 ## Requirements
-
 ### Requirement: Plugin package
 The repository SHALL contain a `kicad_plugin/` folder that KiCad can load as an IPC API plugin when copied into KiCad's plugins folder. It SHALL hold:
 - **`plugin.json`:** valid against KiCad's plugin schema v1. It SHALL declare:
@@ -87,3 +85,11 @@ When the plugin cannot open the UI, it SHALL show the user an error dialog sayin
 #### Scenario: Successful run is logged
 - **WHEN** the plugin opens the UI successfully
 - **THEN** no dialog is shown and the log gains an entry with the KiCad version, the project's source (board or schematic), the project path and the launcher's output
+
+### Requirement: Launcher output is read as UTF-8
+The plugin SHALL decode the standard output and standard error of `kicadspice ui` as UTF-8, replacing any bytes that are not valid UTF-8 rather than failing.
+
+#### Scenario: Launcher error naming a non-ANSI path
+- **WHEN** `kicadspice ui` exits with a nonzero status and its error output names a folder `10μ`
+- **THEN** the error dialog shows the folder name as `10μ`
+
