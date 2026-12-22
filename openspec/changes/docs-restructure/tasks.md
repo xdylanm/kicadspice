@@ -29,5 +29,5 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Check the Windows install paths and steps on a Windows machine (user or the Windows session), and fix any difference.
+- [x] 6.1 Check the Windows install paths and steps on a Windows machine (user or the Windows session), and fix any difference. (Checked by the user on Windows: the ngspice archive extracts to `Spice64\bin` with `ngspice_con`, and kicad-cli is in the documented folders. `uv tool install` works; `pipx` untested.)
 - [x] 6.2 Run the full test suite and verify it passes.
