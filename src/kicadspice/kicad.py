@@ -53,6 +53,11 @@ class SheetPathError(NetlistExportError):
     """A hierarchical path that does not name a sheet of the design, or a placement that can't be determined."""
 
 
+def _path_key(path: str) -> str:
+    """One spelling per file: resolves links and Windows 8.3 short names (``KICAD-~1.EXE``)."""
+    return os.path.normcase(os.path.realpath(path))
+
+
 def _is_executable(path: str) -> bool:
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
@@ -113,7 +118,7 @@ def _candidates() -> tuple[list[str], list[str]]:
     seen: set[str] = set()
 
     def fresh(path: str) -> bool:
-        key = os.path.normcase(os.path.abspath(path))
+        key = _path_key(path)
         if key in seen:
             return False
         seen.add(key)
@@ -136,7 +141,7 @@ def find_kicad_cli(schematic: Path | None = None) -> str:
     ``KICAD_CLI`` always wins. Otherwise the candidates are the plugin's kicad-cli
     (``KICADSPICE_KICAD_CLI``), the one on PATH, then KiCad's standard installs. For a schematic whose
     saved version is known, the first of the plugin's and PATH's that can read it is used, else the
-    oldest standard install that can, else the first candidate (whose failure then names the versions).
+    first standard install, oldest version folder first, that can, else the first candidate (whose failure then names the versions).
     Without a known saved version, no version is checked: the plugin's, PATH's, else the newest install.
     """
     configured = os.environ.get("KICAD_CLI")
@@ -154,10 +159,11 @@ def find_kicad_cli(schematic: Path | None = None) -> str:
         version = cached_major_minor(candidate)
         if version is not None and version >= saved:
             return candidate
-    readable = [(version, index) for index, path in enumerate(standard)
-                if (version := cached_major_minor(path)) is not None and version >= saved]
-    if readable:
-        return standard[min(readable)[1]]
+    # Oldest version folder first, so the first install new enough is the oldest one and newer ones aren't run.
+    for candidate in standard:
+        version = cached_major_minor(candidate)
+        if version is not None and version >= saved:
+            return candidate
     return (preferred or standard)[0]
 
 
@@ -242,7 +248,7 @@ def cached_major_minor(executable: str) -> tuple[int, int] | None:
         stat = os.stat(executable)
     except OSError:
         return None
-    key = (os.path.normcase(os.path.abspath(executable)), stat.st_mtime_ns, stat.st_size)
+    key = (_path_key(executable), stat.st_mtime_ns, stat.st_size)
     with _VERSIONS_LOCK:
         if key in _VERSIONS:
             return _VERSIONS[key]
@@ -274,15 +280,15 @@ def _checked_note(executable: str) -> str:
     if os.environ.get("KICAD_CLI"):
         return ""
     preferred, standard = _candidates()
-    key = os.path.normcase(os.path.abspath(executable))
-    others = [path for path in preferred + standard if os.path.normcase(os.path.abspath(path)) != key]
+    key = _path_key(executable)
+    others = [path for path in preferred + standard if _path_key(path) != key]
     if not others:
         return ""
     described = []
     for path in others:
         version = cached_major_minor(path)
         described.append(f"{path} (KiCad {version[0]}.{version[1]})" if version else f"{path} (version unknown)")
-    return f" Also checked, none new enough: {', '.join(described)}."
+    return f" Also checked: {', '.join(described)}."
 
 
 def _newer_schematic_note(executable: str, schematic: Path) -> str:

@@ -207,7 +207,7 @@ kicadspice run --export-netlist study.json             # export the project's ne
   the first is used and its error says so (see below). When the schematic
   doesn't say which KiCad saved it, the first of 1 and 2 is used, or the newest
   standard install. Each kicad-cli's `kicad-cli version` is run at most once
-  per kicadspice process (again if the file changes).
+  per kicadspice process (again if the file changes, or if it timed out).
 * **KiCad AppImage.** An AppImage can take many seconds to start the first
   time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
   kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
@@ -1303,7 +1303,10 @@ In the UI:
    background when it starts (allowing 20 s for `kicad-cli version`, since a
    KiCad AppImage can be slow to start) and again about once a minute. Until
    that check answers, the banner says **Checking kicad-cli…** and the button
-   stays enabled: an export does not wait for the check.
+   stays enabled: an export does not wait for the check. The kicad-cli version
+   shown is that of the default kicad-cli; an export may use another one,
+   chosen for the project's KiCad version (see "Which kicad-cli" under
+   [Exporting the Netlist](#exporting-the-netlist)).
 7. **Sheet**, below a study's description, appears when the design has
    sheets. Pick the sheet the study simulates, or **Whole design**. The
    pickers, the out-of-date banner and **Export netlist** then work on that

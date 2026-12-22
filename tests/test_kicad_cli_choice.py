@@ -142,9 +142,17 @@ def test_matching_standard_install_chosen_over_older_path(tmp_path, world, clis)
 
 
 def test_oldest_new_enough_install_when_none_matches(tmp_path, world, clis):
-    standard = [clis["12.0"], clis["9.0"], clis["11.0"]]
-    world(path=clis["path"], standard=standard, versions={clis["path"]: (9, 0), **{clis[v]: _v(v) for v in ("9.0", "11.0", "12.0")}})
+    standard = [clis["9.0"], clis["11.0"], clis["12.0"]]
+    looked_up = world(path=clis["path"], standard=standard, versions={clis["path"]: (9, 0), **{clis[v]: _v(v) for v in ("9.0", "11.0", "12.0")}})
     assert find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", "10.0")) == clis["11.0"]
+    assert looked_up == [clis["path"], clis["9.0"], clis["11.0"]]  # 12.0 is not run
+
+
+def test_newer_installs_are_not_run_once_one_matches(tmp_path, world, clis):
+    standard = [clis["9.0"], clis["10.0"], clis["11.0"]]
+    looked_up = world(standard=standard, versions={clis[v]: _v(v) for v in ("9.0", "10.0", "11.0")})
+    assert find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", "10.0")) == clis["10.0"]
+    assert clis["11.0"] not in looked_up
 
 
 def test_plugin_kicad_cli_too_old_for_another_project(tmp_path, world, clis):
@@ -179,6 +187,15 @@ def test_installed_but_not_on_path(tmp_path, world, clis, monkeypatch):
 def test_plugin_kicad_cli_that_is_not_a_file_is_ignored(tmp_path, world, clis):
     world(hint=str(tmp_path / "missing" / "kicad-cli"), path=clis["path"])
     assert find_kicad_cli() == clis["path"]
+
+
+def test_short_and_long_names_are_one_candidate(tmp_path, world, clis, monkeypatch):
+    short = str(tmp_path / "KICAD-~1.EXE")
+    real = kicad.os.path.realpath
+    monkeypatch.setattr(kicad.os.path, "realpath", lambda p, *a, **k: real(clis["9.0"]) if p == short else real(p, *a, **k))
+    looked_up = world(path=short, standard=[clis["9.0"]], versions={short: (9, 0), clis["9.0"]: (9, 0)})
+    find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", "10.0"))
+    assert looked_up == [short]
 
 
 def test_same_executable_is_one_candidate(tmp_path, world, clis):
@@ -271,7 +288,7 @@ def test_failed_export_names_the_installs_checked(tmp_path, monkeypatch, nothing
         export_netlist(schematic)
     message = str(caught.value)
     assert message.startswith("p.kicad_sch was saved by KiCad 10.0, but kicad-cli is from KiCad 9.0")
-    assert f"Also checked, none new enough: {other} (KiCad 9.0)." in message
+    assert f"Also checked: {other} (KiCad 9.0)." in message
     assert "exit status 3" in message
     assert _version_calls(calls) == 2  # one each, the note reuses them
 
