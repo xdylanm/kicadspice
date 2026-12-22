@@ -31,7 +31,7 @@ class RawData:
 def read_raw(path: Path) -> RawData:
     """Parse an ngspice ASCII raw file; a ``complex`` file gives each value as ``complex(re, im)``."""
     try:
-        lines = Path(path).read_text(errors="replace").splitlines()
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as error:
         raise RawReadError(f"Cannot read raw file {path}: {error}") from error
 

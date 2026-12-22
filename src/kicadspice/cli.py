@@ -211,7 +211,7 @@ def _prepare(
         raise LookupError(f"Source net(s) not present in the netlist: {', '.join(repr(n) for n in absent)}.")
     netlist.save(temporary_netlist)
     harness_path = Path(output_directory) / f"{netlist_path.stem}.harness.cir"
-    harness_path.write_text(render_harness(temporary_netlist, sources, directive))
+    harness_path.write_text(render_harness(temporary_netlist, sources, directive), encoding="utf-8", newline="\n")
     return harness_path, vectors
 
 
@@ -419,9 +419,11 @@ def study_file_stem(study: dict[str, Any]) -> str:
 def load_config(config_path: Path) -> dict[str, Any]:
     """Read and parse a study configuration file, raising ConfigError on failure."""
     try:
-        text = config_path.read_text()
+        text = config_path.read_text(encoding="utf-8-sig")  # editors on Windows may add a BOM
     except OSError as error:
         raise ConfigError(f"Cannot read config file {config_path}: {error}") from error
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"Config file {config_path} is not UTF-8 text: {error}") from error
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
@@ -729,7 +731,7 @@ def select_studies(
 def _write_tran_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, float]]) -> str:
     """Write one probe's waveform to ``output_dir/file_name`` and return the written path as a string."""
     csv_path = output_dir / file_name
-    with csv_path.open("w", newline="") as handle:
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["time", probe])
         writer.writerows(points)
@@ -739,7 +741,7 @@ def _write_tran_csv(output_dir: Path, file_name: str, probe: str, points: list[t
 def _write_ac_csv(output_dir: Path, file_name: str, probe: str, points: list[tuple[float, complex]]) -> str:
     """Write one probe's complex response to ``output_dir/file_name`` and return the written path as a string."""
     csv_path = output_dir / file_name
-    with csv_path.open("w", newline="") as handle:
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["frequency", f"{probe}_re", f"{probe}_im"])
         writer.writerows((frequency, value.real, value.imag) for frequency, value in points)

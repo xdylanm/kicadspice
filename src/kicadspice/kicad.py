@@ -68,7 +68,8 @@ def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
         completed = subprocess.run(
             [executable, "version"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=VERSION_TIMEOUT if timeout is None else timeout,
             creationflags=NO_WINDOW,
         )
@@ -104,7 +105,8 @@ def kicad_cli_major_minor(executable: str, timeout: float | None = None) -> tupl
         completed = subprocess.run(
             [executable, "version"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=VERSION_TIMEOUT if timeout is None else timeout,
             creationflags=NO_WINDOW,
         )
@@ -185,7 +187,7 @@ def _run_export(
     try:
         try:
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
+                command, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW
             )
         except subprocess.TimeoutExpired:
             raise NetlistExportError(f"kicad-cli timed out exporting {label} after {timeout:g} s.") from None
@@ -426,7 +428,7 @@ def _export_patched(
                     child_key = _sheet_file(path, ref.file).resolve()
                     edits.append((ref.file_atom.start, ref.file_atom.end, quote(copies[child_key])))
             copy_path = directory / copies[key]
-            copy_path.write_text(apply_edits(sch.text, edits), encoding="utf-8")
+            copy_path.write_text(apply_edits(sch.text, edits), encoding="utf-8", newline="\n")
             written.append(copy_path)
         top_copy = directory / copies[Path(top).resolve()]
         project = _project_file(schematic, sub_sheet)

@@ -153,7 +153,7 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)  # holds stop tokens: user-only on POSIX
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(data, handle, indent=2)
         _retrying(lambda: os.replace(temporary, path))  # Windows refuses while a reader has the registry open
     except BaseException:

@@ -207,7 +207,7 @@ def _write_config(path: Path, config: dict[str, Any]) -> str:
     """
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(handle, "w") as stream:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(config, stream, indent=JSON_INDENT)
             stream.write("\n")
         version = version_of(Path(temporary))
