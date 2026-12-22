@@ -557,6 +557,7 @@ def test_browser_is_opened_unless_suppressed(servers, tmp_path, capsys, monkeypa
     opened = []
     monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url) or True)
     monkeypatch.setattr(launcher, "needs_session", lambda env, platform: False)  # as with a display, also in CI
+    monkeypatch.setenv("BROWSER", "fake-browser")  # the webbrowser path, whether or not a display is set
     pro = make_project(tmp_path / "amp")
     url = run_ui(capsys, "--no-browser", str(pro))[1].splitlines()[0]
     assert opened == []
@@ -930,8 +931,8 @@ def test_open_without_a_desktop_session_falls_back_to_webbrowser(xdg_open, monke
 
 
 @pytest.mark.parametrize("env, platform", [
-    ({"DISPLAY": ":0"}, "linux"), ({"SSH_TTY": "/dev/pts/1"}, "linux"), ({"BROWSER": "w3m"}, "linux"),
-    ({}, "darwin"), ({}, "win32"),
+    ({"SSH_TTY": "/dev/pts/1"}, "linux"), ({"BROWSER": "w3m"}, "linux"), ({"DISPLAY": ":0", "BROWSER": "w3m"}, "linux"),
+    ({"DISPLAY": ":0"}, "darwin"), ({}, "darwin"), ({}, "win32"),
 ])
 def test_open_uses_webbrowser_when_no_recovery_is_needed(env, platform, monkeypatch):
     opened = []
@@ -939,6 +940,26 @@ def test_open_uses_webbrowser_when_no_recovery_is_needed(env, platform, monkeypa
     monkeypatch.setattr(launcher, "session_environment", lambda *a, **k: pytest.fail("no recovery expected"))
     popen = FakePopen(0)
     assert launcher.open_in_browser("http://x/", env=env, platform=platform, popen=popen) is True
+    assert opened == ["http://x/"] and popen.calls == []
+
+
+def test_open_with_a_display_uses_xdg_open_off_the_terminal(xdg_open, monkeypatch):
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: pytest.fail("webbrowser not expected"))
+    monkeypatch.setattr(launcher, "session_environment", lambda *a, **k: pytest.fail("no recovery expected"))
+    env = {"PATH": str(xdg_open), "DISPLAY": ":0"}
+    popen = FakePopen(0)
+    assert launcher.open_in_browser("http://x/", env=env, platform="linux", popen=popen) is True
+    command, options = popen.calls[0]
+    assert command == [str(xdg_open / "xdg-open"), "http://x/"]
+    assert options["stdin"] == options["stdout"] == options["stderr"] == subprocess.DEVNULL
+
+
+def test_open_with_a_display_and_no_xdg_open_uses_webbrowser(xdg_open, monkeypatch):
+    opened = []
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url: opened.append(url) or True)
+    popen = FakePopen(0)
+    env = {"PATH": "/elsewhere", "WAYLAND_DISPLAY": "wayland-0"}
+    assert launcher.open_in_browser("http://x/", env=env, platform="linux", popen=popen) is True
     assert opened == ["http://x/"] and popen.calls == []
 
 

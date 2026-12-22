@@ -458,6 +458,25 @@ def test_shutdown_with_open_stream_is_prompt(root):
         assert not server.thread.is_alive() and time.monotonic() - started < 5
 
 
+def test_stopping_sends_stopped_on_an_open_stream(root):
+    with LiveServer(root) as server:
+        stream = server.stream(P1)
+        assert stream.next()[0] == "hello"
+        server.server.should_exit = True
+        assert stream.next()[0] == "stopped"
+        server.thread.join(5)
+        assert not server.thread.is_alive()
+
+
+def test_forgetting_a_page_ends_its_stream_without_stopped(root):
+    with LiveServer(root) as server:
+        stream = server.stream(P1)
+        assert stream.next()[0] == "hello"
+        server.http.delete(f"/api/pages/{P1}")
+        with pytest.raises(AssertionError, match="stream ended"):  # ended, and no stopped event first
+            stream.next()
+
+
 def _free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -485,6 +504,7 @@ def test_serve_exits_promptly_with_an_open_stream(root, tmp_path):
         started = time.monotonic()
         response = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Kicadspice-Token": token})
         assert response.status_code == 200
+        assert b"event: stopped" in _read_until(sock, b"event: stopped")
         process.wait(timeout=5)
         assert time.monotonic() - started < 5
     finally:

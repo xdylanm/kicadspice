@@ -61,3 +61,41 @@ export function pageState({ project, version, dirty, drafting, loading = false }
 export function sameState(a, b) {
   return !!a && !!b && a.project === b.project && a.version === b.version && a.unsaved === b.unsaved;
 }
+
+export const LOST_AFTER_MS = 5000;  // a stream broken this long (no `hello`) is a lost connection
+
+// The project as `kicadspice ui` takes it from any folder: the page's server root (`home`) joined with the
+// root-relative project path, with the root's separator and double quotes when it has a space; the
+// relative path when the root is unknown, "<project>" with no project.
+export function projectArgument(home, project) {
+  if (!project) return "<project>";
+  if (!home) return project;
+  const sep = home.includes("\\") && !home.includes("/") ? "\\" : "/";
+  const path = home.replace(/[\\/]+$/, "") + sep + project.split("/").join(sep);
+  return /\s/.test(path) ? `"${path}"` : path;
+}
+
+const restartWith = (home, project) => `kicadspice ui ${projectArgument(home, project)} or the KiCad plugin button`;
+
+// The banner text for the server state: "stopped" (the server said so), "lost" (the connection broke),
+// "moved" (another server, serving `root`, now answers at this address); null for "ok" or an unknown state.
+export function serverNotice({ state, unsaved = false, project = "", root = "", home = "" }) {
+  const restart = restartWith(home, project);
+  if (state === "stopped") {
+    return unsaved
+      ? `The kicadspice server has stopped. Your unsaved edits could not be saved and will be lost when this tab is closed. Start it again with ${restart}.`
+      : `The kicadspice server has stopped and this tab can be closed. Saved study configs are kept in the project; run results shown here are not kept. Start it again with ${restart}.`;
+  }
+  if (state === "lost") {
+    return `The connection to the kicadspice server was lost. This page keeps trying to reconnect. If the server is no longer running, start it again with ${restart}.`;
+  }
+  if (state === "moved") {
+    return `This address now serves a different folder${root ? ` (${root})` : ""}. Reload this page to use that server.`;
+  }
+  return null;
+}
+
+// The server root this page loaded with against the one it now sees: false only when both are known and differ.
+export function sameRoot(known, current) {
+  return !known || !current || known === current;
+}

@@ -1584,6 +1584,14 @@ kicadspice ui --stop --all                  # stop every server
   the URL and exits; the server keeps running until you `--stop` it.
   `kicadspice serve` is unchanged (foreground) but is listed and stopped the
   same way.
+* **When the server stops.** A page left open shows a banner. After a normal stop
+  (`--stop`, Ctrl+C, the KiCad plugin) it says the server stopped and the tab can
+  be closed: saved configs are kept in the project, run results shown in the page
+  are not, and unsaved edits are lost. If the connection breaks without a stop
+  (the server was killed), the page says the connection was lost, keeps retrying
+  and shows how to start the server again; the banner goes away when the server
+  for the same folder is back. If a server for another folder now uses the
+  address, the page says so and asks you to reload.
 * **Ports and layouts.** A new server uses the port that folder had last time,
   else 8000, else the next free port. Your saved workspace layouts live in the
   browser's storage for that address, port included, so keeping the port keeps
@@ -1675,7 +1683,8 @@ names. The messages are:
   Linux, a process started without the desktop's `DISPLAY` / `WAYLAND_DISPLAY`
   (by an app such as Claude, a service or a cron job) takes them from the user's
   session (`systemctl --user show-environment`) and opens the URL with
-  `xdg-open`; "no desktop session was found" means that session has no display
+  `xdg-open`, which is also used when a display is set and `BROWSER` is not (so the
+  browser's own messages stay out of the terminal); "no desktop session was found" means that session has no display
   either. A set `BROWSER` is used as it is, without that lookup. Over SSH no
   browser is opened on the remote desktop; with X forwarding (`DISPLAY` set)
   the browser opens through the forwarded display, as before.

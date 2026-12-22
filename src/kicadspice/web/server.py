@@ -406,9 +406,12 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
                             yield ": ping\n\n"
                         continue
                     if item is events.CLOSED:
+                        if hub.closed or stopping():
+                            yield events.frame("stopped", {})
                         return
                     quiet = 0.0
                     yield item
+                yield events.frame("stopped", {})  # the server is stopping: the page need not reconnect
             finally:
                 hub.detach(page, queue)
 

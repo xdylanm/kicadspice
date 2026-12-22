@@ -100,3 +100,54 @@ out.ids = M.newPageId() !== M.newPageId();
     assert out["loading"] == out["reloading"] == {"project": None, "version": None, "unsaved": False}
     assert out["same"] and not out["differs"] and out["ids"]
     assert len(out["id"]) == 16 and out["id"].isalnum()
+
+
+def _notices(tmp_path, **cases):
+    body = "".join(f"out[{json.dumps(name)}] = M.serverNotice({json.dumps(args)});\n" for name, args in cases.items())
+    return _node(tmp_path, body, "sync.js")
+
+
+def test_server_notices(tmp_path):
+    out = _notices(
+        tmp_path,
+        stopped={"state": "stopped", "project": "amp.kicad_pro"},
+        stopped_unsaved={"state": "stopped", "unsaved": True, "project": "amp.kicad_pro"},
+        lost={"state": "lost", "project": "amp.kicad_pro"},
+        lost_unnamed={"state": "lost"},
+        moved={"state": "moved", "root": "/work/other"},
+        ok={"state": "ok"},
+    )
+    assert "has stopped" in out["stopped"] and "can be closed" in out["stopped"]
+    assert "configs are kept" in out["stopped"] and "results shown here are not kept" in out["stopped"]
+    assert "unsaved" not in out["stopped"] and "kicadspice ui amp.kicad_pro" in out["stopped"]
+    assert "unsaved edits could not be saved and will be lost" in out["stopped_unsaved"]
+    assert "configs are kept" not in out["stopped_unsaved"] and "can be closed" not in out["stopped_unsaved"]
+    assert "connection to the kicadspice server was lost" in out["lost"] and "keeps trying to reconnect" in out["lost"]
+    assert "kicadspice ui amp.kicad_pro" in out["lost"] and "KiCad plugin button" in out["lost"]
+    assert "kicadspice ui <project>" in out["lost_unnamed"]
+    assert "different folder (/work/other)" in out["moved"] and "Reload" in out["moved"]
+    assert out["ok"] is None
+    for text in out.values():  # never the browser's own network text
+        assert not text or "NetworkError" not in text and "Failed to fetch" not in text
+
+
+def test_same_root(tmp_path):
+    out = _node(tmp_path, 'out.same = M.sameRoot("/a", "/a"); out.other = M.sameRoot("/a", "/b");'
+                          'out.unknown = M.sameRoot("", "/b"); out.unseen = M.sameRoot("/a", null);', "sync.js")
+    assert out == {"same": True, "other": False, "unknown": True, "unseen": True}
+
+
+def test_restart_hint_names_the_full_project_path(tmp_path):
+    cases = {
+        "linux": ("/home/me/boards", "amp/amp.kicad_sch"),
+        "windows": ("C:\\Users\\me\\boards", "amp/amp.kicad_sch"),
+        "space": ("/home/me/my boards", "amp.kicad_sch"),
+        "unknown": ("", "amp/amp.kicad_sch"),
+        "none": ("/home/me", ""),
+    }
+    body = "".join(f"out[{json.dumps(k)}] = M.projectArgument({json.dumps(h)}, {json.dumps(p)});\n" for k, (h, p) in cases.items())
+    out = _node(tmp_path, body, "sync.js")
+    assert out == {"linux": "/home/me/boards/amp/amp.kicad_sch", "windows": "C:\\Users\\me\\boards\\amp\\amp.kicad_sch",
+                   "space": '"/home/me/my boards/amp.kicad_sch"', "unknown": "amp/amp.kicad_sch", "none": "<project>"}
+    notice = _notices(tmp_path, n={"state": "lost", "project": "amp.kicad_sch", "home": "/home/me"})["n"]
+    assert "kicadspice ui /home/me/amp.kicad_sch or the KiCad plugin button" in notice and "`" not in notice
