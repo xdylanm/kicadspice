@@ -1124,3 +1124,25 @@ def test_data_dir_is_canonical_and_confined(tmp_path):
     assert not (tmp_path / "nonexist").exists()
     with pytest.raises(ApiError):
         mcp_results.data_dir(tmp_path, "../x.kicad_sch")
+
+
+def test_export_netlist_that_cannot_replace_fails_with_the_description(root, tmp_path, monkeypatch):
+    """A netlist held open elsewhere fails the tool with the one line naming it, not the temporary file (#154)."""
+    from kicadspice import oserrors
+
+    class Denied(PermissionError):
+        winerror = 5
+
+    def refuse(source, target):
+        raise Denied(13, "Access is denied", str(source), None, str(target))
+
+    monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
+    monkeypatch.setattr(os, "replace", refuse)
+    monkeypatch.setattr(oserrors, "WINDOWS", True)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: 32)
+    with make_env(root, DIVIDER) as env:
+        error, message = env.call("export_netlist")
+    netlist = (root / DIVIDER).parent.resolve() / "_spice" / "basic_R_divider.cir"
+    assert error
+    assert message.endswith(f"Cannot write {netlist}: it is open in another program; close it there and run again.")
+    assert ".kicadspice-tmp" not in message

@@ -162,6 +162,12 @@ characters, even with long paths enabled. A study in such a project fails with
 "the project path is too long for ngspice on Windows"; move the project to a
 shorter path.
 
+**Netlist open in another program:** the export replaces `_spice/<name>.cir`
+in one rename, which Windows refuses while another program holds the netlist
+open. The export then fails with one line naming the netlist and saying it is
+open in another program; close it there and export again. The previous netlist
+is kept and no temporary file is left.
+
 **Netlists from older versions** were written beside the schematic
 (`my-project.cir`). kicadspice no longer reads them: it reports the netlist as
 missing, names the old file and says to export again or move it into `_spice/`.

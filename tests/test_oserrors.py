@@ -9,7 +9,7 @@ import pytest
 from kicadspice import ngspice, oserrors
 from kicadspice.cli import main
 from kicadspice.ngspice import run_ngspice
-from kicadspice.oserrors import describe_output_error
+from kicadspice.oserrors import describe_output_error, describe_temporary_error
 from tests.support import needs_sim
 
 DIVIDER_SCHEMATIC = Path(__file__).parent / "assets" / "basic_R_divider" / "basic_R_divider.kicad_sch"
@@ -133,6 +133,36 @@ def test_replace_onto_a_target_names_the_target(monkeypatch, tmp_path):
 def test_other_errors_fall_back_to_the_system_message(tmp_path):
     message = describe_output_error(OSError(28, "No space left on device"), tmp_path / "a.csv")
     assert message == f"Cannot write {tmp_path / 'a.csv'}: No space left on device."
+
+
+@pytest.mark.parametrize(("probe", "cause"), [
+    (32, "it is open in another program; close it there and run again"),
+    (None, "it is probably open in another program; close it there and run again"),
+])
+def test_lock_without_the_excel_example(monkeypatch, tmp_path, probe, cause):
+    """A netlist is not a spreadsheet: its lock message gives no example program (#154)."""
+    target = tmp_path / "a.cir"
+    target.write_text("x")
+    monkeypatch.setattr(oserrors, "WINDOWS", True)
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: probe)
+    error = PermissionError(13, "Access is denied", str(tmp_path / ".a.cir.x.kicadspice-tmp"), None, str(target))
+    assert describe_output_error(error, target, example=None) == f"Cannot write {target}: {cause}."
+    assert describe_output_error(Locked(13, "x"), target, example=None) == (
+        f"Cannot write {target}: it is open in another program; close it there and run again."
+    )
+
+
+@pytest.mark.parametrize(("error", "cause"), [
+    (PermissionError(13, "Permission denied", "tmpname"), "permission denied"),
+    (TooLong(2, "The filename or extension is too long", "tmpname"), "the path is too long"),
+    (FileNotFoundError(2, "No such file or directory", "tmpname"), "its drive or parent folder does not exist"),
+    (OSError(28, "No space left on device", "tmpname"), "No space left on device"),
+])
+def test_temporary_file_is_described_by_its_folder(monkeypatch, tmp_path, error, cause):
+    monkeypatch.setattr(oserrors, "_probe_write", lambda path: pytest.fail("probed"))
+    message = describe_temporary_error(error, tmp_path, "the netlist a.cir")
+    assert message == f"Cannot write the netlist a.cir in {tmp_path}: {cause}."
+    assert "tmpname" not in message
 
 
 # --- kicadspice run ---

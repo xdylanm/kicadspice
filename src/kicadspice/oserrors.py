@@ -11,8 +11,12 @@ WINDOWS = sys.platform == "win32"
 # Windows rejects, a path too long.
 _ACCESS_DENIED, _SHARING_VIOLATION, _LOCK_VIOLATION, _INVALID_NAME, _PATH_TOO_LONG = 5, 32, 33, 123, 206
 
-_LOCKED = "it is open in another program (such as Excel); close it there and run again"
-_PROBABLY_LOCKED = "it is probably open in another program (such as Excel); close it there and run again"
+
+
+def _locked(example: str | None, probably: bool = False) -> str:
+    """The cause for a file another program holds open; ``example`` names a likely program (``None``: none)."""
+    such_as = f" (such as {example})" if example else ""
+    return f"it is {'probably ' if probably else ''}open in another program{such_as}; close it there and run again"
 
 
 class OutputError(RuntimeError):
@@ -53,7 +57,7 @@ def _probe_write(path: Path) -> int | None:
     return 0
 
 
-def _permission_cause(error: OSError, target: Path) -> str:
+def _permission_cause(error: OSError, target: Path, example: str | None) -> str:
     if not target.is_file():
         return "permission denied"
     if _read_only(target):
@@ -62,16 +66,17 @@ def _permission_cause(error: OSError, target: Path) -> str:
         return "permission denied"
     probe = _probe_write(target)
     if probe in (_SHARING_VIOLATION, _LOCK_VIOLATION):
-        return _LOCKED
+        return _locked(example)
     if probe == _ACCESS_DENIED:
         return "permission denied"
-    return _PROBABLY_LOCKED
+    return _locked(example, probably=True)
 
 
-def _cause(error: OSError, path: Path, folder: bool) -> str:
+def _cause(error: OSError, path: Path, folder: bool, example: str | None = "Excel", own_name: bool = True) -> str:
+    """The likely cause; ``own_name`` False ignores the file the error names (a temporary file) and blames ``path``."""
     winerror = getattr(error, "winerror", None)
     # os.replace names the source as ``filename`` and the target as ``filename2``.
-    failed = Path(error.filename2 or error.filename or path)
+    failed = Path(error.filename2 or error.filename or path) if own_name else path
     if winerror == _INVALID_NAME or (WINDOWS and winerror is None and error.errno == errno.EINVAL):
         cause = "the name is not a valid Windows path"
         if '"' in str(path):
@@ -90,19 +95,31 @@ def _cause(error: OSError, path: Path, folder: bool) -> str:
     if not folder and failed.is_dir():
         return f"{failed} is a folder"
     if winerror in (_SHARING_VIOLATION, _LOCK_VIOLATION):
-        return _LOCKED
+        return _locked(example)
     if isinstance(error, PermissionError):
-        return _permission_cause(error, failed)
+        return _permission_cause(error, failed, example)
     return error.strerror or str(error)
 
 
-def describe_output_error(error: OSError, path: Path | str, folder: bool = False) -> str:
-    """One line naming ``path`` (the output folder, or file, being created or written) and the likely cause."""
+def describe_output_error(error: OSError, path: Path | str, folder: bool = False, example: str | None = "Excel") -> str:
+    """One line naming ``path`` (the output folder, or file, being created or written) and the likely cause.
+
+    ``example`` names a program likely to hold the file open (``None`` for no example, as for a netlist).
+    """
     path = Path(path)
     action = f"Cannot create the output folder {path}" if folder else f"Cannot write {path}"
-    return f"{action}: {_cause(error, path, folder)}."
+    return f"{action}: {_cause(error, path, folder, example)}."
 
 
-def output_error(error: OSError, path: Path | str, folder: bool = False) -> OutputError:
-    """An ``OutputError`` whose message is ``describe_output_error(error, path, folder)``, to raise from ``error``."""
-    return OutputError(describe_output_error(error, path, folder))
+def describe_temporary_error(error: OSError, folder: Path | str, what: str) -> str:
+    """One line for a file kicadspice creates under a fresh name of its own in ``folder``: ``Cannot write <what> in <folder>``.
+
+    The temporary name in ``error`` is left out; the cause is worked out for ``folder``.
+    """
+    folder = Path(folder)
+    return f"Cannot write {what} in {folder}: {_cause(error, folder, folder=True, own_name=False)}."
+
+
+def output_error(error: OSError, path: Path | str, folder: bool = False, example: str | None = "Excel") -> OutputError:
+    """An ``OutputError`` whose message is ``describe_output_error(error, path, folder, example)``, to raise from ``error``."""
+    return OutputError(describe_output_error(error, path, folder, example))
