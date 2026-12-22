@@ -661,7 +661,7 @@ def test_cli_import_does_not_load_pyarrow():
 
 def _documented_sweep_studies():
     text = (Path(__file__).parent.parent / "docs" / "usage.md").read_text()
-    section = text.split("## Parameter Sweeps", 1)[1].split("\n## ", 1)[0]
+    section = text.split("\n### Parameter Sweeps", 1)[1].split("\n### ", 1)[0]
     blocks = section.split("```json\n")[1:]
     return [json.loads(block.split("```", 1)[0]) for block in blocks]
 
