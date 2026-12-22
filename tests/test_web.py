@@ -134,6 +134,7 @@ def test_round_trip_preserves_unedited_content(root):
     expected["studies"][0]["name"] = "Renamed"
     for study in expected["studies"]:  # list-form probes are written back in the object form
         study["probes"] = {"voltage": study["probes"], "current": []}
+    expected["format_version"] = 1  # a save writes the format
     assert written == expected
 
 
@@ -153,9 +154,9 @@ def _with_tran_study(config: dict, analysis: dict) -> dict:
 
 def test_save_tran_study_with_string_analysis_round_trips(root):
     loaded = projects.load_project_config(root, DIVIDER)
-    config = _with_tran_study(loaded["config"], {"tstep": "1u", "tstop": "1m", "uic": True, "extra": 3})
+    config = _with_tran_study(loaded["config"], {"tstep": "1u", "tstop": "1m", "uic": True, "tstart": 0})
     projects.save_project_config(root, DIVIDER, config, loaded["version"])
-    assert json.loads(config_file(root).read_text()) == config
+    assert json.loads(config_file(root).read_text()) == {**config, "format_version": 1}
 
 
 def test_save_round_trips_study_description(root):
@@ -164,7 +165,7 @@ def test_save_round_trips_study_description(root):
     config["studies"][0]["description"] = "Line one\nline two"
     projects.save_project_config(root, DIVIDER, config, loaded["version"])
     saved = json.loads(config_file(root).read_text())
-    assert saved == config
+    assert saved == {**config, "format_version": 1}
     assert saved["studies"][0]["description"] == "Line one\nline two"
     reloaded = projects.load_project_config(root, DIVIDER)
     del config["studies"][0]["description"]
@@ -190,7 +191,7 @@ def test_save_conflict_and_explicit_overwrite(root):
         projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     assert json.loads(config_file(root).read_text())["description"] == "external edit"
     projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"], overwrite=True)
-    assert json.loads(config_file(root).read_text()) == loaded["config"]
+    assert json.loads(config_file(root).read_text()) == {**loaded["config"], "format_version": 1}
 
 
 def test_save_returns_new_version_usable_for_next_save(root):
@@ -223,7 +224,7 @@ def test_stale_save_within_one_file_time_step_is_refused(root):
         projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"])
     assert json.loads(config_file(root).read_text())["description"] == "external edit"
     projects.save_project_config(root, DIVIDER, loaded["config"], loaded["version"], overwrite=True)
-    assert json.loads(config_file(root).read_text()) == loaded["config"]
+    assert json.loads(config_file(root).read_text()) == {**loaded["config"], "format_version": 1}
 
 
 def test_two_saves_within_one_file_time_step_get_different_versions(root):
