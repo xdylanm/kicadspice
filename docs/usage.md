@@ -13,6 +13,7 @@
 * [Quick start](#quick-start)
 * [Study Configuration and Batch Execution](#study-configuration-and-batch-execution)
   * [General structure](#general-structure)
+  * [Config schema](#config-schema)
   * [Simulator Settings](#simulator-settings)
   * [Study definition](#study-definition)
   * [Analyses](#analyses)
@@ -333,6 +334,8 @@ Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
 
 ```json
 {
+    "$schema": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
+    "format_version": 1,
     "project": "basic_R_divider",
     "studies": [
         {
@@ -345,6 +348,11 @@ Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
     ]
 }
 ```
+
+`format_version` is the config format (currently `1`). Leave it out and the config
+is read as format 1. A config of a newer format is refused with a message to update
+kicadspice, and kicadspice always writes its own format when it saves a config (see
+[Config schema](#config-schema)).
 
 `--study` matches the `name` exactly and runs every study with that name, in
 config order (names need not be unique). `--study-id` runs the one study with
@@ -382,6 +390,38 @@ With `--json`, a study's `probes` nest by kind, like the config:
 `"probes": {"voltage": {"/Vout": 2.5}, "current": {"R1": 0.00025, "V1": -0.00025}}`.
 (Before current probes, `probes` mapped nets directly; scripts reading
 `probes["/Vout"]` now read `probes["voltage"]["/Vout"]`.)
+
+### Config schema
+
+`kicadspice schema` prints the JSON Schema of the config format. An editor that reads it
+checks the config as you type and offers completions. Point the config at it with a
+`$schema` line (the web UI's Create config adds one); VS Code then needs nothing else:
+
+```json
+{
+    "$schema": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
+    "format_version": 1,
+    "project": "amp",
+    "studies": []
+}
+```
+
+```bash
+kicadspice schema > config.schema.json   # a copy for tools that need a local file
+```
+
+kicadspice does not use `$schema`, and a save keeps the one you wrote (it never adds
+one; when it is kicadspice's own URL for another format, it is updated). It refuses keys it does not
+know, so a typo does not silently drop a setting:
+
+```text
+Study 'Step' has an unknown key 'analysys'; did you mean 'analysis'?
+```
+
+The schema checks structure only (required fields, types, known keys). Whether a SPICE value
+parses, frequency order, sweep rules and netlist lookups are checked by kicadspice when it runs.
+`description` is free text at the top level and on a study. To keep your own data with a config,
+put the kicadspice config inside your own file.
 
 ### Simulator Settings
 
