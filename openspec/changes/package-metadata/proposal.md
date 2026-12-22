@@ -41,7 +41,7 @@ None. The new CI job is part of `packaging`, and the existing `ci-merge-gate` re
 - New files: `LICENSE`, `CHANGELOG.md`, `src/kicadspice/web/static/vendor/LICENSES/` (three texts), and a dist-check script.
 - `src/kicadspice/web/static/vendor/VERSION.txt`: points to the license texts.
 - `.github/workflows/ci.yml`: a new `package` job. Add it to the required checks in #95's branch-protection note.
-- `README.md`: one paragraph in the development section on running the dist check.
+- Docs: `scripts/check_dist.py` documents itself (its docstring and `--help`). The docs restructure (#152) moves the README's development notes into a new `docs/developers.md`, and whichever of the two changes merges second adds a short "Checking a distribution" section there. This change doesn't edit the README.
 - Tests: version agreement, and a metadata check that the dist-check script can also run.
 - No runtime behavior changes.
 - Not in this change: the release workflow (tag, PyPI trusted publishing, GitHub release), which is a later change that builds on this one, and the usage guide and the README's user-facing text, which the docs restructure (#152) changes.
