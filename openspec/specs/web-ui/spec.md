@@ -1,9 +1,7 @@
 ## Purpose
 
 Let users create or load a simulation project, edit its `op` and `tran` studies, run them, and read the probed values and plot, measure and export the transient waveforms from a browser, served by a local `kicadspice` process.
-
 ## Requirements
-
 ### Requirement: Local web server
 The CLI SHALL provide a `serve` subcommand taking a required `--root <dir>` and an optional `--port <n>`. It SHALL start a web server that serves the browser UI and its API, listening on the loopback interface (`127.0.0.1`) only. There SHALL be no option to bind another interface. The command SHALL fail with a diagnostic on standard error and a nonzero exit status when `--root` is not an existing directory.
 
@@ -4569,3 +4567,15 @@ A config whose `project` names a schematic outside the root SHALL likewise be re
 #### Scenario: Symlink inside the root keeps working
 - **WHEN** `amp/amp.json` is a symbolic link to `shared/amp.json` inside the root
 - **THEN** the config loads, runs and is listed as present, and a save writes `shared/amp.json` and leaves `amp/amp.json` a link to it
+
+### Requirement: Saved config file encoding
+A config written by the server (a save, or a new project config) SHALL be encoded as UTF-8 and SHALL use LF (`\n`) line endings on every platform, so that the same config saved on Windows and on Linux has the same bytes. A config loaded by the server SHALL be read as described in "Configuration file encoding" in the `cli-node-voltage` capability.
+
+#### Scenario: Save on Windows
+- **WHEN** a config is saved through the UI on Windows
+- **THEN** the written file contains no `\r\n` and decodes as UTF-8
+
+#### Scenario: Load a config with a byte order mark
+- **WHEN** a project's config begins with a UTF-8 byte order mark
+- **THEN** the server loads it as it would the same config without the mark
+
