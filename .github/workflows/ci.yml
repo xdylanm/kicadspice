@@ -130,6 +130,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The installer's silent mode installs nothing on the runner, so unpack it with 7-Zip
+      # instead (it is an NSIS archive). The symbol, footprint and 3D-model libraries and the
+      # demos are left out: the tests use only kicad-cli on their own projects.
       - name: Install KiCad
         shell: pwsh
         env:
@@ -138,46 +141,19 @@ jobs:
         run: |
           $dir = "C:\kicad"
           $time = Measure-Command { curl.exe -fsSL --retry 3 -o kicad.exe $env:KICAD_URL }
-          "Downloaded KiCad $env:KICAD_BUILD ($((Get-Item kicad.exe).Length / 1MB -as [int]) MB) in $([int]$time.TotalSeconds) s"
-          # NSIS: /S is silent, and /D (unquoted, last) sets the folder.
+          if ($LASTEXITCODE) { throw "Download of $env:KICAD_URL failed" }
+          "Downloaded KiCad $env:KICAD_BUILD in $([int]$time.TotalSeconds) s"
           $time = Measure-Command {
-            $p = Start-Process .\kicad.exe -ArgumentList "/S", "/D=$dir" -Wait -PassThru
-            "Installer exit code: $($p.ExitCode)"
-            # DEBUG: the installer may relaunch itself; wait for any copy to finish.
-            for ($i = 0; $i -lt 180; $i++) {
-              $running = Get-Process | Where-Object { $_.Name -match '^(kicad|Au_|Un_A)' }
-              if (-not $running) { break }
-              if ($i % 6 -eq 0) { "Waiting for: $($running.Name -join ', ')" }
-              Start-Sleep 5
-            }
+            7z x -y "-o$dir" kicad.exe -xr!3dmodels -xr!footprints -xr!symbols -xr!demos -xr!'$PLUGINSDIR' > $null
           }
-          "Installed in $([int]$time.TotalSeconds) s"
-          # DEBUG: where did it go?
-          Get-ChildItem $dir, "$env:ProgramFiles\KiCad", "$env:LOCALAPPDATA\Programs\KiCad" -Recurse -Filter kicad-cli.exe -ErrorAction SilentlyContinue | ForEach-Object FullName
-          if (Test-Path $dir) { "Size of ${dir}: $([int]((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB" }
+          if ($LASTEXITCODE) { throw "Extracting the installer failed" }
+          "Extracted in $([int]$time.TotalSeconds) s, $([int]((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
+          Remove-Item kicad.exe
           $cli = "$dir\bin\kicad-cli.exe"
           if (-not (Test-Path $cli)) { throw "kicad-cli not found at $cli" }
           & $cli version
           $variable = "KICAD_CLI_" + "${{ matrix.version }}".Replace(".", "_")
           "$variable=$cli" >> $env:GITHUB_ENV
-
-      # DEBUG: compare with extracting the installer (task 4.3).
-      - name: Try extracting KiCad
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        env:
-          KICAD_URL: ${{ fromJSON(env.KICAD_WINDOWS)[matrix.version].url }}
-        run: |
-          if (-not (Test-Path kicad.exe)) { curl.exe -fsSL --retry 3 -o kicad.exe $env:KICAD_URL }
-          7z l kicad.exe | Select-String -Pattern 'kicad-cli|files,' | Select-Object -First 5
-          7z l kicad.exe | Select-String -Pattern '^\S+ \S+ \S+\s+\d+\s+\d*\s+(\S+?)[\\/]' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 15 | Format-Table Count, Name
-          $time = Measure-Command { 7z x -y -oC:\kicad-x kicad.exe > $null }
-          "Extracted in $([int]$time.TotalSeconds) s, $([int]((Get-ChildItem C:\kicad-x -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
-          Get-ChildItem C:\kicad-x | Format-Table Name
-          $cli = Get-ChildItem C:\kicad-x -Recurse -Filter kicad-cli.exe | Select-Object -First 1
-          "Extracted kicad-cli: $($cli.FullName)"
-          if ($cli) { & $cli.FullName version }
 
       - uses: ./.github/actions/setup-tests
         with:
