@@ -58,7 +58,7 @@ A new user can't tell how to install kicadspice, which ways of running it exist,
 
 ### Modified Capabilities
 
-- None at requirement level. The plugin's error text keeps naming the guide section "KiCad plugin", which keeps its title, and `netlist-export`'s requirements don't state the KiCad version in the message.
+- `netlist-export`: "Supported schematic format" tells the user to save an old (KiCad 6) schematic in KiCad 9 or later, the supported minimum, instead of KiCad 8. The plugin's error text keeps naming the guide section "KiCad plugin", which keeps its title.
 
 ## Impact
 
