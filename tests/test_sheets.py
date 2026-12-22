@@ -316,7 +316,7 @@ def test_kicad6_sheet_refused(tmp_path, monkeypatch):
     )
     with pytest.raises(SheetPathError, match="s6.kicad_sch.*KiCad 9 or later"):
         export_netlist(root, sheet="/s/")
-    assert not calls.exists()
+    assert calls.read_text().split() == ["version"]  # no export
 
 
 # --- status ---
@@ -427,6 +427,6 @@ def test_temporary_copy_that_cannot_be_written(tmp_path, monkeypatch, hier, meth
     with pytest.raises(NetlistExportError) as caught:
         export_netlist(hier, sheet="/amp/")
     assert str(caught.value) == f"Cannot write a temporary copy of {original} in {hier.parent}: No space left on device."
-    assert not calls.exists()  # kicad-cli never ran
+    assert calls.read_text().split() == ["version"]  # no export
     assert _digest(hier.parent) == before
     assert _no_temp(hier.parent)

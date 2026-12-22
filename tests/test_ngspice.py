@@ -1,13 +1,15 @@
 """ngspice runner tests using fake executables."""
 
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import find_ngspice, run_ngspice
-from tests.support import needs_sim, shell_exe
+from kicadspice import ngspice
+from kicadspice.ngspice import find_ngspice, ngspice_major_version, old_ngspice_warning, run_ngspice
+from tests.support import fake_ngspice, needs_sim, shell_exe
 
 
 def fake_exe(tmp_path: Path, body: str) -> Path:
@@ -57,8 +59,9 @@ def test_missing_raw_file(monkeypatch, tmp_path, netlist):
 def test_missing_ngspice(monkeypatch):
     monkeypatch.delenv("NGSPICE_EXE", raising=False)
     monkeypatch.setenv("PATH", "")
-    with pytest.raises(RuntimeError, match="not found"):
+    with pytest.raises(RuntimeError, match="not found; install ngspice 47 or later"):
         find_ngspice()
+    assert old_ngspice_warning() is None
 
 
 @pytest.mark.parametrize(
@@ -129,3 +132,55 @@ def test_missing_include_message(monkeypatch, tmp_path, netlist):
     assert str(tmp_path) in message and "lib" in message and "absolute path" in message
     assert message.index("a.lib") < message.index("Simulator output:")
     assert "Could not find include file" in message.split("Simulator output:")[1]
+
+
+# --- the minimum version ---
+
+
+@pytest.mark.parametrize("version", ["44.2", "46"])
+def test_old_ngspice_warning_names_both_versions(monkeypatch, tmp_path, version):
+    exe = fake_ngspice(tmp_path, version)
+    monkeypatch.setenv("NGSPICE_EXE", str(exe))
+    warning = old_ngspice_warning()
+    assert warning.startswith(f"ngspice {version.split('.')[0]} ({exe}) is older than 47") and "\n" not in warning
+
+
+@pytest.mark.parametrize("body", ["echo '** ngspice-47 : x'", "echo '** ngspice-48.1 : x'", "echo nonsense", "exit 3"])
+def test_no_warning_for_a_supported_or_unreadable_version(monkeypatch, tmp_path, body):
+    monkeypatch.setenv("NGSPICE_EXE", str(shell_exe(tmp_path / "ngspice-x", body + "\n")))
+    assert old_ngspice_warning() is None
+
+
+def test_ngspice_version_is_checked_once_by_parallel_callers(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    calls = tmp_path / "calls.txt"
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_ngspice(tmp_path, "44", calls=calls)))
+    with ThreadPoolExecutor(8) as pool:
+        assert set(pool.map(lambda _: ngspice_major_version(), range(8))) == {44}
+    assert calls.read_text().split() == ["-v"]
+
+
+def test_ngspice_version_timeout_gives_no_warning_and_is_remembered(monkeypatch, tmp_path):
+    monkeypatch.setenv("NGSPICE_EXE", str(fake_ngspice(tmp_path)))
+    checks = []
+
+    def hang(command, **kwargs):
+        checks.append(kwargs["timeout"])
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(ngspice.subprocess, "run", hang)
+    assert old_ngspice_warning() is None and old_ngspice_warning() is None
+    assert checks == [ngspice.VERSION_TIMEOUT]
+
+
+def test_windows_gui_build_is_not_asked_for_its_version(monkeypatch, tmp_path):
+    for name in ("ngspice.exe", "ngspice_con.exe"):
+        (tmp_path / name).write_text("")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setattr(ngspice, "WINDOWS", True)
+    asked = []
+    monkeypatch.setattr(ngspice, "_run_version", lambda exe: asked.append(Path(exe).name) or 44)
+    monkeypatch.setenv("NGSPICE_EXE", str(tmp_path / "ngspice.exe"))
+    assert "ngspice 44" in old_ngspice_warning()
+    assert asked == ["ngspice_con.exe"]

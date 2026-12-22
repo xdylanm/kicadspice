@@ -6,6 +6,7 @@ exported from temporary copies of its files that carry instance data with the sh
 (see "Exporting a sheet" below); those copies are removed when the export ends.
 """
 
+import functools
 import os
 import re
 import secrets
@@ -14,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from kicadspice.ngspice import NO_WINDOW
 from kicadspice.oserrors import describe_output_error, describe_temporary_error
 from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
 
+MIN_KICAD_VERSION = (9, 0)
 EXPORT_TIMEOUT = 60.0
 # A KiCad AppImage's first start can take well over 5 s (issue #115).
 VERSION_TIMEOUT = 20.0
@@ -42,7 +44,7 @@ CHECKING = "kicad-cli is starting or slow to respond; checking again."
 
 
 class KicadCliError(RuntimeError):
-    """kicad-cli cannot be found or started."""
+    """kicad-cli cannot be found or started, or is too old."""
 
 
 class NetlistExportError(RuntimeError):
@@ -135,15 +137,33 @@ def _candidates() -> tuple[list[str], list[str]]:
     return preferred, standard
 
 
-def find_kicad_cli(schematic: Path | None = None) -> str:
-    """The kicad-cli to use, for exporting ``schematic`` when given.
+Version = tuple[int, int] | None
+
+
+def _too_old(version: Version) -> bool:
+    """Whether a kicad-cli version is known to be below the minimum."""
+    return version is not None and version < MIN_KICAD_VERSION
+
+
+def _too_old_message(executable: str, version: tuple[int, int]) -> str:
+    return (
+        f"kicad-cli is from KiCad {version[0]}.{version[1]} ({executable}), but kicadspice needs KiCad "
+        f"{MIN_KICAD_VERSION[0]}.{MIN_KICAD_VERSION[1]} or later; install a newer KiCad, or set KICAD_CLI to its kicad-cli."
+    )
+
+
+def find_kicad_cli(schematic: Path | None = None, version_of: Callable[[str], Version] | None = None) -> str:
+    """The kicad-cli to use, for exporting ``schematic`` when given. ``version_of`` looks up a version.
 
     ``KICAD_CLI`` always wins. Otherwise the candidates are the plugin's kicad-cli
     (``KICADSPICE_KICAD_CLI``), the one on PATH, then KiCad's standard installs. For a schematic whose
     saved version is known, the first of the plugin's and PATH's that can read it is used, else the
     first standard install, oldest version folder first, that can, else the first candidate (whose failure then names the versions).
-    Without a known saved version, no version is checked: the plugin's, PATH's, else the newest install.
+    Without a known saved version: the plugin's, PATH's, else the newest install.
+
+    A candidate known to be older than ``MIN_KICAD_VERSION`` is used only when all are; the caller checks for that.
     """
+    version_of = version_of or functools.cache(cached_major_minor)
     configured = os.environ.get("KICAD_CLI")
     if configured:
         if not _is_executable(configured):
@@ -154,17 +174,17 @@ def find_kicad_cli(schematic: Path | None = None) -> str:
         raise KicadCliError(NOT_FOUND)
     saved = _saved_version(Path(schematic))[0] if schematic is not None else None
     if saved is None:
-        return preferred[0] if preferred else standard[-1]
-    for candidate in preferred:
-        version = cached_major_minor(candidate)
-        if version is not None and version >= saved:
-            return candidate
-    # Oldest version folder first, so the first install new enough is the oldest one and newer ones aren't run.
-    for candidate in standard:
-        version = cached_major_minor(candidate)
-        if version is not None and version >= saved:
-            return candidate
-    return (preferred or standard)[0]
+        candidates = preferred + standard[::-1]
+        if schematic is None and len(candidates) == 1:  # no choice to make, so don't run it
+            return candidates[0]
+    else:
+        # Oldest version folder first, so the first install new enough is the oldest one and newer ones aren't run.
+        candidates = preferred + standard
+        for candidate in candidates:
+            version = version_of(candidate)
+            if version is not None and version >= max(saved, MIN_KICAD_VERSION):
+                return candidate
+    return next((candidate for candidate in candidates if not _too_old(version_of(candidate))), candidates[0])
 
 
 def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
@@ -191,6 +211,9 @@ def kicad_cli_info(timeout: float | None = None) -> dict[str, Any]:
         return {"available": False, "reason": f"kicad-cli could not be run: {error}"}
     if completed.returncode != 0:
         return {"available": False, "reason": f"kicad-cli version exited with status {completed.returncode}."}
+    version = _parse_version(completed.stdout)
+    if _too_old(version):
+        return {"available": False, "reason": _too_old_message(executable, version)}
     return {"available": True, "version": completed.stdout.strip().splitlines()[0] if completed.stdout.strip() else ""}
 
 
@@ -206,6 +229,12 @@ def schematic_generator_version(path: Path) -> tuple[int, int] | None:
     except OSError:
         return None
     match = GENERATOR_VERSION.search(header)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _parse_version(output: str) -> Version:
+    """(major, minor) from the output of ``kicad-cli version``."""
+    match = re.match(r"\s*(\d+)\.(\d+)", output)
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
@@ -229,9 +258,7 @@ def _run_version(executable: str, timeout: float) -> tuple[tuple[int, int] | Non
         return None, True
     except (OSError, subprocess.SubprocessError):
         return None, False
-    lines = completed.stdout.strip().splitlines()
-    match = re.match(r"\s*(\d+)\.(\d+)", lines[0]) if completed.returncode == 0 and lines else None
-    return ((int(match.group(1)), int(match.group(2))) if match else None), False
+    return (_parse_version(completed.stdout) if completed.returncode == 0 else None), False
 
 
 _VERSIONS: dict[tuple[str, int, int], tuple[int, int] | None] = {}
@@ -323,16 +350,27 @@ def export_netlist(
 
     A schematic that is itself a sheet file placed once in another design is exported as that sheet
     (``_placement``); one placed more than once fails with a ``SheetPathError``.
+
+    A kicad-cli older than ``MIN_KICAD_VERSION`` fails with a ``KicadCliError`` before anything is written.
     """
     schematic = Path(schematic)
     target = Path(netlist) if netlist is not None else sheet_netlist_path(schematic, sheet)
     names = sheet_names(sheet)
-    executable = find_kicad_cli(schematic)
+    # One lookup for this export: a check that times out isn't remembered, and must not be waited for twice.
+    version_of = functools.cache(cached_major_minor)
+    executable = find_kicad_cli(schematic, version_of)
+
+    def check_version() -> None:
+        if _too_old(version := version_of(executable)):
+            raise KicadCliError(_too_old_message(executable, version))
+
     if names:
         prefix, sub_sheet = _placement(schematic, strict=True)
         resolved = _resolve(schematic, names, prefix)
+        check_version()
         return _export_patched(executable, schematic, resolved.file, resolved.instance_path, sub_sheet, target, timeout)
     prefix, sub_sheet = _placement(schematic, strict=False)
+    check_version()
     if sub_sheet:
         return _export_patched(executable, schematic, schematic, prefix, True, target, timeout)
     return _run_export(executable, schematic, schematic.name, target, timeout)
