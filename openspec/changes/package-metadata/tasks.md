@@ -18,7 +18,7 @@
 ## 4. Changelog and docs
 
 - [ ] 4.1 Add `CHANGELOG.md` (Keep a Changelog, `## [0.1.0] - Unreleased`) summarizing the first release's features by area, taken from `openspec/specs/`; verify every summary line matches a shipped capability.
-- [ ] 4.2 Add a short "Building a release locally" paragraph to the README's development section, pointing at `scripts/check_dist.py`; verify the command in it runs.
+- [ ] 4.2 Give `scripts/check_dist.py` a docstring and `--help` that say what it checks and how to run it; if `docs/developers.md` exists on `main` when this change is archived (the docs restructure merged first), rebase and add a short "Checking a distribution" section there; verify `python scripts/check_dist.py --help`.
 
 ## 5. Verification
 
