@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import time
 import urllib.error
 import urllib.parse
@@ -185,8 +186,9 @@ def test_serve(project):
 
 def test_ui_from_the_plugin(project, tmp_path, monkeypatch, stop_servers):
     """The plugin's launcher step: only KiCad's answer (the board's project) is faked, and the browser records its URL."""
-    executable = shutil.which("kicadspice", path=str(Path(sys.executable).parent))
-    assert executable, "the kicadspice command is not installed beside this Python (pip install -e .)"
+    # Where pip puts console scripts: beside python in a venv, but in Scripts\ under a Windows install.
+    executable = shutil.which("kicadspice", path=sysconfig.get_path("scripts"))
+    assert executable, "the kicadspice command is not installed for this Python (pip install -e .)"
     opened = tmp_path / "opened.txt"
     browser = tmp_path / "browser.py"
     browser.write_text(f"import sys\nopen({str(opened)!r}, 'w').write(sys.argv[1])\n")
