@@ -31,7 +31,7 @@ def find_ngspice() -> str:
 
 
 def _log_tail(log_path: Path, fallback: str = "") -> str:
-    text = log_path.read_text(errors="ignore") if log_path.is_file() else ""
+    text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
     text = text.strip() or fallback.strip()
     return "\n".join(text.splitlines()[-LOG_TAIL_LINES:])
 
@@ -46,7 +46,7 @@ def _missing_files(text: str) -> list[str]:
 
 
 def _failure(message: str, log_path: Path, fallback: str = "", *, search_dir: Path) -> RuntimeError:
-    log_text = log_path.read_text(errors="ignore") if log_path.is_file() else ""
+    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
     missing = _missing_files(log_text + "\n" + fallback)
     if missing:
         message = (
@@ -84,14 +84,15 @@ def run_ngspice(
     """
     executable = find_ngspice()
     cwd = search_dir if search_dir is not None else netlist.parent
-    (netlist.parent / ".spiceinit").write_text(INIT_HEADER + init)
+    (netlist.parent / ".spiceinit").write_text(INIT_HEADER + init, encoding="utf-8", newline="\n")
     raw_path = netlist.with_suffix(".raw")
     log_path = netlist.with_suffix(".log")
     env = {**os.environ, "SPICE_ASCIIRAWFILE": "1"}
     command = [executable, "-b", "-r", str(raw_path), "-o", str(log_path), str(netlist)]
     try:
         completed = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, creationflags=NO_WINDOW
+            command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
+            creationflags=NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
         message = f"ngspice timed out during the {description} after {timeout:g} s."

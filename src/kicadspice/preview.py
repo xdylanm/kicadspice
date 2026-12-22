@@ -56,7 +56,7 @@ def preview_netlist(stimulus: dict[str, Any], dc: Any = 0) -> str:
 def _first_error(log: Path, lines: int = 6) -> str:
     """The start of the first error in an ngspice log; later errors usually follow from it."""
     try:
-        text = log.read_text(errors="ignore").splitlines()
+        text = log.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
     start = next((i for i, line in enumerate(text) if "error" in line.lower()), None)
@@ -82,7 +82,7 @@ def preview_stimulus(scratch: Path, stimulus: Any, dc: Any = None, width: int = 
     directory = Path(tempfile.mkdtemp(prefix="preview-", dir=scratch))
     try:
         netlist = directory / "preview.cir"
-        netlist.write_text(preview_netlist(stimulus, source.get("DC", 0)))
+        netlist.write_text(preview_netlist(stimulus, source.get("DC", 0)), encoding="utf-8", newline="\n")
         try:
             raw = read_raw(run_ngspice(netlist, "stimulus preview", timeout=PREVIEW_TIMEOUT))
             times, values = raw.get_wave("time"), raw.get_wave("v(n)")

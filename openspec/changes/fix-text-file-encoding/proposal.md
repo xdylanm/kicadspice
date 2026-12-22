@@ -22,4 +22,4 @@ On Windows, kicadspice reads and writes several text files without naming an enc
 
 - Code: `cli.py` (config read, harness write, CSV writers), `ngspice.py` (`.spiceinit`, log reads, captured output), `preview.py`, `rawfile.py`, `sweep.py`, `kicad.py` (captured output, schematic copies), `launcher.py` (registry write), `web/projects.py` (config save).
 - No new dependencies. Configs written by Windows builds now use LF; existing CRLF configs are still read.
-- Not covered: ngspice 47 on Windows takes its command-line arguments in the ANSI code page, so a netlist, raw or log path that is not representable there cannot be passed on the command line; that is separate from file contents and is tracked outside this change.
+- Not covered: ngspice 47 on Windows takes its command-line arguments in the ANSI code page, so a netlist, raw or log path that is not representable there cannot be passed on the command line; that is separate from file contents and is left for a separate fix.

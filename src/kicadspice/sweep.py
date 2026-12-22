@@ -480,7 +480,7 @@ def run_sweep_study(
         return {"id": study["id"], "name": study["name"], "status": "error", "error": str(error)}
 
     cancelled = False
-    csv_handle = csv_path.open("w", newline="") if csv_path else None
+    csv_handle = csv_path.open("w", encoding="utf-8", newline="") if csv_path else None
     try:
         csv_writer = csv.writer(csv_handle) if csv_handle else None
         if csv_writer:
@@ -514,7 +514,7 @@ def run_sweep_study(
         "columns": [_column_entry(name, target) for name, target in zip(columns, targets)],
         "points": [_point_entry(point, columns) for point in run.points],
     }
-    sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n")
+    sidecar_path.write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     files = {"parquet": str(parquet_path), "sidecar": str(sidecar_path)}
     if csv_path:
