@@ -119,6 +119,8 @@ def run_launcher(
             [executable, "ui", str(project)],
             capture_output=True,
             text=True,
+            encoding="utf-8",  # kicadspice writes UTF-8 to a pipe, not the locale's code page
+            errors="replace",
             timeout=LAUNCH_TIMEOUT,
             env=launcher_environment(environ),
             stdin=subprocess.DEVNULL,
