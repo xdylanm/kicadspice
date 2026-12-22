@@ -24,5 +24,5 @@ None.
 
 - `src/kicadspice/cli.py` (`report_run` folder creation, CSV writers), `src/kicadspice/sweep.py` (`run_sweep_study` file writes), `src/kicadspice/ngspice.py` (`run_ngspice` start failure), `src/kicadspice/mcp_server.py` (data file notes).
 - A new small module for describing output-path `OSError`s, shared by the above.
-- Tests in `tests/test_cli.py`, `tests/test_ngspice.py`, `tests/test_sweep.py`, `tests/test_mcp*.py`.
+- Tests in `tests/test_oserrors.py` (new) and `tests/test_mcp.py`.
 - No change to output names, locations, exit codes for successful runs, or `.include` resolution.
