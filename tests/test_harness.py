@@ -255,10 +255,10 @@ def test_sources_route_through_harness_and_leave_netlist_unchanged(tmp_path, mon
 
     monkeypatch.setattr(cli, "run_ngspice", fake_run)
     main(["run", "--output-dir", str(tmp_path / "out"), str(clk_config(tmp_path, [SIN_SOURCE]))])
-    assert seen["netlist"].name == "harness.cir"
+    assert seen["netlist"].name == "kicadspice-harness.cir"
     assert "Vaudio /IN GND DC 0 SIN(-4.5 4 8)" in seen["text"]
     assert ".tran 0.0001 0.005" in seen["text"]
-    assert "netlist.cir" in seen["dut"]
+    assert "kicadspice-netlist.cir" in seen["dut"]
     assert CLK_NETLIST.read_bytes() == before
 
 
@@ -282,7 +282,7 @@ def test_op_study_sources_route_through_harness(tmp_path, monkeypatch):
     data["studies"][0].pop("analysis")
     config.write_text(json.dumps(data))
     main(["run", "--output-dir", str(tmp_path / "out"), str(config)])
-    assert seen["name"] == "harness.cir"
+    assert seen["name"] == "kicadspice-harness.cir"
     assert "Vp12 /VBUS_+12 GND DC 12" in seen["text"]
     assert "Vn12 GND /VBUS_-12 DC 12" in seen["text"]
     assert "Vp5 +5V GND DC 450m" in seen["text"]
@@ -298,7 +298,7 @@ def test_no_sources_runs_directly_on_edited_dut(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cli, "run_ngspice", fake_run)
     main(["run", "--output-dir", str(tmp_path / "out"), str(clk_config(tmp_path, None))])
-    assert seen["name"] == "netlist.cir"
+    assert seen["name"] == "kicadspice-netlist.cir"
 
 
 @needs_sim

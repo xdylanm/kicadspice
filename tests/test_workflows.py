@@ -140,9 +140,8 @@ def test_run_project_with_non_ascii_name(project):
     renamed = project.parent / "renamed"
     renamed.mkdir()
     for file in project.glob("*.kicad_*"):
-        # As KiCad's Save As does: the top sheet's files, and the project name in the sheets' instance data.
-        text = file.read_text(encoding="utf-8").replace("opa_ckts", NON_ASCII_NAME)
-        (renamed / file.name.replace("opa_ckts", NON_ASCII_NAME)).write_text(text, encoding="utf-8", newline="")
+        # Renamed as in Explorer: the top sheet's files get the new name, their contents are unchanged.
+        shutil.copy(file, renamed / file.name.replace("opa_ckts", NON_ASCII_NAME))
     config = renamed / f"{NON_ASCII_NAME}.json"
     config.write_text(json.dumps({**CONFIG, "project": f"{NON_ASCII_NAME}.kicad_sch"}, ensure_ascii=False), encoding="utf-8")
     _run_config(config)

@@ -10,7 +10,7 @@
 
 ## Decisions
 
-- **Fixed names, not a sanitized stem.** The copy is `netlist.cir` and the harness `harness.cir`; raw and log follow (`netlist.raw`/`.log` or `harness.raw`/`.log`). Each run has its own private temporary directory, so fixed names cannot clash, and nothing reads these names: errors are built from the log's contents and the description, outputs are named from the study. A sanitized stem (`opa___.cir`) would keep a hint of the project in the name but adds a rule for nothing and could still collide in odd cases (a netlist called `harness`).
+- **Fixed names, not a sanitized stem.** The copy is `kicadspice-netlist.cir` and the harness `kicadspice-harness.cir`; raw and log follow (`kicadspice-netlist.raw`/`.log` or `kicadspice-harness.raw`/`.log`). The `kicadspice-` prefix keeps a library's relative `.include` of a plain name such as `netlist.cir`, which ngspice looks for beside the simulated netlist first, from picking up the working copy. Each run has its own private temporary directory, so fixed names cannot clash, and nothing reads these names: errors are built from the log's contents and the description, outputs are named from the study. A sanitized stem (`opa___.cir`) would keep a hint of the project in the name but adds a rule for nothing and could still collide in odd cases (a netlist called `harness`).
 - **Name the files in `_prepare`, not in `run_ngspice`.** `run_ngspice` keeps naming raw and log after the netlist it is given; the one place that names working files fixes them. `run_ngspice`'s docstring notes that the caller must give an ASCII file name.
 
 ## Risks / Trade-offs

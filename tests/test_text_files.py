@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import cli, ngspice, preview
+from kicadspice import cli, ngspice, preview, sweep
 from kicadspice.rawfile import read_raw
 from kicadspice.web import projects
 from tests.support import needs_sim
@@ -93,7 +93,7 @@ def test_harness_in_non_cp1252_directory_is_utf8_with_lf(tmp_path):
     work.mkdir()
     harness, _ = cli._prepare(DIVIDER_NETLIST, ".op", [], str(work), SOURCES)
     text = assert_utf8_lf(harness)
-    assert f'.include "{(work / "netlist.cir").resolve()}"' in text
+    assert f'.include "{(work / "kicadspice-netlist.cir").resolve()}"' in text
     assert "μ" in text
 
 
@@ -224,6 +224,36 @@ AC = {"variation": "dec", "points": 5, "fstart": "1", "fstop": "1k"}
 @pytest.mark.parametrize("analysis", ["op", "tran", "ac"])
 def test_ngspice_command_line_file_names_are_ascii(tmp_path, monkeypatch, analysis, sources):
     """ngspice on Windows reads its command line in the ANSI code page, so the names kicadspice gives it are ASCII."""
+    netlist, commands = _non_ascii_netlist(tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="could not complete"):
+        if analysis == "op":
+            cli.run_operating_point(netlist, ["/Vout"], [], sources)
+        elif analysis == "tran":
+            cli.run_transient(netlist, ["/Vout"], TRAN, [], sources)
+        else:
+            cli.run_ac(netlist, ["/Vout"], AC, [], sources)
+    (command,) = commands
+    _assert_ascii_names(command, netlist)
+
+
+@pytest.mark.parametrize("analysis", ["op", "tran", "ac"])
+def test_sweep_point_command_line_file_names_are_ascii(tmp_path, monkeypatch, analysis):
+    netlist, commands = _non_ascii_netlist(tmp_path, monkeypatch)
+    study = {"id": "s", "name": "S", "type": analysis, "probes": ["/Vout"], "sources": SOURCES,
+             "sweep": [{"targets": [{"ref": "R1", "field": "value"}], "values": ["1k", "2k", "3k"]}]}
+    if analysis != "op":
+        study["analysis"] = TRAN if analysis == "tran" else AC
+    points = list(sweep.iter_points(netlist, study, jobs=2))
+    assert [point.status for point in points] == ["error"] * 3
+    assert all("could not complete" in point.error for point in points)
+    assert len(commands) == 3
+    for command in commands:
+        _assert_ascii_names(command, netlist)
+    assert len({Path(command[6]).parent for command in commands}) == 3  # each point in its own directory
+
+
+def _non_ascii_netlist(tmp_path, monkeypatch) -> tuple[Path, list[list[str]]]:
+    """The divider as ``_spice/opa μ 放大器.cir``, and the list each ngspice command line is recorded in (ngspice fails)."""
     spice = tmp_path / "_spice"
     spice.mkdir()
     netlist = spice / "opa μ 放大器.cir"
@@ -236,18 +266,14 @@ def test_ngspice_command_line_file_names_are_ascii(tmp_path, monkeypatch, analys
 
     monkeypatch.setenv("NGSPICE_EXE", "ngspice")
     monkeypatch.setattr(ngspice.subprocess, "run", fake_run)
-    with pytest.raises(RuntimeError, match="could not complete"):
-        if analysis == "op":
-            cli.run_operating_point(netlist, ["/Vout"], [], sources)
-        elif analysis == "tran":
-            cli.run_transient(netlist, ["/Vout"], TRAN, [], sources)
-        else:
-            cli.run_ac(netlist, ["/Vout"], AC, [], sources)
-    (command,) = commands
+    return netlist, commands
+
+
+def _assert_ascii_names(command: list[str], netlist: Path) -> None:
     assert command[1:3] == ["-b", "-r"] and command[4] == "-o"
     paths = [Path(command[i]) for i in (3, 5, 6)]
     assert all(path.name.isascii() for path in paths), paths
-    assert len({path.parent for path in paths}) == 1 and paths[0].parent != spice
+    assert len({path.parent for path in paths}) == 1 and paths[0].parent != netlist.parent
     assert netlist.read_bytes() == DIVIDER_NETLIST.read_bytes()
 
 
