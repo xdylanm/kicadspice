@@ -2,13 +2,13 @@
   "$schema": "https://go.kicad.org/api/schemas/v1",
   "identifier": "io.github.xdylanm.kicadspice",
   "name": "kicadspice",
-  "description": "Open the kicadspice simulation UI for the board's project.",
+  "description": "Open the kicadspice simulation UI for the open project.",
   "runtime": { "type": "python" },
   "actions": [
     {
       "identifier": "open-kicadspice",
       "name": "Open in kicadspice",
-      "description": "Open the kicadspice web UI on this board's project",
+      "description": "Open the kicadspice web UI on this project",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "plugin.py",

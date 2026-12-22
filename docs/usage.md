@@ -1602,39 +1602,49 @@ kicadspice ui --stop --all                  # stop every server
   Windows; set `KICADSPICE_CACHE_DIR` to move it). It is readable only by you
   because it holds each server's stop token.
 
-### KiCad PCB editor plugin
+### KiCad plugin
 
 The `kicad_plugin/` folder in this repository is a KiCad 9+ plugin that adds an
-**Open in kicadspice** button to the PCB editor's toolbar. It asks KiCad for the
-open board's project and runs `kicadspice ui <project>.kicad_pro`, so the UI
-opens on that project. It does not contain kicadspice: install kicadspice as a
-command first (for example with `uv tool install` or `pipx install`) and check
-that `kicadspice ui --help` works in a terminal.
+**Open in kicadspice** button to KiCad's toolbar. It asks KiCad for the
+project of the open board (or, failing that, the open schematic) and runs
+`kicadspice ui <project>.kicad_pro`, so the UI opens on that project. It does
+not contain kicadspice: install kicadspice as a command first (for example with
+`uv tool install` or `pipx install`) and check that `kicadspice ui --help` works
+in a terminal.
 
-KiCad 9 and 10 only offer plugin buttons in the PCB editor, so open the board
-even when you only work on the schematic.
+The button is in the PCB editor, so open the board even when you only work on
+the schematic. On KiCad 11 it can be added to the schematic editor too (step 4).
 
 To install it by hand:
 
-1. Copy `kicad_plugin/` into KiCad's plugins folder under any name, for example
-   `kicadspice`:
+1. Copy `kicad_plugin/` into your KiCad version's plugins folder under any name,
+   for example `kicadspice`:
 
-   | System  | Plugins folder                                    |
-   |---------|---------------------------------------------------|
-   | Linux   | `~/.local/share/kicad/9.0/plugins/kicadspice/`    |
-   | Windows | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\` |
+   | KiCad | Linux plugins folder                            | Windows plugins folder                                   | Button in                                   |
+   |-------|-------------------------------------------------|----------------------------------------------------------|---------------------------------------------|
+   | 9.0   | `~/.local/share/kicad/9.0/plugins/kicadspice/`  | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\`  | PCB editor                                  |
+   | 10.0  | `~/.local/share/kicad/10.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\10.0\plugins\kicadspice\` | PCB editor                                  |
+   | 11.0  | `~/.local/share/kicad/11.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\11.0\plugins\kicadspice\` | PCB editor; schematic editor too (step 4)   |
 
-   Use `10.0` instead of `9.0` for KiCad 10. (Tools > External Plugins > Open
-   Plugin Directory opens the folder for the older kind of plugin,
-   `scripting/plugins`; this plugin does not go there.)
+   (Tools > External Plugins > Open Plugin Directory opens the folder for the
+   older kind of plugin, `scripting/plugins`; this plugin does not go there.)
 2. Turn on Preferences > Preferences > Plugins > **Enable KiCad API**. On Linux
    that page also sets the Python interpreter KiCad builds plugin environments
    with (for example `/usr/bin/python3`); on Windows KiCad uses its own Python.
+   Each KiCad version keeps its own preferences, so do this in every version
+   you use.
 3. Restart KiCad and open a board. The first time, KiCad builds the plugin's
    Python environment in the background and installs `kicad-python` into it,
    which needs a network connection and can take a minute; the button appears
    once that is done. Preferences > PCB Editor > Plugins lists the action and
    whether its button is shown.
+4. Optional, **KiCad 11 only**: to have the button in the schematic editor as
+   well, change `"scopes": ["pcb"]` to `"scopes": ["pcb", "schematic"]` in the
+   copied `plugin.json` and restart KiCad. The button then works from either
+   editor. Don't do this in KiCad 9 or 10: they show the button in the
+   schematic editor but can't tell the plugin the project there, and after it
+   has been used there KiCad 9 stops running the plugin from the PCB editor
+   until KiCad is restarted.
 
 KiCad started from a desktop menu often has a shorter `PATH` than your terminal
 (on Linux it usually lacks `~/.local/bin`). The plugin therefore looks for
@@ -1651,21 +1661,30 @@ When something goes wrong, the plugin shows an error dialog saying what
 happened. On Linux it uses wxPython, which KiCad's packages install, or else
 `zenity`. The full message is also written to `kicadspice-plugin.log` in the
 system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
-names. The messages are:
+names. The log records every run, successful or not (time, KiCad version,
+whether the project came from the board or the schematic, its path and the
+launcher's output), and keeps only the most recent ~64 KB. The messages are:
 
 * **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
   see it (a user environment variable on Windows; on Linux, for example, in
   `~/.profile`, then log in again) and restart KiCad.
-* **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) and try
-  again.
-* **No board open** or **No project folder.** Open the board from its KiCad
-  project. A board opened on its own has no project folder; run
+* **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) in this
+  KiCad version and try again.
+* **No board or schematic open** or **No project folder.** Open the project's
+  board in the PCB editor (in KiCad 11 with step 4, the board or the schematic)
+  from its KiCad project. A file opened on its own has no project folder; run
   `kicadspice ui path/to/project.kicad_pro` instead.
 * **kicadspice could not open the project.** The dialog shows the launcher's
   error, the same one `kicadspice ui` prints in a terminal.
+* **kicadspice could not open a browser.** The UI is running; the dialog shows
+  the launcher's output with the URL to open yourself.
+* **Clicking the button does nothing.** Check the log: it gains an entry for
+  every run, so a click with no new entry means KiCad did not start the plugin.
+  Restart KiCad; on KiCad 9 or 10, also undo step 4 if you made it.
 * **No button.** Check that the plugin's folder holds `plugin.json` directly,
-  that the API is enabled, and that the action is ticked under Preferences >
-  PCB Editor > Plugins. If it is not listed at all, the plugin's Python
+  that **Enable KiCad API** is on in this KiCad version (each version has its
+  own setting), and that the action is ticked under Preferences > PCB Editor >
+  Plugins. If it is not listed at all, the plugin's Python
   environment could not be built; start KiCad from a terminal with
   `KICAD_ENABLE_WXTRACE=1 WXTRACE=KICAD_API kicad` to see why.
 

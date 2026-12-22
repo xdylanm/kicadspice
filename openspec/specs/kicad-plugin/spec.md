@@ -1,7 +1,7 @@
 # kicad-plugin Specification
 
 ## Purpose
-A KiCad PCB editor plugin (IPC API, KiCad 9 and later) that opens the kicadspice web UI for the board's project, so users can start kicadspice from KiCad without a terminal.
+A KiCad plugin (IPC API, KiCad 9 and later) with a PCB editor toolbar button, and optionally on KiCad 11 a schematic editor button, that opens the kicadspice web UI for the open project, so users can start kicadspice from KiCad without a terminal.
 
 ## Requirements
 
@@ -9,11 +9,11 @@ A KiCad PCB editor plugin (IPC API, KiCad 9 and later) that opens the kicadspice
 The repository SHALL contain a `kicad_plugin/` folder that KiCad can load as an IPC API plugin when copied into KiCad's plugins folder. It SHALL hold:
 - **`plugin.json`:** valid against KiCad's plugin schema v1. It SHALL declare:
   - a `python` runtime;
-  - exactly one action, scoped to the PCB editor, shown as a toolbar button, with light and dark PNG icons.
+  - exactly one action, scoped to the PCB editor (`["pcb"]`), shown as a toolbar button, with light and dark PNG icons.
 - **`requirements.txt`:** listing kicad-python and no other package.
 - **The entry point script.**
 
-The plugin SHALL NOT import kicadspice. Adding the schematic editor scope SHALL be the only change `plugin.json` needs to offer the action there too.
+The plugin SHALL NOT import kicadspice. On KiCad 11, adding the schematic editor scope (`["pcb", "schematic"]`) SHALL be the only change needed to offer the button in the schematic editor too; the same entry point script SHALL work from either editor. The schematic scope SHALL NOT be the default, because KiCad 9 and 10 show the button in the schematic editor without being able to report its project, and after it has been used there KiCad 9 stops running the plugin from the PCB editor until KiCad is restarted.
 
 #### Scenario: Plugin metadata is complete
 - **WHEN** `kicad_plugin/plugin.json` is read
@@ -24,7 +24,7 @@ The plugin SHALL NOT import kicadspice. Adding the schematic editor scope SHALL 
 - **THEN** its only requirement is kicad-python
 
 ### Requirement: Open the board's project
-When the action runs, the plugin SHALL ask the running KiCad, through the IPC API, for the open board's project, and SHALL run the user's installed `kicadspice ui <project path>`.
+When the action runs, the plugin SHALL ask the running KiCad, through the IPC API, for the project of the open board or, when no board is open or the board's project can't be read, of the open schematic, and SHALL run the user's installed `kicadspice ui <project path>`. A KiCad version whose API can't report open schematics SHALL be treated as having none. A board whose project has no folder or name (as KiCad 9 reports when the PCB editor has no board loaded) SHALL count as no board. When no project is found, the plugin SHALL report that no board or schematic is open; on a KiCad older than 11 (or when the version can't be read) the message SHALL say to open the project's board in the PCB editor, because KiCad 9 and 10 report the project only through the board.
 
 The plugin SHALL NOT wait for the kicadspice server. It SHALL wait only for the launcher to exit, which happens once the browser has been opened.
 
@@ -33,6 +33,18 @@ The plugin SHALL derive the project path from the API, as the folder joined with
 #### Scenario: Open from the PCB editor
 - **WHEN** a user clicks the kicadspice button in the PCB editor with `amp.kicad_pcb` open in project `amp`
 - **THEN** the plugin runs `kicadspice ui <project folder>/amp.kicad_pro`, and the browser opens the kicadspice UI on `amp.kicad_sch`
+
+#### Scenario: Open from the schematic editor
+- **WHEN** a user of KiCad 11 who has added the `schematic` scope clicks the kicadspice button in the schematic editor with `amp.kicad_sch` of project `amp` open and no board open
+- **THEN** the plugin runs `kicadspice ui <project folder>/amp.kicad_pro`
+
+#### Scenario: Nothing open
+- **WHEN** the action runs while KiCad has neither a board nor a schematic open
+- **THEN** the plugin reports that no board or schematic is open and runs nothing
+
+#### Scenario: Board without a project folder
+- **WHEN** the action runs on KiCad 9 and KiCad reports a board whose project has no folder, and no schematic can be listed
+- **THEN** the plugin reports that no board or schematic is open, says to open the project's board in the PCB editor, and runs nothing
 
 ### Requirement: Find the kicadspice executable
 The plugin SHALL look for the kicadspice executable in this order:
@@ -49,11 +61,12 @@ The plugin SHALL look for the kicadspice executable in this order:
 - **THEN** the plugin runs that executable
 
 ### Requirement: Report failures to the user
-When the plugin cannot open the UI, it SHALL show the user an error dialog saying what went wrong and how to fix it, pointing to the plugin section of the user guide. It SHALL write the full message to a log file in the system temp folder, and the dialog SHALL name that file. It SHALL also write the message to standard error. The plugin SHALL NOT write any other file, such as a page for a browser. The cases are:
+When the plugin cannot open the UI, it SHALL show the user an error dialog saying what went wrong and how to fix it, pointing to the plugin section of the user guide. Every run, successful or not, SHALL add an entry to a log file in the system temp folder: the time, the KiCad version when known, whether the project came from the board or the schematic, the project path, and the outcome with the launcher's output. The log SHALL be kept short (older entries dropped once it passes a size limit). The error dialog SHALL name the log file. The plugin SHALL also write failures to standard error. The plugin SHALL NOT write any other file, such as a page for a browser. The cases are:
 - **kicadspice not found:** the message SHALL say how to install kicadspice or set `KICADSPICE_EXE`.
 - **The KiCad API not reachable:** the message SHALL say how to enable the API server in KiCad's preferences.
-- **No board or project open.**
+- **No board or schematic open,** as described in "Open the board's project".
 - **The launcher exits with a nonzero status:** the message SHALL include the launcher's error output.
+- **The launcher succeeds but reports that it could not open a browser:** the message SHALL include the launcher's output, which names the URL to open.
 
 #### Scenario: kicadspice not installed
 - **WHEN** the action runs and no kicadspice executable is found
@@ -66,3 +79,11 @@ When the plugin cannot open the UI, it SHALL show the user an error dialog sayin
 #### Scenario: No dialog available
 - **WHEN** the plugin fails and no way of showing a dialog works
 - **THEN** the message is written to standard error and the log file, and no other file is written
+
+#### Scenario: Browser not opened
+- **WHEN** `kicadspice ui` exits with status 0 but says it could not open a browser
+- **THEN** an error dialog shows the launcher's output with the URL, and the log records the run
+
+#### Scenario: Successful run is logged
+- **WHEN** the plugin opens the UI successfully
+- **THEN** no dialog is shown and the log gains an entry with the KiCad version, the project's source (board or schematic), the project path and the launcher's output
