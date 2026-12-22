@@ -1,6 +1,6 @@
 ## Purpose
 
-The user documentation that a new user needs: a usage guide with a fixed structure (contents, overview, installation, quick start, configuration reference, web UI, agent interface), installation instructions for Linux and Windows, the supported versions stated consistently, and a README that says what kicadspice is and that it is in beta.
+The user documentation that a new user needs: a usage guide with a fixed structure (contents, overview, installation, quick start, configuration reference, web UI, agent interface), installation instructions for Linux and Windows, the supported versions stated consistently, a README that briefly says what kicadspice is and that it is in beta and lists the docs, and design and developer documents kept apart from the user guide.
 
 ## ADDED Requirements
 
@@ -28,9 +28,9 @@ It SHALL list every supported study type (`op`, `tran` and `ac`) and say that mo
 - **WHEN** a reader looks up which study types exist
 - **THEN** the study definition subsection lists `op`, `tran` and `ac`, and says other types will follow
 
-### Requirement: Links into the guide resolve
+### Requirement: Links between the docs resolve
 
-Every link to a heading of `docs/usage.md`, whether from the guide itself, `README.md`, `docs/api.md` or `kicad_plugin/README.md`, SHALL point to a heading that exists, using GitHub's anchor rules.
+Every link from one of `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design.md`, `docs/developers.md` and `kicad_plugin/README.md` to another of them, or to a heading in one of them, SHALL point to a file and heading that exist. GitHub's anchor rules apply. Links may be relative or full URLs into the project's GitHub repository.
 
 #### Scenario: A heading is renamed
 - **WHEN** a heading that something links to is renamed
@@ -86,14 +86,33 @@ It SHALL use example projects that the user can get from the repository and that
 
 ### Requirement: README for new users
 
-`README.md`, which is also the PyPI project description, SHALL open with:
-- what kicadspice does;
+`README.md`, which is also the PyPI project description, SHALL be a brief overview containing:
+- what kicadspice does, drawn from the design principles and the guide's Overview;
 - a beta notice saying what is stable, that the configuration format may still change before 1.0, and where to report issues (the GitHub issue tracker);
 - the install command;
-- links to the usage guide's Installation, Quick start and Overview sections.
+- a list of the project's documents: the usage guide (with its Installation, Quick start and Overview sections), the API reference, the design principles, the developer guide and the changelog.
 
-The design principles and the development notes SHALL follow.
+It SHALL NOT hold the design principles or the development notes themselves. Its links SHALL be full URLs into the GitHub repository, so they work wherever the README is shown.
 
 #### Scenario: A user reads the PyPI page
 - **WHEN** a user opens the project's PyPI page
-- **THEN** the first screen says what kicadspice is, that it is a beta whose config format may change, how to install it, and where to report issues
+- **THEN** they see what kicadspice is, that it is a beta whose config format may change, how to install it, where to report issues, and links to the docs that open on GitHub
+
+### Requirement: Design and developer documents
+
+`docs/design.md` SHALL hold the project's design principles, word for word as the README had them when they were moved.
+
+`docs/developers.md` SHALL hold what contributors need:
+- installing for development and running the tests, with the dev extra, the model library and the ngspice and Node.js requirements;
+- the continuous integration jobs;
+- testing against each KiCad version (the per-version `KICAD_CLI_<X>_<Y>` variables, workflow tests, AppImage wrappers, and the CI and Windows notes).
+
+Project files that point contributors at these topics (the OpenSpec project context, the agent instructions, the pytest marker help and test docstrings) SHALL name the new documents.
+
+#### Scenario: Principles moved verbatim
+- **WHEN** the README's former "Principles" section is compared with `docs/design.md`
+- **THEN** the principle text is identical
+
+#### Scenario: A contributor looks for how to test KiCad versions
+- **WHEN** a contributor follows the `kicad` pytest marker's help or `tests/test_workflows.py`'s docstring
+- **THEN** it names `docs/developers.md`, which has the "Testing KiCad versions" section

@@ -1,6 +1,6 @@
 ## 1. Links test
 
-- [ ] 1.1 Add `tests/test_docs.py`, covering GitHub anchors for the guide's headings, every `](#…)` link in `docs/usage.md`, and every `usage.md#…` link in `README.md`, `docs/api.md` and `kicad_plugin/README.md`; verify it passes on the current guide and fails, naming the link, when a link is broken by hand.
+- [ ] 1.1 Add `tests/test_docs.py`, covering GitHub anchors for the guide's headings, and every link between `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design.md`, `docs/developers.md` and `kicad_plugin/README.md` (relative or full GitHub URLs; a missing doc is skipped until it exists); verify it passes on the current docs and fails, naming the link, when a link is broken by hand.
 
 ## 2. Move sections (move-only commit)
 
@@ -21,8 +21,11 @@
 
 ## 5. README and versions
 
-- [ ] 5.1 Rewrite the README's opening (what it does, beta notice, install, links into the guide), keeping the principles and development sections; verify the links test covers its links.
-- [ ] 5.2 Replace "KiCad 8" with "KiCad 9" in the guide, `kicad_plugin/README.md` and the two `kicad.py` messages, and update `tests/test_sheets.py`; verify with `grep -rn "KiCad 8"` that only historical references remain (such as saving a KiCad 6 project in a newer KiCad).
+- [ ] 5.1 Move the README's "Principles" into `docs/design.md` and "Continuous integration" with "Testing KiCad versions" into `docs/developers.md` (move-only commit); verify with `git diff --color-moved` and a script that the principle lines are identical, and that the links test passes.
+- [ ] 5.2 Rewrite `README.md` as the brief overview (summary, beta notice, install, Documentation list with full GitHub URLs); verify the links test checks every README link.
+- [ ] 5.3 Point `openspec/config.yaml`, `.github/agents/implement-from-spec.agent.md`, `.github/agents/review-implementation.agent.md`, the `kicad` marker help in `pyproject.toml` and the `tests/test_workflows.py` docstring at the new documents; verify with `git grep -n "README"` that nothing still points at a section the README no longer has.
+- [ ] 5.4 If the package-metadata change has merged, rebase and add a "Checking a distribution" section on `scripts/check_dist.py` to `docs/developers.md`, and verify its command runs; otherwise note in the PR that the package-metadata change adds it.
+- [ ] 5.5 Replace "KiCad 8" with "KiCad 9" in the guide, `kicad_plugin/README.md` and the two `kicad.py` messages, and update `tests/test_sheets.py`; verify with `grep -rn "KiCad 8"` that only historical references remain (such as saving a KiCad 6 project in a newer KiCad).
 
 ## 6. Verification
 

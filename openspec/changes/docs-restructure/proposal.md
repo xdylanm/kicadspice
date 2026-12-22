@@ -38,17 +38,23 @@ A new user can't tell how to install kicadspice, which ways of running it exist,
      - traces and plotting.
   7. **Agentic Interface (MCP):** from "Driving kicadspice from an agent".
 - **Mostly moving, not rewriting:** text moves with its examples, heading levels change, and intra-guide links are updated. Only the parts listed above are new or rewritten.
-- **README:**
-  - opens with what kicadspice does, a **beta notice** (what's stable, that the config format may still change, and where to report issues), install commands, and links into the guide;
-  - keeps the design principles and development sections below. The README is also the PyPI project description.
+- **Split the README into three documents:**
+  - **`docs/design.md`:** the "Principles" section, moved verbatim.
+  - **`docs/developers.md`:** the development material, moved: running the tests, the dev extra and model library, continuous integration, and "Testing KiCad versions" (workflow tests, AppImage wrappers, CI and Windows notes).
+  - **`README.md`:** a brief overview drawn from the principles and the guide's Overview. It has a **beta notice** (what's stable, that the config format may still change, and where to report issues), the install command, and a list of the docs (usage guide, API, design, developers, changelog). Links use full GitHub URLs, so they work on the PyPI page too.
+- **References to the old README sections updated:**
+  - `openspec/config.yaml` ("Follow the design principles…" now names `docs/design.md`);
+  - the two `.github/agents/*.agent.md` files;
+  - the `kicad` pytest marker's help in `pyproject.toml`;
+  - the docstring of `tests/test_workflows.py`.
 - **Minimum KiCad version stated as 9.0 everywhere users see it:** the guide, the plugin README, and the "kicad-cli was not found" and old-format messages in `kicad.py`, which still say "KiCad 8". Enforcing the minimum stays a #95 matrix item.
-- **A docs test:** every in-guide link and every link into the guide from the README, `docs/api.md` and `kicad_plugin/README.md` must point to an existing heading, and the contents list must match the top-level sections.
+- **A docs test:** every heading link within and between `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design.md`, `docs/developers.md` and `kicad_plugin/README.md` must point to an existing heading and file (relative or full GitHub URL), and the contents list must match the top-level sections.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `user-guide`: the structure and required content of the user documentation: the usage guide's sections and contents, the installation instructions per platform, the quick start, the README's beta notice, the stated supported versions, and the check that links into the guide resolve.
+- `user-guide`: the structure and required content of the user documentation: the usage guide's sections and contents, the installation instructions per platform, the quick start, the README as a short overview with a beta notice and a list of the docs, the design and developer documents split out of it, the stated supported versions, and the check that links between the docs resolve.
 
 ### Modified Capabilities
 
@@ -57,7 +63,9 @@ A new user can't tell how to install kicadspice, which ways of running it exist,
 ## Impact
 
 - `docs/usage.md`: reorganized and partly new.
-- `README.md`: new opening section. The package-metadata change adds one paragraph to the development section, so the two don't overlap.
+- `README.md`: rewritten as a short overview. New files: `docs/design.md` and `docs/developers.md`.
+- `openspec/config.yaml`, `.github/agents/*.agent.md`, `pyproject.toml` (marker help only) and `tests/test_workflows.py` (docstring): point to the new documents.
+- The package-metadata change no longer edits the README. Its dist check is described in `docs/developers.md` by whichever of the two changes merges second.
 - `kicad_plugin/README.md`: links and the minimum version.
 - `src/kicadspice/kicad.py`: two messages change from KiCad 8 to KiCad 9, along with the matching test in `tests/test_sheets.py`.
 - New test: `tests/test_docs.py`.
