@@ -1088,464 +1088,363 @@ kicadspice ui --stop --all                  # stop every server
 
 ### Workflow
 
-In the UI:
+#### Pick a project
 
-1. Pick a project. If its schematic has no `<name>.json`, **Create config**
-   writes one beside it, with a `project` entry and one empty `op` study. For
-   a hierarchical design, pick the root schematic and choose a sheet per study
-   (step 7).
-2. The window has three panels, left to right: **Studies**, **Config** and
-   **Workspace**. The studies panel lists the studies: **+ Add study…** creates
-   an `op`, `tran` or `ac` study (a new `tran` study starts with `tstep` `1u` and
-   `tstop` `1m`, a new `ac` study with a decade sweep of 20 points from `10` to
-   `1Meg`). Every new study gets a generated id that is never shown, and
-   each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
-   the play-circle button on a row. Status shows
-   per study as each run finishes. The copy button (`content_copy`) beside a row's
-   delete button inserts a copy of the study right after it and selects it. The
-   copy is named `<name> (copy)`, or `<name> (copy 2)`, `(copy 3)`, ... with the
-   lowest free number (copying `X (copy)` gives `X (copy 2)`, never
-   `X (copy) (copy)`). Like run and delete, it is disabled while a run is in progress. It has the same type, analysis, probes, parameters, sweep
-   and sources but a new id, and starts unrun, unchecked and with an empty tab.
-   It is an unsaved edit, like any other. The config panel edits the selected study:
-   its name (which need not be unique) and an optional description. Click the
-   description to edit it in a multi-line box: leaving the box saves, Esc
-   cancels, Enter adds a line. An empty description is left out of the file.
-   Drag a panel's right edge to resize it, or use the panel-close button in its header to collapse it to a
-   rail (click the rail to expand it). Widths and collapsed states are
-   remembered by the browser.
-   Below the name and description, the study's settings are in sections:
-   **Analysis**, **Probes**, **Parameters** and **Test
-   harness sources**. Each title bar has a collapse toggle on the left and a
-   short summary (e.g. `.tran 1u 5m`, `(2V, 1I)`, `(3)`). The
-   copy icon on the right copies from another study; it is hidden when no
-   other study has anything to copy. Collapsed sections stay collapsed, for
-   every study and project, until you expand them. Copying into a collapsed
-   section expands it.
-3. Probes are shown in two tables side by side, **Voltage** and **Current**. Voltage
-   probes are chosen from the netlist's nets, current probes from its current probe
-   entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`). Type to
-   autocomplete, or enter any text. Type in the blank row at the bottom (**+ net** /
-   **+ element**) and press Enter to add a probe; edit a cell to rename that probe in
-   place, or clear it to remove it (or use its **×**). Escape undoes an edit you haven't
-   committed. A name that is already a probe of that kind (compared case-insensitively)
-   is refused and the cell reverts. To add a probe between two others, hover the line
-   between their rows and click the **+** bubble. Probes can't be reordered. The **Copy
-   probes from…** icon adds another study's probes that this one lacks. **Parameters** is a grid with one line per setting:
+Pick a project. If its schematic has no `<name>.json`, **Create config**
+writes one beside it, with a `project` entry and one empty `op` study. For
+a hierarchical design, pick the root schematic and choose a sheet per study
+(see [Sheet](#sheet)).
 
-   ```
-   ::  E  XRV1     pos       =  0
-   ::  E  R5       [value]   =  47k
-   ::  E  V1       dc        =  5
-                   ac        =  1 ∠ 90
-   ::  M  __RV1    position  =  0.2
-   ::  P  R_base             =  10k
-          + new
-   ```
+#### The window and the studies panel
 
-   The badge says what an entry sets: **E** a part (`ref`), **M** a model
-   (`model`), **P** a `.param`. Type or pick a name in the **+ new** row to add
-   an entry. Suggestions are labelled part, model or .param. A new part starts with the value written on its netlist line (e.g. `[value] = 100k`), and a part or model with named parameters gets them filled in. A typed name becomes
-   whatever the netlist knows it as, or a `.param` if it knows nothing of it. Use
-   the badge to change an entry's kind. Kinds that would lose a setting are greyed
-   out, and an entry whose kind disagrees with the netlist is highlighted. A part's
-   `value` (shown as `[value]`, so it isn't confused with a param named `value`),
-   `dc` and `ac` are settings like its named params. `dc` and `ac` are suggested
-   for `V`/`I` refs and `[value]` for others. A `.param` has just its value. If they are left on the
-   wrong kind of ref they are highlighted. While an entry has focus, a
-   **+ param** line under it adds a setting. Names are suggested from the netlist
-   (any name is accepted), and a name the entry already has is refused. Clearing a
-   setting's text keeps its line (highlighted). An empty `value`, `dc` or `ac` is
-   left out when saving. The entry's restore and delete buttons appear at the
-   right of its target when you hover over it or tab to them. Drag an entry by its
-   `::` handle to reorder it, or focus the handle and press the up or down arrow
-   key. If the `_spice/<name>.cir` netlist has not been exported yet, names are free text.
-   The **Copy parameters from…** icon merges another study's entries into this one; an
-   entry for the same ref, model or `.param` name (any case) clashes, and you
-   choose Skip or Overwrite (replaced in place).
-   Value fields that accept a brace expression suggest the study's `.param` names:
-   type `{` and the names appear with their values (the study's `.param` entries,
-   then the netlist's own `.param`s), and typing a name filters them. With params
-   `n` and `m`, typing `{` in a source's DC field and picking `n` (↓ then Enter or
-   Tab, or a click) gives `{n}`, with the caret before the `}` so `*2` can follow.
-   Escape closes the list. The fields are source DC and AC, stimulus parameters and
-   PWL points, parameter grid values, `tran` `tstep`/`tstop`/`tstart`, `ac`
-   `fstart`/`fstop`, and sweep values. A `.param`'s own value field leaves out
-   its own name.
-   For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
-   SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
-   checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or
-   Linear), `points` (labelled per decade, per octave or in total), `fstart` and
-   `fstop`. Values you don't touch are saved exactly as loaded. For an `op`
-   study, **Analysis** summarises as `.op` and notes that the operating point uses
-   the stimulus value at t = 0.
+The window has three panels, left to right: **Studies**, **Config** and
+**Workspace**. The studies panel lists the studies: **+ Add study…** creates
+an `op`, `tran` or `ac` study (a new `tran` study starts with `tstep` `1u` and
+`tstop` `1m`, a new `ac` study with a decade sweep of 20 points from `10` to
+`1Meg`). Every new study gets a generated id that is never shown, and
+each row shows the study's name and type; tick checkboxes and use **Run selected**, use **Run all**, or
+the play-circle button on a row. Status shows
+per study as each run finishes. The copy button (`content_copy`) beside a row's
+delete button inserts a copy of the study right after it and selects it. The
+copy is named `<name> (copy)`, or `<name> (copy 2)`, `(copy 3)`, ... with the
+lowest free number (copying `X (copy)` gives `X (copy 2)`, never
+`X (copy) (copy)`). Like run and delete, it is disabled while a run is in progress. It has the same type, analysis, probes, parameters, sweep
+and sources but a new id, and starts unrun, unchecked and with an empty tab.
+It is an unsaved edit, like any other. The config panel edits the selected study:
+its name (which need not be unique) and an optional description. Click the
+description to edit it in a multi-line box: leaving the box saves, Esc
+cancels, Enter adds a line. An empty description is left out of the file.
+Drag a panel's right edge to resize it, or use the panel-close button in its header to collapse it to a
+rail (click the rail to expand it). Widths and collapsed states are
+remembered by the browser.
+Below the name and description, the study's settings are in sections:
+**Analysis**, **Probes**, **Parameters** and **Test
+harness sources**. Each title bar has a collapse toggle on the left and a
+short summary (e.g. `.tran 1u 5m`, `(2V, 1I)`, `(3)`). The
+copy icon on the right copies from another study; it is hidden when no
+other study has anything to copy. Collapsed sections stay collapsed, for
+every study and project, until you expand them. Copying into a collapsed
+section expands it.
 
-   The **Type** select at the top of **Analysis** changes the study's type
-   (`op`, `tran` or `ac`) and replaces its `analysis` with the new type's
-   defaults (none for `op`). The analysis each type last had is remembered while
-   the page stays open, so `tran` → `ac` → `tran` brings back your `tran` settings;
-   reloading the page or opening another project forgets them, and only the current
-   type's analysis is saved. If the study has a result, you are asked to confirm:
-   its result is cleared and its tiles are removed (its tab stays, empty), and the
-   next run adds the tiles for the new type. The select is disabled while the study
-   runs. Changing to `ac` with current probes that an AC study cannot take (a
-   resistor or a transistor terminal, for example; only voltage sources, harness
-   sources, inductors, and E and H sources have an AC current) shows a banner
-   listing them, with **Delete invalid probes** and **Dismiss**. If no source of
-   the study has an AC value, a note reminds you that the AC response will be zero
-   unless a source in the schematic already has one: set an AC value on a harness
-   source, or as a source part's `ac` setting. **Ctrl+Z** undoes a type change and
-   brings back the result and tiles it cleared.
-4. **Test harness sources** (op, tran and ac studies): one table with the
-   columns name, + net, − net, DC, AC and ∠, one line per source:
+#### Probes, parameters and analysis
 
-   ```
-   name   + net       − net   DC    AC   ∠
-   p12    /VBUS_+12   GND     12
-   clk    /CLK        GND     0
-     PULSE ▾  PULSE(0 5 1u …)  ~~~~  ⤢
-   + source
-   ```
+Probes are shown in two tables side by side, **Voltage** and **Current**. Voltage
+probes are chosen from the netlist's nets, current probes from its current probe
+entries (`R1`, `Q1:c`, …) and the study's harness sources (`V<name>`). Type to
+autocomplete, or enter any text. Type in the blank row at the bottom (**+ net** /
+**+ element**) and press Enter to add a probe; edit a cell to rename that probe in
+place, or clear it to remove it (or use its **×**). Escape undoes an edit you haven't
+committed. A name that is already a probe of that kind (compared case-insensitively)
+is refused and the cell reverts. To add a probe between two others, hover the line
+between their rows and click the **+** bubble. Probes can't be reordered. The **Copy
+probes from…** icon adds another study's probes that this one lacks. **Parameters** is a grid with one line per setting:
 
-   Type a name in **+ source** to add one (negative net `GND`; focus moves to
-   its + net). Drag a source's ⠿ handle to reorder it (or focus the
-   handle and press ↑/↓), as with parameter entries. DC takes any SPICE value (`12`, `450m`); AC and its phase
-   (degrees) are used by `ac` studies. The **Copy sources from…** icon merges another study's sources into this
-   one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
-   `_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
-   with a netlist element, is highlighted as a warning (not blocking). A source
-   with a stimulus has a second line with its function picker, a one-line
-   summary such as `PULSE(0 5 1u …)` (hover for the full text) and a
-   sparkline. For a DC-only source, click into any of its cells to show its
-   **DC only** picker and choose a function. The expand button opens one source at a time, below its lines: a grid of its parameters
-   in SPICE order (`*` required, the placeholder shows the default), with an
-   empty parameter that must be set highlighted. A `PWL` source edits a list
-   of time/value points; **Import…** reads a two-column text or CSV file in the
-   browser (separated by spaces, commas or semicolons; `*`, `#` and `;` lines
-   and one header line skipped; at most 10,000 points) and replaces the points,
-   keeping no reference to the file. The larger preview shows the time span and
-   min/max, or the validation/ngspice error (which does not block saving).
-   Previews are framed by the stimulus's own timing (for example one period),
-   and any default that depends on the analysis is assumed for TSTOP = 1ms
-   and TSTEP = 1µs, so `SIN(0 1)` previews as one 1kHz period; the run
-   itself uses the study's analysis. Values are saved as typed, untouched
-   values keep their JSON type, and switching function and back restores what
-   you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
-5. **Simulator settings**, pinned to the bottom of the studies panel, shows a
-   summary such as `psa · 2 options` (or `defaults`). Select it to open the
-   config's `simulator` object inline above it (select it again to close);
-   the selected study stays in the config panel. Pick a dialect and tick
-   **Whole netlist (a)** for the compatibility mode, and add solver options
-   as name/value rows (leave the value blank for an option without one).
-   Clearing everything removes `simulator` from the file, and untouched
-   values are saved as loaded. A value the UI does not offer is shown as
-   `custom: <value>`, and saving it reports the validation error. Runs use
-   the saved config, so a run started after a settings edit saves first.
-6. **Export netlist** in the header re-exports the project's `_spice/<name>.cir` with
-   kicad-cli (creating `_spice/` if needed). The UI re-checks the netlist every 5 seconds while the page is
-   visible, and when the window regains focus. When the netlist is missing, or
-   the schematic was saved after it, a banner says so and the button is
-   highlighted. If an old netlist of the same name sits beside the schematic,
-   the banner names it and says netlists now live in `_spice/` (export again, or
-   move it there). Nothing is exported until you click. After an export the
-   net and component pickers reload, and unsaved edits are kept. Without
-   kicad-cli the button is disabled and its tooltip says why (set
-   `KICAD_CLI` to point at it). The server checks kicad-cli in the
-   background when it starts (allowing 20 s for `kicad-cli version`, since a
-   KiCad AppImage can be slow to start) and again about once a minute. Until
-   that check answers, the banner says **Checking kicad-cli…** and the button
-   stays enabled: an export does not wait for the check.
-7. **Sheet**, below a study's description, appears when the design has
-   sheets. Pick the sheet the study simulates, or **Whole design**. The
-   pickers, the out-of-date banner and **Export netlist** then work on that
-   sheet's netlist (the button's tooltip names the file). When the study's
-   probes or sources name nets that the sheet's netlist doesn't have, a note
-   under the field counts them. A saved sheet that is no longer in the design
-   is shown as `(not found)`.
-8. **Save** validates the config as `kicadspice run` does. If the file changed
-   on disk since it was loaded, the save is refused and you can **Reload** or
-   **Overwrite**. Running saves unsaved edits first, so a run always uses the
-   file on disk.
+```
+::  E  XRV1     pos       =  0
+::  E  R5       [value]   =  47k
+::  E  V1       dc        =  5
+                ac        =  1 ∠ 90
+::  M  __RV1    position  =  0.2
+::  P  R_base             =  10k
+       + new
+```
 
-   **Live updates.** An open page follows changes made elsewhere: a save in
-   another tab, an agent using the MCP server, or any program writing the
-   config file (an editor, `git checkout`). With no unsaved edits the page
-   reloads the config quietly within about a second, keeping the selected
-   study, tabs, tiles, results and runs, and shows "Config reloaded: changed on
-   disk"; the undo history is cleared, as on Reload. With unsaved edits the page
-   keeps them and shows the **Reload** / **Overwrite** banner at once, instead
-   of when you press Save. Results of runs started in another tab or by an
-   agent appear as if you had run them (a running sweep is followed). Your own
-   saves and runs never trigger any of this. After a server restart the page
-   reconnects and catches up; a tab hidden for 30 s closes its connection and
-   catches up when shown again. Browsers allow about six connections per server
-   across all tabs, so keep fewer than six kicadspice windows visible at once.
-   Runs of `kicadspice run` on the command line are not shown.
+The badge says what an entry sets: **E** a part (`ref`), **M** a model
+(`model`), **P** a `.param`. Type or pick a name in the **+ new** row to add
+an entry. Suggestions are labelled part, model or .param. A new part starts with the value written on its netlist line (e.g. `[value] = 100k`), and a part or model with named parameters gets them filled in. A typed name becomes
+whatever the netlist knows it as, or a `.param` if it knows nothing of it. Use
+the badge to change an entry's kind. Kinds that would lose a setting are greyed
+out, and an entry whose kind disagrees with the netlist is highlighted. A part's
+`value` (shown as `[value]`, so it isn't confused with a param named `value`),
+`dc` and `ac` are settings like its named params. `dc` and `ac` are suggested
+for `V`/`I` refs and `[value]` for others. A `.param` has just its value. If they are left on the
+wrong kind of ref they are highlighted. While an entry has focus, a
+**+ param** line under it adds a setting. Names are suggested from the netlist
+(any name is accepted), and a name the entry already has is refused. Clearing a
+setting's text keeps its line (highlighted). An empty `value`, `dc` or `ac` is
+left out when saving. The entry's restore and delete buttons appear at the
+right of its target when you hover over it or tab to them. Drag an entry by its
+`::` handle to reorder it, or focus the handle and press the up or down arrow
+key. If the `_spice/<name>.cir` netlist has not been exported yet, names are free text.
+The **Copy parameters from…** icon merges another study's entries into this one; an
+entry for the same ref, model or `.param` name (any case) clashes, and you
+choose Skip or Overwrite (replaced in place).
+Value fields that accept a brace expression suggest the study's `.param` names:
+type `{` and the names appear with their values (the study's `.param` entries,
+then the netlist's own `.param`s), and typing a name filters them. With params
+`n` and `m`, typing `{` in a source's DC field and picking `n` (↓ then Enter or
+Tab, or a click) gives `{n}`, with the caret before the `}` so `*2` can follow.
+Escape closes the list. The fields are source DC and AC, stimulus parameters and
+PWL points, parameter grid values, `tran` `tstep`/`tstop`/`tstart`, `ac`
+`fstart`/`fstop`, and sweep values. A `.param`'s own value field leaves out
+its own name.
+For a `tran` study, **Analysis** edits `tstep`, `tstop` and `tstart` (any
+SPICE value, e.g. `10u`; clear `tstart` to remove it) and the **UIC**
+checkbox. For an `ac` study, **Analysis** has the sweep (Decade, Octave or
+Linear), `points` (labelled per decade, per octave or in total), `fstart` and
+`fstop`. Values you don't touch are saved exactly as loaded. For an `op`
+study, **Analysis** summarises as `.op` and notes that the operating point uses
+the stimulus value at t = 0.
 
-   **Undo and redo.** Every change to the config is a step, and **Ctrl+Z**
-   (Cmd+Z on macOS) undoes the latest one; **Ctrl+Shift+Z** or **Ctrl+Y**
-   (Cmd+Shift+Z) redoes it. Steps are undone in the order they were made,
-   one at a time, and each shows a short message in the top bar:
+The **Type** select at the top of **Analysis** changes the study's type
+(`op`, `tran` or `ac`) and replaces its `analysis` with the new type's
+defaults (none for `op`). The analysis each type last had is remembered while
+the page stays open, so `tran` → `ac` → `tran` brings back your `tran` settings;
+reloading the page or opening another project forgets them, and only the current
+type's analysis is saved. If the study has a result, you are asked to confirm:
+its result is cleared and its tiles are removed (its tab stays, empty), and the
+next run adds the tiles for the new type. The select is disabled while the study
+runs. Changing to `ac` with current probes that an AC study cannot take (a
+resistor or a transistor terminal, for example; only voltage sources, harness
+sources, inductors, and E and H sources have an AC current) shows a banner
+listing them, with **Delete invalid probes** and **Dismiss**. If no source of
+the study has an AC value, a note reminds you that the AC response will be zero
+unless a source in the schematic already has one: set an AC value on a harness
+source, or as a source part's `ac` setting. **Ctrl+Z** undoes a type change and
+brings back the result and tiles it cleared.
 
-   ```
-   Undone: remove probe I(R1)      Undone: edit tstop      Reapplied: delete study B
-   ```
+#### Test harness sources
 
-   Removing or replacing something is a named step: deleting or copying a
-   study, changing its type, removing a probe, parameter entry, setting, source,
-   point, sweep axis, sweep row or solver option, **Delete invalid probes**, a
-   reset, a copy from another study (however a clash is resolved), and moving
-   an entry, source or axis. Any other change is an `edit` step named for the
-   field (`edit tstop`) or the study (`edit Bias`), made once the field is left
-   (or half a second after a checkbox or select changes), so typing `150k` is one
-   step. While a text field is focused, Ctrl+Z is the browser's own text undo.
-   Undoing a study delete brings the study back with its result, status, checked
-   state and tab (in its pane, with its tiles). Undoing back to the saved config
-   shows no unsaved changes. The history holds 100 steps and survives **Save**;
-   loading or reloading the config or opening another project clears it. It is not
-   available while a study runs, and it does not cover the workspace (tiles,
-   traces, layout).
-9. Results appear in the **workspace** as tiles, in a **tab per study**. A
-   tab strip shows each study as `Bias · op`, with its run
-   status (spinning while it runs, a check after a successful run, an error
-   mark after a failed one). Tabs can't be closed. When the tabs don't fit,
-   the strip scrolls sideways.
+**Test harness sources** (op, tran and ac studies): one table with the
+columns name, + net, − net, DC, AC and ∠, one line per source:
 
-   **Panes.** The workspace can be split into **panes**, side by side or
-   stacked, like editor groups in VS Code, so you can look at two studies at
-   once. Each pane has its own tab strip, shows its own active tab below it,
-   and has its own **+ Add tile…** and split menu. Every study's tab is in
-   exactly one pane. Drag the line between two panes to resize them; panes
-   keep their proportions when the window is resized. The workspace is at
-   most 3 × 3 panes (counted separately from each tab's areas).
+```
+name   + net       − net   DC    AC   ∠
+p12    /VBUS_+12   GND     12
+clk    /CLK        GND     0
+  PULSE ▾  PULSE(0 5 1u …)  ~~~~  ⤢
++ source
+```
 
-   One pane is **active**: the one you last pressed (anywhere in it: a tab, a
-   tile control or a chart, which still does what it does), or the one whose
-   tab was last activated. Its strip has an accent line along its top. The
-   active pane's active tab is the study selected in the list: pressing a
-   pane, or clicking a tab, selects its study (unsaved edits are kept), and
-   selecting a study in the list activates its tab in whichever pane holds it
-   and makes that pane active. A study added in the UI gets its tab at the end
-   of the active pane's strip. Running a study brings its tab forward, in its
-   pane, as the run starts; **Run selected** and **Run all** bring the first
-   study's tab forward and then leave the tabs alone, so you can look at
-   another tab during the batch.
+Type a name in **+ source** to add one (negative net `GND`; focus moves to
+its + net). Drag a source's ⠿ handle to reorder it (or focus the
+handle and press ↑/↓), as with parameter entries. DC takes any SPICE value (`12`, `450m`); AC and its phase
+(degrees) are used by `ac` studies. The **Copy sources from…** icon merges another study's sources into this
+one; when names clash, choose Skip, Overwrite or Keep both (the copy gets
+`_copy1`, `_copy2`, ...). An unknown net, or a name whose `V<name>` clashes
+with a netlist element, is highlighted as a warning (not blocking). A source
+with a stimulus has a second line with its function picker, a one-line
+summary such as `PULSE(0 5 1u …)` (hover for the full text) and a
+sparkline. For a DC-only source, click into any of its cells to show its
+**DC only** picker and choose a function. The expand button opens one source at a time, below its lines: a grid of its parameters
+in SPICE order (`*` required, the placeholder shows the default), with an
+empty parameter that must be set highlighted. A `PWL` source edits a list
+of time/value points; **Import…** reads a two-column text or CSV file in the
+browser (separated by spaces, commas or semicolons; `*`, `#` and `;` lines
+and one header line skipped; at most 10,000 points) and replaces the points,
+keeping no reference to the file. The larger preview shows the time span and
+min/max, or the validation/ngspice error (which does not block saving).
+Previews are framed by the stimulus's own timing (for example one period),
+and any default that depends on the analysis is assumed for TSTOP = 1ms
+and TSTEP = 1µs, so `SIN(0 1)` previews as one 1kHz period; the run
+itself uses the study's analysis. Values are saved as typed, untouched
+values keep their JSON type, and switching function and back restores what
+you entered. A stimulus type the UI doesn't know is shown as a badge and kept.
 
-   **Moving tabs.** Drag a tab to reorder its strip or to move it to another
-   pane. While you drag, the place it would go is highlighted:
+#### Simulator settings
 
-   | Drop on | Result |
-   |---|---|
-   | a pane's strip (a bar marks the spot) | the tab goes there among that pane's tabs |
-   | a pane's body (the whole pane lights up) | the tab goes to the end of that pane's strip |
-   | the left, right, top or bottom edge of a pane's body (half the pane lights up) | the pane splits in two, with the tab in a new pane on that side |
-   | the left, right, top or bottom edge of the workspace | the tab goes into a new pane along that whole edge |
+**Simulator settings**, pinned to the bottom of the studies panel, shows a
+summary such as `psa · 2 options` (or `defaults`). Select it to open the
+config's `simulator` object inline above it (select it again to close);
+the selected study stays in the config panel. Pick a dialect and tick
+**Whole netlist (a)** for the compatibility mode, and add solver options
+as name/value rows (leave the value blank for an option without one).
+Clearing everything removes `simulator` from the file, and untouched
+values are saved as loaded. A value the UI does not offer is shown as
+`custom: <value>`, and saving it reports the validation error. Runs use
+the saved config, so a run started after a settings edit saves first.
 
-   The moved tab becomes active in its pane, and that pane becomes active. A
-   new pane takes an equal share of the split it joins. A pane disappears when
-   its last tab moves out (unless it is the only pane), and the others take
-   its space. Places that would change nothing (a pane's only tab onto its own
-   pane, say) or break 3 × 3 aren't offered. Escape, or letting go where
-   nothing is highlighted, cancels. A moved tab keeps its tiles, zoom, cursors
-   and selected traces. Moving or reordering tabs doesn't change the study
-   list or the config.
+#### Export netlist
 
-   The **split menu** (the split-screen icon at the right end of each strip)
-   offers **Split right** and **Split down**, which move the pane's active tab
-   into a new pane beside or below it. They're disabled while the pane has one
-   tab, or when the split would break 3 × 3.
+**Export netlist** in the header re-exports the project's `_spice/<name>.cir` with
+kicad-cli (creating `_spice/` if needed). The UI re-checks the netlist every 5 seconds while the page is
+visible, and when the window regains focus. When the netlist is missing, or
+the schematic was saved after it, a banner says so and the button is
+highlighted. If an old netlist of the same name sits beside the schematic,
+the banner names it and says netlists now live in `_spice/` (export again, or
+move it there). Nothing is exported until you click. After an export the
+net and component pickers reload, and unsaved edits are kept. Without
+kicad-cli the button is disabled and its tooltip says why (set
+`KICAD_CLI` to point at it). The server checks kicad-cli in the
+background when it starts (allowing 20 s for `kicad-cli version`, since a
+KiCad AppImage can be slow to start) and again about once a minute. Until
+that check answers, the banner says **Checking kicad-cli…** and the button
+stays enabled: an export does not wait for the check.
 
-   Running an `op` study whose tab has no tile adds a values tile at the end
-   of the tab's bottom-right area (see below): a table of each probed net's
-   voltage and each probed current, under Voltage and Current headings. Running
-   a `tran` or `ac` study whose tab has no tiles adds one **waveform tile** per probe,
-   voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
-   Re-running updates the tiles in place. A tab with no tiles says the study
-   hasn't run and has a **Run** button; a study of another type says it can't
-   be run from the UI. Each tile has a side bar on its left edge
-   with its run status and its controls: use the up and down arrows to reorder,
-   &times; to close, and drag the gap between tiles to resize. **+ Add tile…** at
-   the right of each pane's tab strip brings back a closed tile of that pane's
-   active tab's study: its values tile for an `op` study, or, for a `tran` or `ac` study, any probe
-   no chart in the tab shows (one at a time); it is disabled when every tile
-   is shown. When a tile is too
-   short for all its controls, the ones that don't fit move into the **…** menu
-   at the bottom of the side bar. Renaming a study renames its tab and
-   keeps its tiles (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
-   (after the confirmation) removes its tab and tiles.
+#### Sheet
 
-   **Areas.** Each tab can be split into areas, side by side or stacked,
-   like editor groups in VS Code. Each area stacks its tiles; the up and down
-   arrows reorder tiles within their area. To move a tile elsewhere, drag it by
-   the grip (⠿) at the top of its side bar, or by any empty part of the bar.
-   A tile stays in its own tab (no other tab or pane accepts it). While you drag, the place it would go is highlighted:
+**Sheet**, below a study's description, appears when the design has
+sheets. Pick the sheet the study simulates, or **Whole design**. The
+pickers, the out-of-date banner and **Export netlist** then work on that
+sheet's netlist (the button's tooltip names the file). When the study's
+probes or sources name nets that the sheet's netlist doesn't have, a note
+under the field counts them. A saved sheet that is no longer in the design
+is shown as `(not found)`.
 
-   | Drop on | Result |
-   |---|---|
-   | the left or right edge of the tab | a new full-height column |
-   | the top or bottom edge of the tab (when it has columns) | a new full-width row |
-   | the left or right edge of an area | that area splits in two, side by side |
-   | inside an area | the tiles make room; the tile goes into that gap |
+#### Save, live updates and undo
 
-   For example, dragging the last of three tiles to the right edge gives two
-   columns; dragging a tile to the bottom edge of a two-column tab gives
-   a row beneath both. A new area takes an equal share. Each tab is at
-   most 3 × 3: no line across it, either way, crosses more than 3 areas, so
-   places that would break this aren't offered. Escape, or letting go where
-   nothing is highlighted (a tab strip or another pane included), cancels. Drag the gaps between areas to resize
-   them. An area disappears when its last tile is moved out or closed. Tiles
-   added by a run or by **+ Add tile…** go at the end of the bottom-right
-   area of the study's tab. Waveform tiles in an area line up their value axes; other areas keep
-   their own (left and right axes separately).
-10. Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
-   (`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
-   axis: zooming or panning one moves them all. The tiles a run adds share one
-   group; use the badge's menu to move a tile into another group of its study
-   or a **New group**. Groups are numbered within each tab. Switching tabs
-   keeps each tab's zoom, cursors and plots; a hidden tab fetches nothing
-   until it is shown. Each tile's value axes are its own. The side bar also holds the
-   run status, **Fit**, the cursor toggles, **Export**, **Traces**, **Tile settings**
-   (the sliders icon), and move up, move down and close. Tile settings turns
-   the tile's grid off or on; for an `ac` tile it also holds the units (see
-   below). The label at the top left of the plot shows the study, as
-   `Step · tran`, then the pointer position (`—, —` while the pointer is elsewhere); the
-   chips are stacked one per row at the top right, like a legend.
+**Save** validates the config as `kicadspice run` does. If the file changed
+on disk since it was loaded, the save is refused and you can **Reload** or
+**Overwrite**. Running saves unsaved edits first, so a run always uses the
+file on disk.
 
-   **Traces.** A run adds one trace per tile; a chart can hold more, all from
-   its study, each in its own colour. **Traces** in the side bar (the pulse icon)
-   opens a checklist of the study's probes: the chart's traces first, ticked, then
-   the others. Click an entry to add or remove that trace; the list stays open
-   and entries stay where they are until you reopen it, so you can change several.
-   Type in **Filter** to narrow the list (e.g. `out` for `/out` and `/out2`);
-   Enter toggles the first match. The chart's last trace can't be unticked.
+**Live updates.** An open page follows changes made elsewhere: a save in
+another tab, an agent using the MCP server, or any program writing the
+config file (an editor, `git checkout`). With no unsaved edits the page
+reloads the config quietly within about a second, keeping the selected
+study, tabs, tiles, results and runs, and shows "Config reloaded: changed on
+disk"; the undo history is cleared, as on Reload. With unsaved edits the page
+keeps them and shows the **Reload** / **Overwrite** banner at once, instead
+of when you press Save. Results of runs started in another tab or by an
+agent appear as if you had run them (a running sweep is followed). Your own
+saves and runs never trigger any of this. After a server restart the page
+reconnects and catches up; a tab hidden for 30 s closes its connection and
+catches up when shown again. Browsers allow about six connections per server
+across all tabs, so keep fewer than six kicadspice windows visible at once.
+Runs of `kicadspice run` on the command line are not shown.
 
-   ```
-   [Filter      ] [<]       <- open as a panel
-   ✓ /out
-   ─────────────
-     /in
-     I(L1)
-   ```
+**Undo and redo.** Every change to the config is a step, and **Ctrl+Z**
+(Cmd+Z on macOS) undoes the latest one; **Ctrl+Shift+Z** or **Ctrl+Y**
+(Cmd+Shift+Z) redoes it. Steps are undone in the order they were made,
+one at a time, and each shows a short message in the top bar:
 
-   The panel button docks the list in the tile, left of the plot, which narrows
-   to make room (on a narrow tile the panel sits over the plot instead). Close it
-   with its × or with **Traces**, which shows as on while the panel is open. The
-   panel stays open across reloads. When the side bar is too short for
-   **Traces**, the **…** menu has **Traces…**, which opens the panel. Hiding a
-   trace stays on its chip. Each chip names its probe in the trace's colour:
+```
+Undone: remove probe I(R1)      Undone: edit tstop      Reapplied: delete study B
+```
 
-   | On a chip | Effect |
-   |---|---|
-   | click | select the trace (outlined); Y cursors, Shift+wheel and the crosshair's horizontal line use it |
-   | eye button | hide or show the trace (a hidden trace is dimmed and left out of fitting, the readout and export) |
-   | &times; | remove the trace (the next one is selected; removing the last closes the chart) |
-   | drag onto another chart of the same study | copy the trace there (charts that can take it are outlined; Escape cancels) |
+Removing or replacing something is a named step: deleting or copying a
+study, changing its type, removing a probe, parameter entry, setting, source,
+point, sweep axis, sweep row or solver option, **Delete invalid probes**, a
+reset, a copy from another study (however a clash is resolved), and moving
+an entry, source or axis. Any other change is an `edit` step named for the
+field (`edit tstop`) or the study (`edit Bias`), made once the field is left
+(or half a second after a checkbox or select changes), so typing `150k` is one
+step. While a text field is focused, Ctrl+Z is the browser's own text undo.
+Undoing a study delete brings the study back with its result, status, checked
+state and tab (in its pane, with its tiles). Undoing back to the saved config
+shows no unsaved changes. The history holds 100 steps and survives **Save**;
+loading or reloading the config or opening another project clears it. It is not
+available while a study runs, and it does not cover the workspace (tiles,
+traces, layout).
 
-   Voltages and currents in one chart get separate axes: the first trace's
-   unit on the left, the other on the right, e.g. `/out` in volts on the left
-   and `I(L1)` in amperes on the right. An axis whose traces are all hidden is
-   hidden. A trace the latest run didn't record draws no line and its chip
-   says so.
+#### Results and the workspace
 
-   | Gesture | Effect |
-   |---|---|
-   | wheel | zoom time around the pointer |
-   | Shift+wheel | zoom the selected trace's axis around the pointer |
-   | drag | pan time (and each value axis you have zoomed) |
-   | drag a cursor's line or label | move that cursor |
-   | Ctrl/Cmd+drag | zoom time and every shown value axis to the box |
-   | double-click, or **Fit** | whole run; each value axis fitted to its traces |
+Results appear in the **workspace** as tiles, in a **tab per study**. A
+tab strip shows each study as `Bias · op`, with its run
+status (spinning while it runs, a check after a successful run, an error
+mark after a failed one). Tabs can't be closed. When the tabs don't fit,
+the strip scrolls sideways.
 
-   Re-running keeps the group's zoom. Long runs stay fast: the server sends at
-   most about two samples per pixel column (the minimum and maximum of each),
-   and full resolution once you zoom in far enough. Plots follow the system's
-   light or dark theme.
+**Panes.** The workspace can be split into **panes**, side by side or
+stacked, like editor groups in VS Code, so you can look at two studies at
+once. Each pane has its own tab strip, shows its own active tab below it,
+and has its own **+ Add tile…** and split menu. Every study's tab is in
+exactly one pane. Drag the line between two panes to resize them; panes
+keep their proportions when the window is resized. The workspace is at
+most 3 × 3 panes (counted separately from each tab's areas).
 
-   **Cursors and measurements.** Hovering over a plot shows a dashed crosshair:
-   a vertical line at that time in every tile of its group, and in each tile a
-   horizontal line at the selected trace's value there. The label at the top
-   left shows that position, for example `400µs, 1.25V`, after a ring in the
-   selected trace's colour. The **X cursors**
-   button in the side bar shows the group's time cursors X1 and X2 (in every
-   tile of the group, starting at a third and two thirds of the visible
-   range); the **Y cursors** button shows that tile's own value cursors Y1 and
-   Y2, on the selected trace's axis (selecting a trace on the other axis moves
-   them there). Cursors are drawn dimmed with a label beside each line. Drag a cursor
-   anywhere along its line, or by its label, to move it; the cursor under the
-   pointer is highlighted and the crosshair is hidden while it is. A readout
-   strip under the plot covers the selected trace. Its first line shows X1,
-   X2, ΔX, 1/ΔX, Y1, Y2 and ΔY; the second starts with the trace's name and
-   shows its values at X1 and X2. X1–X2 is the measurement gate: the second
-   line also shows the trace's min, max, peak-to-peak, mean and RMS over it,
-   computed by the server from every sample (mean and RMS weighted by time).
-   While you drag, values come from the plotted data and are marked `≈`; they
-   become exact when you let go. Select another trace to read it instead.
+One pane is **active**: the one you last pressed (anywhere in it: a tab, a
+tile control or a chart, which still does what it does), or the one whose
+tab was last activated. Its strip has an accent line along its top. The
+active pane's active tab is the study selected in the list: pressing a
+pane, or clicking a tab, selects its study (unsaved edits are kept), and
+selecting a study in the list activates its tab in whichever pane holds it
+and makes that pane active. A study added in the UI gets its tab at the end
+of the active pane's strip. Running a study brings its tab forward, in its
+pane, as the run starts; **Run selected** and **Run all** bring the first
+study's tab forward and then leave the tabs alone, so you can look at
+another tab during the batch.
 
-   **Export** in a tile's side bar saves a **PNG** of the plot as shown (always in
-   light colours, with its dimmed, labelled cursors, a title, for several
-   traces a key, and the cursor readout below the plot while it is shown) or a **CSV** of every sample of
-   the visible traces (one column each) over the visible range, the whole run, or X1–X2 (offered while
-   the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
-   `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
-   is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
-   is written on the server. Several traces join their names:
-   `step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
+**Moving tabs.** Drag a tab to reorder its strip or to move it to another
+pane. While you drag, the place it would go is highlighted:
 
-   **AC tiles (Bode plots).** A tile of an `ac` study plots each trace's
-   magnitude (solid) against the left axis and its unwrapped phase (dashed, same
-   colour) against the right axis, over frequency. Everything above works the
-   same along the frequency axis: x-groups, zoom, pan, crosshair, cursors,
-   trace chips and export. The differences:
+| Drop on | Result |
+|---|---|
+| a pane's strip (a bar marks the spot) | the tab goes there among that pane's tabs |
+| a pane's body (the whole pane lights up) | the tab goes to the end of that pane's strip |
+| the left, right, top or bottom edge of a pane's body (half the pane lights up) | the pane splits in two, with the tab in a new pane on that side |
+| the left, right, top or bottom edge of the workspace | the tab goes into a new pane along that whole edge |
 
-   * **Tile settings** sets, for that tile only:
-     * the magnitude: `|A|` (V or A), dB (shown as dBV for voltages and dBA for
-       currents) or dBm, with a reference impedance (default 50 Ω, e.g. `600`
-       or `1k`) that the axis title shows, as in `dBm (50Ω)`;
-     * the phase: degrees or radians;
-     * the frequency axis: logarithmic (the default for `dec` and `oct` sweeps)
-       or linear;
-     * the grid.
+The moved tab becomes active in its pane, and that pane becomes active. A
+new pane takes an equal share of the split it joins. A pane disappears when
+its last tab moves out (unless it is the only pane), and the others take
+its space. Places that would change nothing (a pane's only tab onto its own
+pane, say) or break 3 × 3 aren't offered. Escape, or letting go where
+nothing is highlighted, cancels. A moved tab keeps its tiles, zoom, cursors
+and selected traces. Moving or reordering tabs doesn't change the study
+list or the config.
 
-     Changing units redraws at once, without running again. 1 V into 50 Ω reads
-     about 13dBm.
-   * On a log axis, the wheel zooms around the pointer's frequency and dragging
-     pans by a constant ratio. The X cursors start at a third and two thirds of
-     the decades shown. Grid lines stay on round frequencies as you zoom: labels
-     at each decade, then at 1, 2 and 5 times it below about a decade, and on
-     every line when zoomed in further.
-   * Each chip has **|V|** (or **|I|** for a current) and **∠** buttons that hide
-     or show the magnitude or the phase of the trace; a hidden part's button is
-     dimmed.
-   * All traces in an AC tile are of one kind (all voltages or all currents), so
-     **Traces** and trace drags offer only that kind.
-   * The crosshair label shows frequency, magnitude and phase, e.g.
-     `1kHz, -3.01dBV, -45°`.
-   * The readout's first line shows X1, X2, their ratio, and the decades
-     between them (log axis) or ΔX (linear). The selected trace's line shows
-     its magnitude and phase at X1 and X2, then Y1, Y2 and ΔY, since the Y
-     cursors sit on that trace's axis. There are no gate statistics.
-   * **Export → CSV** writes the raw complex response (`frequency,/out_re,/out_im`)
-     over the visible range, the whole sweep or X1–X2, whatever units the tile
-     shows.
-9. The workspace layout (the panes and their sizes, which pane is active,
-   each pane's tabs in order and its active tab, and in each tab
-   the areas and their sizes, tiles, their traces, which
-   are hidden and which is selected, each tile's settings (grid, and an `ac` tile's units and
-   frequency axis), x-groups, order, heights) is kept by the browser for each project (never in the
-   config file) and restored when you reopen the project. Studies added to
-   the config outside the UI get empty tabs at the end of the active pane's
-   strip; tabs of studies removed outside the UI are dropped, along with any
-   pane left empty. A layout from before panes opens as a single pane with
-   its tabs in their order. A layout from before
-   study tabs opens as one tab per study, in config order, each holding its
-   study's tiles in the arrangement they had (an x-group shared by several
-   studies becomes one group per study). A
-   layout from before split areas opens as a single area, and one from before
-   charts held several traces opens with each tile's probe as its only trace. Results
-   come back after a reload, or when you reopen the project, for as long as the
-   server holds them (each study's latest result, until the server stops). Zoom
-   is not kept. After a server restart, restored tiles say "Not run yet" until
-   you run again, with their cursors off.
+The **split menu** (the split-screen icon at the right end of each strip)
+offers **Split right** and **Split down**, which move the pane's active tab
+into a new pane beside or below it. They're disabled while the pane has one
+tab, or when the split would break 3 × 3.
+
+Running an `op` study whose tab has no tile adds a values tile at the end
+of the tab's bottom-right area (see below): a table of each probed net's
+voltage and each probed current, under Voltage and Current headings. Running
+a `tran` or `ac` study whose tab has no tiles adds one **waveform tile** per probe,
+voltages first, then currents (plotted in amperes, headed `I(<entry>)`). A failed study shows its error instead.
+Re-running updates the tiles in place. A tab with no tiles says the study
+hasn't run and has a **Run** button; a study of another type says it can't
+be run from the UI. Each tile has a side bar on its left edge
+with its run status and its controls: use the up and down arrows to reorder,
+&times; to close, and drag the gap between tiles to resize. **+ Add tile…** at
+the right of each pane's tab strip brings back a closed tile of that pane's
+active tab's study: its values tile for an `op` study, or, for a `tran` or `ac` study, any probe
+no chart in the tab shows (one at a time); it is disabled when every tile
+is shown. When a tile is too
+short for all its controls, the ones that don't fit move into the **…** menu
+at the bottom of the side bar. Renaming a study renames its tab and
+keeps its tiles (a values tile's title and a waveform tile's plot label show the study's name and type); deleting it
+(after the confirmation) removes its tab and tiles.
+
+**Areas.** Each tab can be split into areas, side by side or stacked,
+like editor groups in VS Code. Each area stacks its tiles; the up and down
+arrows reorder tiles within their area. To move a tile elsewhere, drag it by
+the grip (⠿) at the top of its side bar, or by any empty part of the bar.
+A tile stays in its own tab (no other tab or pane accepts it). While you drag, the place it would go is highlighted:
+
+| Drop on | Result |
+|---|---|
+| the left or right edge of the tab | a new full-height column |
+| the top or bottom edge of the tab (when it has columns) | a new full-width row |
+| the left or right edge of an area | that area splits in two, side by side |
+| inside an area | the tiles make room; the tile goes into that gap |
+
+For example, dragging the last of three tiles to the right edge gives two
+columns; dragging a tile to the bottom edge of a two-column tab gives
+a row beneath both. A new area takes an equal share. Each tab is at
+most 3 × 3: no line across it, either way, crosses more than 3 areas, so
+places that would break this aren't offered. Escape, or letting go where
+nothing is highlighted (a tab strip or another pane included), cancels. Drag the gaps between areas to resize
+them. An area disappears when its last tile is moved out or closed. Tiles
+added by a run or by **+ Add tile…** go at the end of the bottom-right
+area of the study's tab. Waveform tiles in an area line up their value axes; other areas keep
+their own (left and right axes separately).
+
+#### Workspace layouts
+
+The workspace layout (the panes and their sizes, which pane is active,
+each pane's tabs in order and its active tab, and in each tab
+the areas and their sizes, tiles, their traces, which
+are hidden and which is selected, each tile's settings (grid, and an `ac` tile's units and
+frequency axis), x-groups, order, heights) is kept by the browser for each project (never in the
+config file) and restored when you reopen the project. Studies added to
+the config outside the UI get empty tabs at the end of the active pane's
+strip; tabs of studies removed outside the UI are dropped, along with any
+pane left empty. A layout from before panes opens as a single pane with
+its tabs in their order. A layout from before
+study tabs opens as one tab per study, in config order, each holding its
+study's tiles in the arrangement they had (an x-group shared by several
+studies becomes one group per study). A
+layout from before split areas opens as a single area, and one from before
+charts held several traces opens with each tile's probe as its only trace. Results
+come back after a reload, or when you reopen the project, for as long as the
+server holds them (each study's latest result, until the server stops). Zoom
+is not kept. After a server restart, restored tiles say "Not run yet" until
+you run again, with their cursors off.
+
+#### Other study types and CSV files
 
 Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
 other types are shown read-only, with a note naming the type
@@ -1740,6 +1639,139 @@ again or the server stops; nothing is written to the project. Reloading the page
 or switching to another project doesn't lose them: reopening the project shows
 them again, and a sweep that is still running keeps going on the server and is
 followed again, with its Cancel button.
+
+### Traces and plotting
+
+Waveform tiles (charts) plot one or more traces against time. Tiles in the same **x-group**
+(`X1`, `X2`, ... shown as a badge in the tile's left side bar) share the time
+axis: zooming or panning one moves them all. The tiles a run adds share one
+group; use the badge's menu to move a tile into another group of its study
+or a **New group**. Groups are numbered within each tab. Switching tabs
+keeps each tab's zoom, cursors and plots; a hidden tab fetches nothing
+until it is shown. Each tile's value axes are its own. The side bar also holds the
+run status, **Fit**, the cursor toggles, **Export**, **Traces**, **Tile settings**
+(the sliders icon), and move up, move down and close. Tile settings turns
+the tile's grid off or on; for an `ac` tile it also holds the units (see
+below). The label at the top left of the plot shows the study, as
+`Step · tran`, then the pointer position (`—, —` while the pointer is elsewhere); the
+chips are stacked one per row at the top right, like a legend.
+
+**Traces.** A run adds one trace per tile; a chart can hold more, all from
+its study, each in its own colour. **Traces** in the side bar (the pulse icon)
+opens a checklist of the study's probes: the chart's traces first, ticked, then
+the others. Click an entry to add or remove that trace; the list stays open
+and entries stay where they are until you reopen it, so you can change several.
+Type in **Filter** to narrow the list (e.g. `out` for `/out` and `/out2`);
+Enter toggles the first match. The chart's last trace can't be unticked.
+
+```
+[Filter      ] [<]       <- open as a panel
+✓ /out
+─────────────
+  /in
+  I(L1)
+```
+
+The panel button docks the list in the tile, left of the plot, which narrows
+to make room (on a narrow tile the panel sits over the plot instead). Close it
+with its × or with **Traces**, which shows as on while the panel is open. The
+panel stays open across reloads. When the side bar is too short for
+**Traces**, the **…** menu has **Traces…**, which opens the panel. Hiding a
+trace stays on its chip. Each chip names its probe in the trace's colour:
+
+| On a chip | Effect |
+|---|---|
+| click | select the trace (outlined); Y cursors, Shift+wheel and the crosshair's horizontal line use it |
+| eye button | hide or show the trace (a hidden trace is dimmed and left out of fitting, the readout and export) |
+| &times; | remove the trace (the next one is selected; removing the last closes the chart) |
+| drag onto another chart of the same study | copy the trace there (charts that can take it are outlined; Escape cancels) |
+
+Voltages and currents in one chart get separate axes: the first trace's
+unit on the left, the other on the right, e.g. `/out` in volts on the left
+and `I(L1)` in amperes on the right. An axis whose traces are all hidden is
+hidden. A trace the latest run didn't record draws no line and its chip
+says so.
+
+| Gesture | Effect |
+|---|---|
+| wheel | zoom time around the pointer |
+| Shift+wheel | zoom the selected trace's axis around the pointer |
+| drag | pan time (and each value axis you have zoomed) |
+| drag a cursor's line or label | move that cursor |
+| Ctrl/Cmd+drag | zoom time and every shown value axis to the box |
+| double-click, or **Fit** | whole run; each value axis fitted to its traces |
+
+Re-running keeps the group's zoom. Long runs stay fast: the server sends at
+most about two samples per pixel column (the minimum and maximum of each),
+and full resolution once you zoom in far enough. Plots follow the system's
+light or dark theme.
+
+**Cursors and measurements.** Hovering over a plot shows a dashed crosshair:
+a vertical line at that time in every tile of its group, and in each tile a
+horizontal line at the selected trace's value there. The label at the top
+left shows that position, for example `400µs, 1.25V`, after a ring in the
+selected trace's colour. The **X cursors**
+button in the side bar shows the group's time cursors X1 and X2 (in every
+tile of the group, starting at a third and two thirds of the visible
+range); the **Y cursors** button shows that tile's own value cursors Y1 and
+Y2, on the selected trace's axis (selecting a trace on the other axis moves
+them there). Cursors are drawn dimmed with a label beside each line. Drag a cursor
+anywhere along its line, or by its label, to move it; the cursor under the
+pointer is highlighted and the crosshair is hidden while it is. A readout
+strip under the plot covers the selected trace. Its first line shows X1,
+X2, ΔX, 1/ΔX, Y1, Y2 and ΔY; the second starts with the trace's name and
+shows its values at X1 and X2. X1–X2 is the measurement gate: the second
+line also shows the trace's min, max, peak-to-peak, mean and RMS over it,
+computed by the server from every sample (mean and RMS weighted by time).
+While you drag, values come from the plotted data and are marked `≈`; they
+become exact when you let go. Select another trace to read it instead.
+
+**Export** in a tile's side bar saves a **PNG** of the plot as shown (always in
+light colours, with its dimmed, labelled cursors, a title, for several
+traces a key, and the cursor readout below the plot while it is shown) or a **CSV** of every sample of
+the visible traces (one column each) over the visible range, the whole run, or X1–X2 (offered while
+the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
+`step-response_tran__Vout.csv` for the study "Step response" (the PNG title
+is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
+is written on the server. Several traces join their names:
+`step-response_tran__Vin_I_L1_.csv` with header `time,/Vin,I(L1)`.
+
+**AC tiles (Bode plots).** A tile of an `ac` study plots each trace's
+magnitude (solid) against the left axis and its unwrapped phase (dashed, same
+colour) against the right axis, over frequency. Everything above works the
+same along the frequency axis: x-groups, zoom, pan, crosshair, cursors,
+trace chips and export. The differences:
+
+* **Tile settings** sets, for that tile only:
+  * the magnitude: `|A|` (V or A), dB (shown as dBV for voltages and dBA for
+    currents) or dBm, with a reference impedance (default 50 Ω, e.g. `600`
+    or `1k`) that the axis title shows, as in `dBm (50Ω)`;
+  * the phase: degrees or radians;
+  * the frequency axis: logarithmic (the default for `dec` and `oct` sweeps)
+    or linear;
+  * the grid.
+
+  Changing units redraws at once, without running again. 1 V into 50 Ω reads
+  about 13dBm.
+* On a log axis, the wheel zooms around the pointer's frequency and dragging
+  pans by a constant ratio. The X cursors start at a third and two thirds of
+  the decades shown. Grid lines stay on round frequencies as you zoom: labels
+  at each decade, then at 1, 2 and 5 times it below about a decade, and on
+  every line when zoomed in further.
+* Each chip has **|V|** (or **|I|** for a current) and **∠** buttons that hide
+  or show the magnitude or the phase of the trace; a hidden part's button is
+  dimmed.
+* All traces in an AC tile are of one kind (all voltages or all currents), so
+  **Traces** and trace drags offer only that kind.
+* The crosshair label shows frequency, magnitude and phase, e.g.
+  `1kHz, -3.01dBV, -45°`.
+* The readout's first line shows X1, X2, their ratio, and the decades
+  between them (log axis) or ΔX (linear). The selected trace's line shows
+  its magnitude and phase at X1 and X2, then Y1, Y2 and ΔY, since the Y
+  cursors sit on that trace's axis. There are no gate statistics.
+* **Export → CSV** writes the raw complex response (`frequency,/out_re,/out_im`)
+  over the visible range, the whole sweep or X1–X2, whatever units the tile
+  shows.
 
 ## Agentic Interface (MCP)
 

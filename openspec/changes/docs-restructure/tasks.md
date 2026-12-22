@@ -1,15 +1,15 @@
 ## 1. Links test
 
-- [ ] 1.1 Add `tests/test_docs.py`, covering GitHub anchors for the guide's headings, and every link between `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design.md`, `docs/developers.md` and `kicad_plugin/README.md` (relative or full GitHub URLs; a missing doc is skipped until it exists); verify it passes on the current docs and fails, naming the link, when a link is broken by hand.
+- [x] 1.1 Add `tests/test_docs.py`, covering GitHub anchors for the guide's headings, and every link between `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design.md`, `docs/developers.md` and `kicad_plugin/README.md` (relative or full GitHub URLs; a missing doc is skipped until it exists); verify it passes on the current docs and fails, naming the link, when a link is broken by hand.
 
 ## 2. Move sections (move-only commit)
 
-- [ ] 2.1 Reorder `docs/usage.md` into the seven top-level sections from the spec, moving existing text only and adjusting heading levels and link targets: Prerequisites, the plugin and Project layout under Installation; the configuration subsections in UI order under Study Configuration and Batch Execution; `serve`, `ui`, the launcher troubleshooting, "Editing and running sweeps in the web UI" and the plotting text under Web UI; the agent section as Agentic Interface (MCP). Verify with `git diff --color-moved` that only headings and link targets changed, and that the links test passes.
-- [ ] 2.2 Commit the move on its own.
+- [x] 2.1 Reorder `docs/usage.md` into the seven top-level sections from the spec, moving existing text only and adjusting heading levels and link targets: Prerequisites, the plugin and Project layout under Installation; the configuration subsections in UI order under Study Configuration and Batch Execution; `serve`, `ui`, the launcher troubleshooting, "Editing and running sweeps in the web UI" and the plotting text under Web UI; the agent section as Agentic Interface (MCP). Verify with `git diff --color-moved` that only headings and link targets changed, and that the links test passes.
+- [x] 2.2 Commit the move on its own.
 
 ## 3. Web UI workflow subsections
 
-- [ ] 3.1 Turn the web UI's numbered steps into `####` subsections with short titles, keeping their text, and put the traces and plotting material in one subsection; verify that no paragraph is lost (compare word counts of the section before and after) and that the links test passes.
+- [x] 3.1 Turn the web UI's numbered steps into `####` subsections with short titles, keeping their text, and put the traces and plotting material in one subsection; verify that no paragraph is lost (compare word counts of the section before and after) and that the links test passes.
 
 ## 4. New content
 
