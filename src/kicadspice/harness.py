@@ -12,6 +12,8 @@ from typing import Any
 
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
+from kicadspice.config_format import SOURCE_KEYS, STIMULUS_KEYS, check_keys
+
 SUPPORTED_SOURCE_TYPES = ("V",)
 
 
@@ -212,6 +214,7 @@ def validate_sources(study_name: str, sources: Any) -> None:
         if not isinstance(name, str) or not name:
             raise SourceError(f"{label}: missing a non-empty 'name'.")
         label = f"{where} source {name!r}"
+        check_keys(label, source, SOURCE_KEYS, error=SourceError)
         if name in seen:
             raise SourceError(f"{where} has duplicate source name {name!r}.")
         seen.add(name)
@@ -308,6 +311,7 @@ def _is_value(value: Any) -> bool:
 def _validate_stimulus(label: str, stimulus: Any) -> None:
     if not isinstance(stimulus, dict):
         raise SourceError(f"{label} has a 'stimulus' that must be an object.")
+    check_keys(label, stimulus, STIMULUS_KEYS, "stimulus", error=SourceError)
     kind = stimulus.get("type")
     function = STIMULUS_FUNCTIONS.get(kind) if isinstance(kind, str) else None
     if function is None:
