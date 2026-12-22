@@ -33,7 +33,7 @@ SPICE_DIR = "_spice"
 # Temporary schematic copies made while a sheet is exported; kicad-cli only loads names ending in .kicad_sch.
 SCHEMATIC_TEMP_SUFFIX = TEMP_SUFFIX + ".kicad_sch"
 NOT_FOUND = (
-    "kicad-cli was not found on PATH or in KiCad's usual install folders; install KiCad 8 or later, "
+    "kicad-cli was not found on PATH or in KiCad's usual install folders; install KiCad 9 or later, "
     "or set KICAD_CLI to its path."
 )
 # The kicad-cli of the KiCad that started the plugin: a preference, unlike KICAD_CLI (see find_kicad_cli).
@@ -578,7 +578,7 @@ def _export_patched(
         if sch.is_kicad6_format():
             raise SheetPathError(
                 f"{path.name} was saved in the KiCad 6 format, which keeps instance data in a 'symbol_instances' "
-                "list. Open the project in KiCad 8 or later and save it, then export again."
+                "list. Open the project in KiCad 9 or later and save it, then export again."
             )
         copies[key] = f".{path.stem}.{token}-{len(order)}{SCHEMATIC_TEMP_SUFFIX}"
         order.append(path)

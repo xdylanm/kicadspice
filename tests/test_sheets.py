@@ -314,7 +314,7 @@ def test_kicad6_sheet_refused(tmp_path, monkeypatch):
     (tmp_path / "s6.kicad_sch").write_text(
         '(kicad_sch (version 20211123) (uuid "f6") (symbol (lib_id "Device:R") (uuid "x1")))'
     )
-    with pytest.raises(SheetPathError, match="s6.kicad_sch.*KiCad 8 or later"):
+    with pytest.raises(SheetPathError, match="s6.kicad_sch.*KiCad 9 or later"):
         export_netlist(root, sheet="/s/")
     assert not calls.exists()
 
