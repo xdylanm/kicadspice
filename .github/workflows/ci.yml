@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feat/windows-ci]  # TEMPORARY: run every Windows KiCad version before merging
+    branches: [main]
 
 env:
   NGSPICE_VERSION: "47"
@@ -93,7 +93,7 @@ jobs:
   test-windows:
     name: test (windows)
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -122,7 +122,7 @@ jobs:
   kicad-windows:
     name: kicad ${{ matrix.version }} (windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
