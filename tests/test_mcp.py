@@ -592,6 +592,16 @@ def test_create_config(tmp_path):
     assert path.read_bytes() == before
 
 
+def test_create_config_writes_the_schema_and_format_and_get_config_shows_them(tmp_path):
+    root = no_config_root(tmp_path)
+    with make_env(root, DIVIDER) as env:
+        env.call("create_config")
+        error, result = env.call("get_config")
+    assert not error
+    assert list(result["config"])[:3] == ["$schema", "format_version", "project"]
+    assert result["config"]["format_version"] == 1 and result["config"]["$schema"].endswith("config-v1.schema.json")
+
+
 def test_create_config_when_one_exists_changes_nothing(env):
     path = env.root / "rc_lowpass" / "rc_lowpass.json"
     before = path.read_bytes()
