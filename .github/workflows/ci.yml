@@ -4,10 +4,18 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, feat/windows-ci]  # TEMPORARY: run every Windows KiCad version before merging
 
 env:
   NGSPICE_VERSION: "47"
+  # The KiCad build each Windows kicad job installs, and where its installer is. Unlike the
+  # Linux PPAs, these are pinned: bump them by hand for a new release (11.0.0 to replace rc1).
+  KICAD_WINDOWS: >-
+    {
+      "9.0": {"build": "9.0.9", "url": "https://github.com/KiCad/kicad-source-mirror/releases/download/9.0.9/kicad-9.0.9-x86_64.exe"},
+      "10.0": {"build": "10.0.9", "url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.9/kicad-10.0.9-x86_64.exe"},
+      "11.0": {"build": "11.0.0-rc1", "url": "https://downloads.kicad.org/kicad/windows/explore/stable/download/kicad-11.0.0-rc1-x86_64.exe"}
+    }
 
 jobs:
   test:
@@ -75,6 +83,82 @@ jobs:
           pytest -rs -m kicad -k "kicad-${{ matrix.version }}" --durations=5 | tee pytest.log
 
       - name: Fail if any test was skipped
+        run: |
+          if grep "^SKIPPED" pytest.log; then
+            echo "::error::KiCad tests were skipped in CI"
+            exit 1
+          fi
+
+  # The test job's tests on Windows, with the official Windows build of ngspice.
+  test-windows:
+    name: test (windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-tests
+        with:
+          ngspice-version: ${{ env.NGSPICE_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Run tests
+        shell: bash
+        run: pytest -rs -m "not kicad" | tee pytest.log
+
+      - name: Fail if simulation tests were skipped
+        shell: bash
+        run: |
+          if grep -E "SKIPPED.*(ngspice|openjellybean)" pytest.log; then
+            echo "::error::Simulation tests were skipped in CI"
+            exit 1
+          fi
+
+  # The kicad job's tests on Windows, with KiCad's official installer. A pull request runs the
+  # latest stable version only; a push to main runs every version.
+  kicad-windows:
+    name: kicad ${{ matrix.version }} (windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(github.event_name == 'pull_request' && '["10.0"]' || '["9.0", "10.0", "11.0"]') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install KiCad
+        shell: pwsh
+        env:
+          KICAD_BUILD: ${{ fromJSON(env.KICAD_WINDOWS)[matrix.version].build }}
+          KICAD_URL: ${{ fromJSON(env.KICAD_WINDOWS)[matrix.version].url }}
+        run: |
+          $dir = "C:\kicad"
+          $time = Measure-Command { curl.exe -fsSL --retry 3 -o kicad.exe $env:KICAD_URL }
+          "Downloaded KiCad $env:KICAD_BUILD in $([int]$time.TotalSeconds) s"
+          # NSIS: /S is silent, and /D (unquoted, last) sets the folder.
+          $time = Measure-Command { Start-Process .\kicad.exe -ArgumentList "/S", "/D=$dir" -Wait }
+          "Installed in $([int]$time.TotalSeconds) s"
+          Remove-Item kicad.exe
+          $cli = "$dir\bin\kicad-cli.exe"
+          if (-not (Test-Path $cli)) { throw "kicad-cli not found at $cli" }
+          & $cli version
+          $variable = "KICAD_CLI_" + "${{ matrix.version }}".Replace(".", "_")
+          "$variable=$cli" >> $env:GITHUB_ENV
+
+      - uses: ./.github/actions/setup-tests
+        with:
+          ngspice-version: ${{ env.NGSPICE_VERSION }}
+
+      - name: Run KiCad tests
+        shell: bash
+        run: pytest -rs -m kicad -k "kicad-${{ matrix.version }}" --durations=5 | tee pytest.log
+
+      - name: Fail if any test was skipped
+        shell: bash
         run: |
           if grep "^SKIPPED" pytest.log; then
             echo "::error::KiCad tests were skipped in CI"

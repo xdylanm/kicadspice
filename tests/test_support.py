@@ -105,7 +105,9 @@ def _cli(directory: Path, output: str) -> str:
 def no_kicad(monkeypatch):
     for name in ("KICAD_CLI", *map(support.kicad_cli_variable, support.KICAD_VERSIONS)):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(support.shutil, "which", lambda name: None)
+    # Hide only kicad-cli: fake executables on Windows find Git for Windows' sh through which("git").
+    which = support.shutil.which
+    monkeypatch.setattr(support.shutil, "which", lambda name, *a, **k: None if name == "kicad-cli" else which(name, *a, **k))
 
 
 def test_version_variable_wins_over_the_default(tmp_path, monkeypatch, no_kicad):
