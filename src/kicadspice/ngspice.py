@@ -1,5 +1,6 @@
 """Batch-mode ngspice runner."""
 
+import locale
 import os
 import re
 import shutil
@@ -30,8 +31,30 @@ def find_ngspice() -> str:
     return found
 
 
+def decode_output(data: bytes) -> str:
+    """ngspice output as text, decoded line by line.
+
+    ngspice writes text from files (netlist lines, include paths) as UTF-8 but echoes paths from its
+    command line in the ANSI code page on Windows, so one log can hold both. Each line is read as
+    UTF-8 and, when it is not valid UTF-8, in the locale's encoding with undecodable bytes replaced.
+    CRLF becomes LF, as text mode would read it.
+    """
+    lines = []
+    for line in data.splitlines(keepends=True):
+        try:
+            lines.append(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            lines.append(line.decode(locale.getencoding(), errors="replace"))
+    return "".join(lines).replace("\r\n", "\n")
+
+
+def read_log(log_path: Path) -> str:
+    """An ngspice log's text (see ``decode_output``), or "" when there is none."""
+    return decode_output(log_path.read_bytes()) if log_path.is_file() else ""
+
+
 def _log_tail(log_path: Path, fallback: str = "") -> str:
-    text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    text = read_log(log_path)
     text = text.strip() or fallback.strip()
     return "\n".join(text.splitlines()[-LOG_TAIL_LINES:])
 
@@ -46,7 +69,7 @@ def _missing_files(text: str) -> list[str]:
 
 
 def _failure(message: str, log_path: Path, fallback: str = "", *, search_dir: Path) -> RuntimeError:
-    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    log_text = read_log(log_path)
     missing = _missing_files(log_text + "\n" + fallback)
     if missing:
         message = (
@@ -91,8 +114,7 @@ def run_ngspice(
     command = [executable, "-b", "-r", str(raw_path), "-o", str(log_path), str(netlist)]
     try:
         completed = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
-            creationflags=NO_WINDOW,
+            command, cwd=cwd, env=env, capture_output=True, timeout=timeout, creationflags=NO_WINDOW
         )
     except subprocess.TimeoutExpired:
         message = f"ngspice timed out during the {description} after {timeout:g} s."
@@ -100,7 +122,7 @@ def run_ngspice(
     except OSError as error:
         raise RuntimeError(f"ngspice could not be started: {error}") from error
 
-    output = (completed.stdout or "") + (completed.stderr or "")
+    output = decode_output(completed.stdout or b"") + decode_output(completed.stderr or b"")
     if completed.returncode != 0:
         raise _failure(f"ngspice could not complete the {description}.", log_path, output, search_dir=cwd)
     if not raw_path.is_file():

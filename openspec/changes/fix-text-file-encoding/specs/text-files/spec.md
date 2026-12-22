@@ -1,14 +1,18 @@
 ## ADDED Requirements
 
 ### Requirement: Text files are read as UTF-8
-kicadspice SHALL decode the text files it reads as UTF-8 on every platform, whatever the system's code page: study configs (see "Configuration file encoding" in the `cli-node-voltage` capability), ngspice logs and ngspice ASCII raw files. Text that ngspice and kicad-cli write to standard output and standard error and that kicadspice captures SHALL also be decoded as UTF-8. When reading an ngspice log, a raw file or captured tool output, a byte sequence that is not valid UTF-8 SHALL be replaced with U+FFFD and SHALL NOT stop the run.
+kicadspice SHALL decode the text files it reads as UTF-8 on every platform, whatever the system's code page: study configs (see "Configuration file encoding" in the `cli-node-voltage` capability) and ngspice ASCII raw files. Text that kicad-cli writes to standard output and standard error and that kicadspice captures SHALL also be decoded as UTF-8. ngspice logs and captured ngspice output SHALL be decoded line by line: a line that is valid UTF-8 SHALL be read as UTF-8, and any other line in the system's locale encoding, because ngspice on Windows echoes paths from its command line in the ANSI code page while it writes text from files in UTF-8. A byte that cannot be decoded SHALL be replaced with U+FFFD and SHALL NOT stop the run.
 
 #### Scenario: Library path with non-ASCII characters in an ngspice error
 - **WHEN** a netlist includes `C:/models/modèles μ/jellybean.lib`, the file does not exist, and ngspice writes the path to its log as UTF-8
 - **THEN** the study's error names `C:/models/modèles μ/jellybean.lib` exactly
 
+#### Scenario: Log mixing UTF-8 and code-page lines
+- **WHEN** on Windows with code page 1252 an ngspice log holds a line naming `C:/models/modèles μ/jellybean.lib` in UTF-8 and a line naming `C:\Users\Jürgen\n.cir` in cp1252
+- **THEN** the study's error shows both paths exactly
+
 #### Scenario: Invalid UTF-8 in a log
-- **WHEN** an ngspice log contains a byte that is not valid UTF-8
+- **WHEN** an ngspice log contains a byte that is neither valid UTF-8 nor defined in the locale encoding
 - **THEN** the study's error is reported with that byte replaced, and no decoding error is raised
 
 ### Requirement: Text files are written as UTF-8 with LF line endings

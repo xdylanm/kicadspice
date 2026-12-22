@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from kicadspice.harness import STIMULUS_FUNCTIONS, SourceError, render_function, validate_sources
-from kicadspice.ngspice import run_ngspice
+from kicadspice.ngspice import decode_output, run_ngspice
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.waveform import window
 
@@ -56,7 +56,7 @@ def preview_netlist(stimulus: dict[str, Any], dc: Any = 0) -> str:
 def _first_error(log: Path, lines: int = 6) -> str:
     """The start of the first error in an ngspice log; later errors usually follow from it."""
     try:
-        text = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = decode_output(log.read_bytes()).splitlines()
     except OSError:
         return ""
     start = next((i for i, line in enumerate(text) if "error" in line.lower()), None)
