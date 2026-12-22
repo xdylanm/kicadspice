@@ -1,5 +1,5 @@
 name: Set up the tests
-description: Python, ngspice (built from source and cached) and the package with its dev extras
+description: Python, ngspice (built from source on Linux, the official build on Windows; cached) and the package with its dev extras
 
 inputs:
   ngspice-version:
@@ -31,7 +31,7 @@ runs:
         key: ngspice-${{ inputs.ngspice-version }}-${{ steps.image.outputs.name }}
 
     - name: Build ngspice
-      if: steps.ngspice-cache.outputs.cache-hit != 'true'
+      if: runner.os == 'Linux' && steps.ngspice-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NGSPICE_VERSION: ${{ inputs.ngspice-version }}
@@ -44,13 +44,32 @@ runs:
         make -j"$(nproc)"
         make install
 
+    # On Windows, use the official build. Its ngspice.exe is a GUI program, so kicadspice
+    # and the tests run the console build, ngspice_con.exe, from the same folder.
+    - name: Download ngspice
+      if: runner.os == 'Windows' && steps.ngspice-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NGSPICE_VERSION: ${{ inputs.ngspice-version }}
+      run: |
+        curl -fsSL --retry 3 -o ngspice.7z \
+          "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/${NGSPICE_VERSION}/ngspice-${NGSPICE_VERSION}_64.7z/download"
+        7z x -y -o"$HOME/ngspice" ngspice.7z > /dev/null
+        rm ngspice.7z
+
     - name: Put ngspice on PATH
       shell: bash
-      run: echo "$HOME/ngspice/bin" >> "$GITHUB_PATH"
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          cygpath -w "$HOME/ngspice/Spice64/bin" >> "$GITHUB_PATH"
+        else
+          echo "$HOME/ngspice/bin" >> "$GITHUB_PATH"
+        fi
 
     - name: Show ngspice version
       shell: bash
-      run: ngspice -v | head -n 3
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then ngspice_con -v | head -n 3; else ngspice -v | head -n 3; fi
 
     - name: Install package
       shell: bash

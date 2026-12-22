@@ -1,7 +1,7 @@
 ## 1. Tests
 
-- [ ] 1.1 Make the `no_kicad` fixture in `tests/test_support.py` hide only `kicad-cli` from `shutil.which`, deferring to the real lookup for other names
-- [ ] 1.2 Run `tests/test_support.py` on Windows and confirm none of its tests skip for Git for Windows' `sh`
+- [x] 1.1 Make the `no_kicad` fixture in `tests/test_support.py` hide only `kicad-cli` from `shutil.which`, deferring to the real lookup for other names
+- [x] 1.2 Run `tests/test_support.py` on Windows and confirm none of its tests skip for Git for Windows' `sh`
 
 ## 2. Shared setup action
 
