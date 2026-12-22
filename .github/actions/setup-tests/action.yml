@@ -5,13 +5,16 @@ inputs:
   ngspice-version:
     description: ngspice release to build
     required: true
+  python-version:
+    description: Python X.Y to run the tests on
+    default: "3.13"  # the minimum supported version
 
 runs:
   using: composite
   steps:
     - uses: actions/setup-python@v7
       with:
-        python-version: "3.13"
+        python-version: ${{ inputs.python-version }}
         cache: pip
         cache-dependency-path: pyproject.toml
 
