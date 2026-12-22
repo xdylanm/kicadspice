@@ -2,9 +2,7 @@
 
 ## Purpose
 Lets an agent drive kicadspice over the Model Context Protocol: read projects and netlists, change studies, export netlists, run studies and inspect their results, all through the running `kicadspice serve` for a project root, so that whatever the agent saves or runs is what the web UI shows.
-
 ## Requirements
-
 ### Requirement: Start the MCP server for a path
 The CLI SHALL provide an `mcp` subcommand taking an optional `PATH`, which defaults to the current directory. It SHALL resolve `PATH` to a server root and an optional default project exactly as `kicadspice ui` resolves its `PATH`: a `.kicad_pro` or `.kicad_sch` file gives its folder as the root and its schematic as the default project; a folder is the root, and its single `.kicad_pro` with a matching schematic, when there is exactly one, is the default project.
 
@@ -359,3 +357,11 @@ When the web server refuses a project's config because it resolves outside the r
 #### Scenario: Data folder linked outside the root
 - **WHEN** a project's `_spice/data` is a symbolic link to a folder outside the root and a `tran` study run by the agent finishes
 - **THEN** the summary has no data file and a note saying it could not be saved because the folder resolves outside the root, and nothing is written in the outside folder
+
+### Requirement: Unsaved data file names the path and cause
+When the MCP server cannot save a run's or sweep's data file in the project's `_spice/data/` folder because of a file system error, the summary's note SHALL name the file or folder and the likely cause, in the same terms as `kicadspice run` (see the `cli-node-voltage` capability's "Output folder and file errors name the path and cause"), and the run SHALL still be reported with its results.
+
+#### Scenario: Data file open in another program
+- **WHEN** an agent's `tran` run finishes on Windows and its data file in `_spice/data/` is open in a program that locks it
+- **THEN** the run's summary has no data file and a note naming the file and saying it is open in another program and to close it there
+
