@@ -117,6 +117,8 @@ def run_ngspice(
     ``search_dir`` is the working directory of the ngspice process (default: the netlist's
     directory); relative ``.include``/``.lib`` paths that are not found beside the netlist are
     resolved against it. The netlist, raw file, log and ``.spiceinit`` stay in the netlist's directory.
+    The raw file and log are named after the netlist, and all three paths go on ngspice's command
+    line, which ngspice on Windows reads in the ANSI code page: give the netlist an ASCII file name.
 
     Raises RuntimeError (including the simulator's output where available) on failure.
     """
