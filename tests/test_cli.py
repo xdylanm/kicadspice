@@ -947,7 +947,7 @@ def test_version_flag(capsys):
 
     captured = capsys.readouterr()
     assert error.value.code == 0
-    assert captured.out == "kicadspice 0.1\n"
+    assert captured.out == "kicadspice 0.1.0\n"
 
 # --- netlist editor / simulator failure scenarios ---
 

@@ -46,6 +46,23 @@ jobs:
             exit 1
           fi
 
+  # The built distribution: contents, metadata, and a clean install that runs outside the repository.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install the build tools
+        run: pip install build twine
+
+      - name: Check the distribution
+        run: python scripts/check_dist.py
+
   # The real kicad-cli tests and the end-to-end workflows, once per KiCad version.
   kicad:
     name: kicad ${{ matrix.version }}
