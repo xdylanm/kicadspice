@@ -1027,7 +1027,7 @@ kicadspice run --export-netlist study.json             # export the project's ne
 ```
 
 * kicad-cli is taken from the `KICAD_CLI` environment variable if set,
-  otherwise from `PATH`. It ships with KiCad 8 and later. Simulation does not
+  otherwise from `PATH`. It ships with KiCad 9 and later. Simulation does not
   need it.
 * **KiCad AppImage.** An AppImage can take many seconds to start the first
   time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
@@ -1120,7 +1120,7 @@ kicadspice run --export-netlist study.json                 # exports each study'
   that sheet. If it is placed more than once, the export fails: use the root
   schematic as the project and set the study's `sheet` instead.
 * Sheet exports need a project saved by KiCad 7 or later. Open and save a KiCad
-  6 project in KiCad 8 first.
+  6 project in KiCad 9 first.
 
 #### Library paths
 
