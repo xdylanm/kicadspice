@@ -6,6 +6,7 @@ back to the ANSI code page or to CRLF.
 
 import json
 import locale
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -92,7 +93,7 @@ def test_harness_in_non_cp1252_directory_is_utf8_with_lf(tmp_path):
     work.mkdir()
     harness, _ = cli._prepare(DIVIDER_NETLIST, ".op", [], str(work), SOURCES)
     text = assert_utf8_lf(harness)
-    assert f'.include "{(work / DIVIDER_NETLIST.name).resolve()}"' in text
+    assert f'.include "{(work / "netlist.cir").resolve()}"' in text
     assert "μ" in text
 
 
@@ -211,6 +212,43 @@ def test_raw_file_with_utf8_vector_name_reads(tmp_path):
         "Variables:\n\t0\tv(/µΩ)\tvoltage\nValues:\n 0\t2.5\n".encode("utf-8")
     )
     assert read_raw(raw).get_wave("v(/µΩ)") == [2.5]
+
+
+# --- file names on the ngspice command line (issue #153) ---------------------------------
+
+TRAN = {"tstep": "1u", "tstop": "10u"}
+AC = {"variation": "dec", "points": 5, "fstart": "1", "fstop": "1k"}
+
+
+@pytest.mark.parametrize("sources", [None, SOURCES], ids=["plain", "harness"])
+@pytest.mark.parametrize("analysis", ["op", "tran", "ac"])
+def test_ngspice_command_line_file_names_are_ascii(tmp_path, monkeypatch, analysis, sources):
+    """ngspice on Windows reads its command line in the ANSI code page, so the names kicadspice gives it are ASCII."""
+    spice = tmp_path / "_spice"
+    spice.mkdir()
+    netlist = spice / "opa μ 放大器.cir"
+    netlist.write_bytes(DIVIDER_NETLIST.read_bytes())
+    commands = []
+
+    def fake_run(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, b"", b"")
+
+    monkeypatch.setenv("NGSPICE_EXE", "ngspice")
+    monkeypatch.setattr(ngspice.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="could not complete"):
+        if analysis == "op":
+            cli.run_operating_point(netlist, ["/Vout"], [], sources)
+        elif analysis == "tran":
+            cli.run_transient(netlist, ["/Vout"], TRAN, [], sources)
+        else:
+            cli.run_ac(netlist, ["/Vout"], AC, [], sources)
+    (command,) = commands
+    assert command[1:3] == ["-b", "-r"] and command[4] == "-o"
+    paths = [Path(command[i]) for i in (3, 5, 6)]
+    assert all(path.name.isascii() for path in paths), paths
+    assert len({path.parent for path in paths}) == 1 and paths[0].parent != spice
+    assert netlist.read_bytes() == DIVIDER_NETLIST.read_bytes()
 
 
 # --- simulation in a temporary directory with a non-ASCII name ---------------------------

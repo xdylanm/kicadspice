@@ -111,9 +111,8 @@ def _columns(path: str) -> list[list[float]]:
         return [[float(value) for value in row] for row in list(csv.reader(handle))[1:]]
 
 
-def test_run(project):
-    config = project / "opa_ckts.json"
-    config.write_text(json.dumps(CONFIG))
+def _run_config(config: Path) -> None:
+    """Run ``config`` with ``kicadspice run --export-netlist`` and check the results."""
     result = subprocess.run([*CLI, "run", "--export-netlist", "--json", str(config)], capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout + result.stderr
     document = json.loads(result.stdout[result.stdout.index("{") :])
@@ -125,6 +124,29 @@ def test_run(project):
         return min(response, key=lambda point: abs(math.log(point[0] / frequency)))[1]
 
     check(voltages["op"], (min(output), max(output)), (at(10), at(CORNER)))
+
+
+def test_run(project):
+    config = project / "opa_ckts.json"
+    config.write_text(json.dumps(CONFIG))
+    _run_config(config)
+
+
+NON_ASCII_NAME = "opa μ 放大器"  # μ and the CJK characters are outside the Windows code page (issue #153)
+
+
+def test_run_project_with_non_ascii_name(project):
+    """A schematic named outside the code page still runs: ngspice reads its command line in that code page."""
+    renamed = project.parent / "renamed"
+    renamed.mkdir()
+    for file in project.glob("*.kicad_*"):
+        # As KiCad's Save As does: the top sheet's files, and the project name in the sheets' instance data.
+        text = file.read_text(encoding="utf-8").replace("opa_ckts", NON_ASCII_NAME)
+        (renamed / file.name.replace("opa_ckts", NON_ASCII_NAME)).write_text(text, encoding="utf-8", newline="")
+    config = renamed / f"{NON_ASCII_NAME}.json"
+    config.write_text(json.dumps({**CONFIG, "project": f"{NON_ASCII_NAME}.kicad_sch"}, ensure_ascii=False), encoding="utf-8")
+    _run_config(config)
+    assert (renamed / "_spice" / f"{NON_ASCII_NAME}.cir").is_file()
 
 
 # --- kicadspice serve, and the plugin's kicadspice ui ---

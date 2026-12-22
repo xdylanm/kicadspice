@@ -170,6 +170,11 @@ def load_study_netlist(netlist_path: Path, parameters: list[dict[str, Any]] | No
     return netlist
 
 
+# The ASCII names of a run's working netlists in its private temporary directory (see _prepare).
+WORK_NETLIST = "netlist.cir"
+WORK_HARNESS = "harness.cir"
+
+
 def _prepare(
     netlist_path: Path,
     directive: str,
@@ -183,7 +188,11 @@ def _prepare(
     """Write a private edited copy of the netlist; return the netlist to simulate and the current vectors.
 
     ``netlist`` is the circuit already loaded from ``netlist_path`` and edited (see ``load_study_netlist``);
-    when given, ``parameters`` is not applied again. ``netlist_path`` still names the written copies.
+    when given, ``parameters`` is not applied again.
+
+    The copy is ``WORK_NETLIST`` and the harness ``WORK_HARNESS`` in ``output_directory``, whatever
+    ``netlist_path`` is called: ngspice on Windows reads its command line in the ANSI code page, so a
+    file name it is given (and the raw and log named after it) must be ASCII (issue #153).
 
     Without sources the analysis directive is added to the copy and the copy is returned.
     With sources the copy is left as the bare circuit, and a generated harness netlist
@@ -200,7 +209,7 @@ def _prepare(
     save = current_probes.save_line(vectors)
     if save:
         netlist = netlist.directives.add(save)
-    temporary_netlist = Path(output_directory) / netlist_path.name
+    temporary_netlist = Path(output_directory) / WORK_NETLIST
     if not sources:
         netlist.directives.add(directive).save(temporary_netlist)
         return temporary_netlist, vectors
@@ -212,7 +221,7 @@ def _prepare(
     if absent:
         raise LookupError(f"Source net(s) not present in the netlist: {', '.join(repr(n) for n in absent)}.")
     netlist.save(temporary_netlist)
-    harness_path = Path(output_directory) / f"{netlist_path.stem}.harness.cir"
+    harness_path = Path(output_directory) / WORK_HARNESS
     harness_path.write_text(render_harness(temporary_netlist, sources, directive), encoding="utf-8", newline="\n")
     return harness_path, vectors
 
