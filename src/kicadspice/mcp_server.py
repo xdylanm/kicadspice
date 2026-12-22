@@ -29,6 +29,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from kicadspice import launcher, mcp_results, ui_actions
+from kicadspice.oserrors import OutputError, output_error
 
 LOOPBACK = launcher.LOOPBACK
 CALL_TIMEOUT = 30.0  # seconds for an ordinary API call
@@ -179,8 +180,11 @@ class ServerLink:
 
     def download(self, path: str, query: Any, directory: Path, name: str | None = None) -> Path:
         """GET ``path`` into ``directory`` (created), as ``name`` or the server's attachment name; atomic."""
-        directory.mkdir(parents=True, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(dir=directory, prefix=".download-")
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            handle, temporary = tempfile.mkstemp(dir=directory, prefix=".download-")
+        except OSError as error:
+            raise output_error(error, directory, folder=True) from error
         try:
             with os.fdopen(handle, "w+b") as sink:
                 status, headers, data = self._send("GET", path, query, None, CALL_TIMEOUT, sink)
@@ -193,7 +197,10 @@ class ServerLink:
                 if not name:
                     raise ApiError(502, "The server's download has no file name.")
             target = directory / name
-            os.replace(temporary, target)
+            try:
+                os.replace(temporary, target)
+            except OSError as error:
+                raise output_error(error, target) from error
             return target
         finally:
             with contextlib.suppress(OSError):
@@ -276,7 +283,7 @@ def finish_single(job: Job, link: ServerLink, root: Path, response: dict[str, An
         job.server_run_id = response["run_id"]
         try:
             summary.update(mcp_results.write_run_csv(link, root, job.project, response["run_id"], summary["study"], response["probes"]))
-        except (ApiError, OSError) as error:
+        except (ApiError, OutputError, OSError) as error:
             summary.update({"data_file": None, "data_note": f"The data file could not be saved: {getattr(error, 'message', error)}"})
     job.summary = summary
     job.state = "done"
@@ -299,7 +306,7 @@ def follow_sweep(job: Job, link: ServerLink, root: Path, response: dict[str, Any
     summary, job.point_runs = mcp_results.summarize_sweep(response, progress, stype)
     try:
         summary.update(mcp_results.write_sweep_files(link, root, job.project, sweep_id, stype))
-    except (ApiError, OSError) as error:
+    except (ApiError, OutputError, OSError) as error:
         summary.update({"data_files": [], "data_note": f"The data files could not be saved: {getattr(error, 'message', error)}"})
     job.summary = summary
     job.state = "cancelled" if progress["state"] == "cancelled" else "done"

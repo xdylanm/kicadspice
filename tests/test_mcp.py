@@ -960,6 +960,29 @@ def test_run_csv_is_written_under_spice_data(tmp_path):
     assert path.read_bytes().startswith(b"time,")
 
 
+def test_unsaved_data_file_note_names_the_file_and_cause(tmp_path):
+    link, _ = csv_link(tmp_path)
+    target = tmp_path / "amp" / "_spice" / "data" / "step-response_tran_step.csv"
+    target.mkdir(parents=True)  # a folder in the way: the download cannot replace it
+    job = mcp_server.Job("amp/amp.kicad_sch", "step")
+    mcp_server.finish_single(job, link, tmp_path, TRAN)
+    assert job.summary["data_file"] is None
+    assert job.summary["data_note"].startswith(f"The data file could not be saved: Cannot write {target}: ")
+    assert "\n" not in job.summary["data_note"]
+
+
+def test_unsaved_data_folder_note_names_the_folder(tmp_path):
+    link, _ = csv_link(tmp_path)
+    (tmp_path / "amp" / "_spice").mkdir(parents=True)
+    (tmp_path / "amp" / "_spice" / "data").write_text("x")  # a file where the data folder goes
+    job = mcp_server.Job("amp/amp.kicad_sch", "step")
+    mcp_server.finish_single(job, link, tmp_path, TRAN)
+    data = tmp_path / "amp" / "_spice" / "data"
+    assert job.summary["data_note"] == (
+        f"The data file could not be saved: Cannot create the output folder {data}: {data} is a file, not a folder."
+    )
+
+
 def test_replaced_run_gives_a_note_not_a_failure(tmp_path):
     link, _ = csv_link(tmp_path, status=404)
     study = {"id": "step", "name": "Step response", "type": "tran"}

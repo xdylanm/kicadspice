@@ -14,6 +14,10 @@ LOG_TAIL_LINES = 40
 # On Windows, don't let a console child open a console window of its own when the server has none.
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
+WINDOWS = sys.platform == "win32"
+# The longest working folder Windows starts a program in, even with long paths enabled.
+MAX_WINDOWS_CWD = 258
+
 
 def find_ngspice() -> str:
     """Locate ngspice via NGSPICE_EXE, else PATH.
@@ -86,6 +90,17 @@ def _failure(message: str, log_path: Path, fallback: str = "", *, search_dir: Pa
     return RuntimeError(message)
 
 
+def _start_failure(error: OSError, cwd: Path) -> str:
+    folder = str(cwd.absolute())
+    if WINDOWS and len(folder) > MAX_WINDOWS_CWD:
+        return (
+            f"ngspice could not be started: the project path is too long for ngspice on Windows. Its working "
+            f"folder {folder} is {len(folder)} characters long, and Windows allows at most {MAX_WINDOWS_CWD}; "
+            f"move the project to a path at least {len(folder) - MAX_WINDOWS_CWD} characters shorter."
+        )
+    return f"ngspice could not be started: {error}"
+
+
 INIT_HEADER = "* written by kicadspice: ngspice reads only this init file for the run\n"
 
 
@@ -120,7 +135,7 @@ def run_ngspice(
         message = f"ngspice timed out during the {description} after {timeout:g} s."
         raise _failure(message, log_path, search_dir=cwd) from None
     except OSError as error:
-        raise RuntimeError(f"ngspice could not be started: {error}") from error
+        raise RuntimeError(_start_failure(error, Path(cwd))) from error
 
     output = decode_output(completed.stdout or b"") + decode_output(completed.stderr or b"")
     if completed.returncode != 0:
