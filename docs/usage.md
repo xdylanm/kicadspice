@@ -52,9 +52,10 @@ What kicadspice does not do:
 ### Requirements
 
 * Python 3.13 or later.
-* ngspice 47 or later, the version kicadspice is tested with.
+* ngspice 47 or later, the version kicadspice is tested with. With an older one, studies still run, but `kicadspice run`, the web UI and the MCP server warn about it.
 * KiCad 9 or later, for `kicad-cli`, which exports the netlist without opening the
-  schematic editor (see [Exporting the Netlist](#exporting-the-netlist)). Simulating
+  schematic editor (see [Exporting the Netlist](#exporting-the-netlist)). An export with
+  an older one fails and says so. Simulating
   needs only ngspice: if you export the netlist from the schematic editor yourself,
   you don't need `kicad-cli`.
 
@@ -1097,7 +1098,9 @@ kicadspice run --export-netlist study.json             # export the project's ne
   project saved by KiCad 10.0 is exported with 10.0. When none is new enough,
   the first is used and its error says so (see below). When the schematic
   doesn't say which KiCad saved it, the first of 1 and 2 is used, or the newest
-  standard install. Each kicad-cli's `kicad-cli version` is run at most once
+  standard install. A kicad-cli older than 9.0 is passed over when there is
+  another; if it is the only one, or `KICAD_CLI` names it, the export fails with
+  its version and path. Each kicad-cli's `kicad-cli version` is run at most once
   per kicadspice process (again if the file changes, or if it timed out).
 * **KiCad AppImage.** An AppImage can take many seconds to start the first
   time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
@@ -1496,7 +1499,7 @@ highlighted. If an old netlist of the same name sits beside the schematic,
 the banner names it and says netlists now live in `_spice/` (export again, or
 move it there). Nothing is exported until you click. After an export the
 net and component pickers reload, and unsaved edits are kept. Without
-kicad-cli the button is disabled and its tooltip says why (set
+a kicad-cli 9.0 or later the button is disabled and its tooltip says why (set
 `KICAD_CLI` to point at it). The server checks kicad-cli in the
 background when it starts (allowing 20 s for `kicad-cli version`, since a
 KiCad AppImage can be slow to start) and again about once a minute. Until
@@ -2083,7 +2086,7 @@ measure    {"run_id": "e5f6a7b8", "probe": "/out", "frequencies": [1000], "magni
 
 A run returns a summary, never samples: the x axis, each signal's unit and
 range (`op`: its values), and, for a sweep, the point counts, the swept values
-and any failed points. The data is written to the project's `_spice/data/`
+and any failed points. With an ngspice older than 47 it also has a `warning`. The data is written to the project's `_spice/data/`
 folder, where `kicadspice run` writes: a `tran` or `ac` run as one CSV
 `<name>_<type>_<study id>.csv` (`time` or `frequency` first, then a column per probe; `ac`
 has `_re` and `_im` columns), a sweep as the files `kicadspice run --sweep`

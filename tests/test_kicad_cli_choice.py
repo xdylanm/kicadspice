@@ -66,7 +66,7 @@ def world(tmp_path, monkeypatch):
 @pytest.fixture
 def clis(tmp_path):
     """Executable files named after a version: ``clis["10.0"]``."""
-    return {v: _exe(tmp_path / "clis" / v / "kicad-cli") for v in ("9.0", "10.0", "11.0", "12.0", "hint", "path")}
+    return {v: _exe(tmp_path / "clis" / v / "kicad-cli") for v in ("7.0", "8.0", "9.0", "10.0", "11.0", "12.0", "hint", "path")}
 
 
 def _v(text):
@@ -110,11 +110,11 @@ def test_standard_installs_follow_the_environment(tmp_path, monkeypatch, standar
 # --- choosing ---
 
 
-def test_kicad_cli_wins_without_a_version_check(tmp_path, monkeypatch, world, clis):
+def test_kicad_cli_wins_whatever_its_version(tmp_path, monkeypatch, world, clis):
     looked_up = world(hint=clis["hint"], path=clis["path"], standard=[clis["10.0"]], versions={clis["10.0"]: (10, 0)})
     monkeypatch.setenv("KICAD_CLI", clis["9.0"])
     assert find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", "10.0")) == clis["9.0"]
-    assert looked_up == []
+    assert looked_up == []  # choosing needs no version; the export checks it
 
 
 def test_kicad_cli_not_executable_is_still_an_error(tmp_path, monkeypatch, world, clis):
@@ -168,13 +168,42 @@ def test_nothing_new_enough_falls_back_to_the_first(tmp_path, world, clis):
     assert find_kicad_cli(_saved_by(tmp_path / "q.kicad_sch", "11.0")) == clis["9.0"]
 
 
-def test_unknown_saved_version_checks_no_version(tmp_path, world, clis):
+def test_unknown_saved_version_uses_the_first_not_too_old(tmp_path, world, clis):
     schematic = _saved_by(tmp_path / "p.kicad_sch", None)
-    looked_up = world(path=clis["path"], standard=[clis["10.0"]])
+    looked_up = world(path=clis["path"], standard=[clis["10.0"]])  # no version can be read
     assert find_kicad_cli(schematic) == clis["path"]
     assert find_kicad_cli() == clis["path"]
+    assert set(looked_up) == {clis["path"]}
+    looked_up.clear()
     world(standard=[clis["9.0"], clis["10.0"]])
     assert find_kicad_cli(schematic) == clis["10.0"]  # the newest install
+    assert looked_up == [clis["10.0"]]
+
+
+@pytest.mark.parametrize("saved", [None, "8.0", "9.0", "10.0"])
+def test_too_old_candidates_are_passed_over(tmp_path, world, clis, saved):
+    schematic = _saved_by(tmp_path / "p.kicad_sch", saved)
+    versions = {clis["hint"]: (7, 0), clis["path"]: (8, 0), clis["8.0"]: (8, 0), clis["9.0"]: (9, 0)}
+    world(hint=clis["hint"], path=clis["path"], standard=[clis["8.0"], clis["9.0"]], versions=versions)
+    assert find_kicad_cli(schematic) == clis["9.0"]
+    assert find_kicad_cli() == clis["9.0"]
+
+
+@pytest.mark.parametrize("saved", [None, "8.0", "10.0"])
+def test_unreadable_version_is_preferred_to_a_too_old_one(tmp_path, world, clis, saved):
+    world(hint=clis["hint"], path=clis["path"], versions={clis["hint"]: (8, 0)})
+    assert find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", saved)) == clis["path"]
+
+
+@pytest.mark.parametrize("saved", [None, "8.0", "10.0"])
+def test_first_candidate_when_all_are_too_old(tmp_path, world, clis, saved):
+    world(path=clis["path"], standard=[clis["7.0"]], versions={clis["path"]: (8, 0), clis["7.0"]: (7, 0)})
+    assert find_kicad_cli(_saved_by(tmp_path / "p.kicad_sch", saved)) == clis["path"]
+
+
+def test_only_candidate_is_not_run_without_a_schematic(world, clis):
+    looked_up = world(path=clis["path"], versions={clis["path"]: (8, 0)})
+    assert find_kicad_cli() == clis["path"]
     assert looked_up == []
 
 
@@ -271,6 +300,79 @@ def test_repeated_exports_check_each_version_once(tmp_path, monkeypatch, nothing
     export_netlist(schematic)
     assert _version_calls(calls) == 1
     assert sheet_netlist_path(schematic).is_file()
+
+
+# --- the minimum version ---
+
+GOOD_EXPORT = 'echo ".title x" > "$OUT"; echo "R1 a 0 1k" >> "$OUT"\n'
+
+
+def _assert_too_old(message: str, cli: str, version: str) -> None:
+    assert f"KiCad {version} ({cli})" in message and "needs KiCad 9.0 or later" in message and "\n" not in message
+
+
+@pytest.mark.parametrize("saved", [None, "8.0", "10.0"])
+def test_too_old_kicad_cli_variable_fails_the_export(tmp_path, monkeypatch, saved):
+    calls = tmp_path / "calls.txt"
+    cli = _counting_cli(tmp_path / "set", "8.0.9", calls, GOOD_EXPORT)
+    monkeypatch.setenv("KICAD_CLI", cli)
+    monkeypatch.setattr(kicad, "_standard_kicad_clis", lambda: [_counting_cli(tmp_path / "ten", "10.0.1", calls, GOOD_EXPORT)])
+    schematic = _saved_by(tmp_path / "p.kicad_sch", saved)
+    with pytest.raises(KicadCliError) as caught:
+        export_netlist(schematic)
+    _assert_too_old(str(caught.value), cli, "8.0")
+    assert calls.read_text().split() == ["version"]  # no export
+    assert not sheet_netlist_path(schematic).parent.exists()
+
+
+def test_too_old_only_candidate_fails_and_keeps_the_netlist(tmp_path, monkeypatch, nothing_on_path):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    cli = _counting_cli(tmp_path / "hint", "8.0.9", tmp_path / "calls.txt", GOOD_EXPORT)
+    monkeypatch.setenv(PLUGIN_KICAD_CLI, cli)
+    schematic = _saved_by(tmp_path / "p.kicad_sch", "8.0")
+    netlist = sheet_netlist_path(schematic)
+    netlist.parent.mkdir()
+    netlist.write_text("before")
+    with pytest.raises(KicadCliError) as caught:
+        export_netlist(schematic)
+    _assert_too_old(str(caught.value), cli, "8.0")
+    assert netlist.read_text() == "before"
+
+
+def test_too_old_kicad_cli_fails_a_sheet_export(tmp_path, monkeypatch):
+    shutil.copytree(ASSETS / "opa" / "linux" / "9.0" / "opa_ckts", tmp_path / "d")
+    top = tmp_path / "d" / "opa_ckts.kicad_sch"
+    cli = _counting_cli(tmp_path / "set", "8.0.9", tmp_path / "calls.txt", GOOD_EXPORT)
+    monkeypatch.setenv("KICAD_CLI", cli)
+    before = sorted(p.name for p in top.parent.rglob("*"))
+    with pytest.raises(KicadCliError) as caught:
+        export_netlist(top, sheet=kicad.list_sheets(top)[1]["path"])
+    _assert_too_old(str(caught.value), cli, "8.0")
+    assert sorted(p.name for p in top.parent.rglob("*")) == before
+
+
+@pytest.mark.parametrize("version", ["9.0.0; exit 0", "9.0.0; exit 1", "nonsense; exit 0"])
+def test_minimum_or_unreadable_version_exports(tmp_path, monkeypatch, version):
+    monkeypatch.setenv("KICAD_CLI", _counting_cli(tmp_path / "set", version, tmp_path / "calls.txt", GOOD_EXPORT))
+    assert export_netlist(_saved_by(tmp_path / "p.kicad_sch", None)).is_file()
+
+
+@pytest.mark.parametrize("saved", [None, "10.0"])
+def test_timed_out_version_exports_and_is_waited_for_once(tmp_path, monkeypatch, nothing_on_path, saved):
+    monkeypatch.delenv("KICAD_CLI", raising=False)
+    monkeypatch.setenv(PLUGIN_KICAD_CLI, _counting_cli(tmp_path / "hint", "8.0.9", tmp_path / "calls.txt", GOOD_EXPORT))
+    checks = []
+    monkeypatch.setattr(kicad, "_run_version", lambda exe, timeout: checks.append(exe) or (None, True))
+    assert export_netlist(_saved_by(tmp_path / "p.kicad_sch", saved)).is_file()
+    assert len(checks) == 1
+
+
+def test_too_old_kicad_cli_is_reported_unavailable(tmp_path, monkeypatch):
+    cli = _counting_cli(tmp_path / "set", "8.0.9", tmp_path / "calls.txt")
+    monkeypatch.setenv("KICAD_CLI", cli)
+    info = kicad_cli_info()
+    assert info["available"] is False and "checking" not in info
+    _assert_too_old(info["reason"], cli, "8.0")
 
 
 # --- the mismatch note ---

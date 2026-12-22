@@ -122,6 +122,11 @@ const App = {
     <span class="spacer"></span>
     <button @click="message = ''">Dismiss</button>
   </div>
+  <div v-if="runWarning" class="banner error run-warning" role="status">
+    <span>{{ runWarning }}</span>
+    <span class="spacer"></span>
+    <button @click="warningDismissed = true">Dismiss</button>
+  </div>
   <div v-if="needsExport" class="banner error netlist-status">
     <span v-if="netlistStatus.status === 'missing'">No netlist yet. Probes and refs are free text until it is exported.<template v-if="netlistStatus.legacy"> Found {{ netlistStatus.legacy }} beside the schematic: netlists now live in the _spice folder. Export the netlist again, or move that file into _spice/.</template></span>
     <span v-else>The schematic was saved after the netlist was exported, so studies would run on the old circuit.</span>
@@ -397,6 +402,9 @@ const App = {
     const conflict = ref(false);
     const message = ref("");
     const messageKind = ref("error");
+    // The warning of a result shown (an old ngspice), once however many results have it.
+    const warningDismissed = ref(false);
+    const runWarning = computed(() => (warningDismissed.value ? "" : (Object.values(results).find((r) => r.warning) || {}).warning || ""));
     const panels = reactive(loadPanels());
     const dragging = ref("");
     const copyPrompt = ref(null);
@@ -925,6 +933,7 @@ const App = {
     async function runStudies(ids, { nominal = false, fromAgent = false } = {}) {
       if (running.value || !ids.length) return;
       running.value = true;
+      warningDismissed.value = false;
       const generation = runGeneration;
       const path = selectedPath.value;
       const live = () => generation === runGeneration;
@@ -1346,7 +1355,7 @@ const App = {
 
     return {
       collapsedSections, toggleSection, copyInto, analysisSummary, probesSummary, parametersSummary, sourcesSummary, sweepSummary: (st) => pointSummary(st.sweep), POINT_LIMIT,
-      undoMessage, serverBanner, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind,
+      undoMessage, serverBanner, projects, selectedPath, config, netlist, selectedId, checked, statuses, results, running, conflict, message, messageKind, runWarning, warningDismissed,
       panels, dragging, copyPrompt, layout, stimulusFunctions, expandedSource, focusedSource, newSourceName, commitNewSource, leaveSource, sourceTable, sourceDrag, sourceRowDrag, moveSourceByKey, settingsOpen, simulatorChoices,
       netlistStatus, exporting, cliAvailable, cliChecking, needsExport, exportTitle, exportNetlist,
       sheetChoices, showSheetField, sheetMissing, sheetValue, setSheet, missingNets,

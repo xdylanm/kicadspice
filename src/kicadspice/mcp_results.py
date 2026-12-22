@@ -98,6 +98,8 @@ def x_axis(response: dict[str, Any], study_type: str) -> dict[str, Any]:
 def summarize_single(response: dict[str, Any], study_type: str | None) -> dict[str, Any]:
     """The summary of one run's response (no data file yet)."""
     summary: dict[str, Any] = {"study": study_info(response, study_type), "status": response.get("status", "ok")}
+    if response.get("warning"):
+        summary["warning"] = response["warning"]
     if summary["status"] != "ok":
         summary["error"] = response.get("error", "The run failed.")
         return summary
@@ -140,6 +142,8 @@ def summarize_sweep(
     if len(failed) > MAX_FAILED_POINTS:
         sweep["failed_points_listed"] = MAX_FAILED_POINTS
     summary: dict[str, Any] = {"study": study_info(head, study_type), "status": progress.get("status", "ok"), "sweep": sweep}
+    if head.get("warning"):
+        summary["warning"] = head["warning"]
     if progress.get("error"):
         summary["error"] = progress["error"]
     point_runs = {entry["point"]: entry["run_id"] for entry in ok if "run_id" in entry}

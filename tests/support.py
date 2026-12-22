@@ -10,9 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import NO_WINDOW, find_ngspice
-
-MIN_NGSPICE_VERSION = 47
+from kicadspice.ngspice import MIN_NGSPICE_VERSION, NO_WINDOW, find_ngspice, ngspice_major_version
 
 # An .include/.lib line whose path ends in the library's filename, whatever the directory prefix.
 _LIBRARY_LINE = re.compile(r"^(?P<directive>\.(?:include|lib))\s+[\"']?[^\"'\n]*jellybean\.lib[\"']?[ \t]*(?P<rest>.*)$", re.I | re.M)
@@ -30,22 +28,6 @@ def library_path() -> Path | None:
         return None
     path = openjellybean.library_path()
     return path if path.is_file() else None
-
-
-def parse_ngspice_major(banner: str) -> int | None:
-    match = re.search(r"ngspice-(\d+)", banner)
-    return int(match.group(1)) if match else None
-
-
-def ngspice_major_version() -> int | None:
-    """Major version of the ngspice that kicadspice would run, or None if it is missing or unreadable."""
-    try:
-        result = subprocess.run(
-            [find_ngspice(), "-v"], capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW
-        )
-    except (RuntimeError, OSError, subprocess.SubprocessError):
-        return None
-    return parse_ngspice_major(result.stdout + result.stderr)
 
 
 def sim_unavailable_reason() -> str | None:
@@ -175,6 +157,25 @@ def fake_kicad_cli(
         directory / "fake-kicad-cli",
         log + f'if [ "$1" = version ]; then {delay}echo 9.9.9; exit 0; fi\n' + 'OUT=$7; IN=$8\n' + body,
     )
+
+
+def fake_ngspice(directory: Path, version: str = "44.2", body: str = 'echo "needs a newer ngspice" > "$LOG"; exit 1\n',
+                 calls: Path | None = None) -> Path:
+    """Write a fake ngspice into ``directory`` whose ``-v`` names ``version``; a run executes ``body`` with RAW and LOG set.
+
+    Each call's first argument is appended to ``calls`` if given.
+    """
+    log = f'echo "$1" >> "{calls.as_posix()}"\n' if calls else ""
+    return shell_exe(
+        directory / "fake-ngspice",
+        log + f'if [ "$1" = -v ]; then echo "** ngspice-{version} : Circuit level simulation program"; exit 0; fi\n'
+        + "RAW=$3; LOG=$5\n" + body,
+    )
+
+
+def real_ngspice_body() -> str:
+    """A ``fake_ngspice`` body that runs the real ngspice."""
+    return f'exec "{Path(shutil.which(find_ngspice())).as_posix()}" "$@"\n'
 
 
 def _windows_sh() -> Path | None:

@@ -38,7 +38,7 @@ from kicadspice.kicad import (
     missing_netlist_message,
     sheet_netlist_path,
 )
-from kicadspice.ngspice import run_ngspice
+from kicadspice.ngspice import old_ngspice_warning, run_ngspice
 from kicadspice.oserrors import describe_output_error, output_error
 from kicadspice.rawfile import RawReadError, read_raw
 from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
@@ -994,6 +994,8 @@ def report_run(
         from kicadspice.sweep import plan_sweep_stems, run_sweep_study
 
         stems = plan_sweep_stems(list(swept.values()))
+    if warning := old_ngspice_warning():
+        print(f"Warning: {warning}", file=sys.stderr, flush=True)
     results = []
     for study in studies:
         netlist_path = netlists[canonical_sheet_path(study.get("sheet"))]

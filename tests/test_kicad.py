@@ -361,13 +361,14 @@ def test_failed_sheet_export_of_newer_schematic_names_both_versions(tmp_path, mo
     assert _no_temp(top.parent)
 
 
-def test_successful_export_does_not_check_versions(tmp_path, monkeypatch):
+def test_successful_export_checks_the_version_once(tmp_path, monkeypatch):
     sch = _saved_by(tmp_path / "p.kicad_sch", "11.0")
     calls = tmp_path / "calls.txt"
     export = 'echo ".title x" > "$OUT"; echo "R1 a 0 1k" >> "$OUT"\n'
     monkeypatch.setenv("KICAD_CLI", str(_versioned_cli(tmp_path, "echo 10.0.9; exit 0", export, calls)))
     export_netlist(sch)
-    assert all(line.split()[0] != "version" for line in calls.read_text().splitlines())
+    export_netlist(sch)
+    assert [line.split()[0] for line in calls.read_text().splitlines()] == ["version", "sch", "sch"]
 
 
 def test_real_export_names_newer_saving_version(tmp_path, monkeypatch, kicad_cli):

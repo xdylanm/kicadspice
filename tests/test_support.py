@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from kicadspice.ngspice import parse_ngspice_major
 from tests import support
 
 LIB = Path("/lib/dir/jellybean.lib")
@@ -68,7 +69,7 @@ def test_library_path_defaults_to_installed_package(monkeypatch):
 
 @pytest.mark.parametrize("banner,expected", [("** ngspice-42 : Circuit", 42), ("ngspice-47.1 x", 47), ("garbage", None)])
 def test_parse_ngspice_major(banner, expected):
-    assert support.parse_ngspice_major(banner) == expected
+    assert parse_ngspice_major(banner) == expected
 
 
 def _fake(tmp_path, banner):

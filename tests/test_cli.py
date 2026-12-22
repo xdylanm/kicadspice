@@ -1488,7 +1488,8 @@ def test_run_exports_each_sheet_once(tmp_path, hier_copy, monkeypatch, capsys):
     studies = [_sheet_study("a1", "/amp/"), _sheet_study("whole"), _sheet_study("a2", "/amp")]
     config = write_config(hier_copy, {"project": "hier.kicad_sch", "studies": studies})
     assert main(["run", "--output-dir", str(tmp_path), "--export-netlist", str(config)]) == 0
-    exports = calls.read_text().splitlines()
+    version, *exports = calls.read_text().splitlines()
+    assert version == "version"  # checked once for both exports
     assert len(exports) == 2
     assert (hier_copy / "_spice" / "hier.cir").is_file() and (hier_copy / "_spice" / "hier.amp.cir").is_file()
     assert [name for _, name in runs] == ["hier.amp.cir", "hier.cir", "hier.amp.cir"]

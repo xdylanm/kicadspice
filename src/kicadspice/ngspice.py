@@ -6,8 +6,11 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
+MIN_NGSPICE_VERSION = 47
+VERSION_TIMEOUT = 10.0
 LOG_TAIL_LINES = 40
 
 
@@ -31,8 +34,67 @@ def find_ngspice() -> str:
     names = ("ngspice_con", "ngspice") if sys.platform == "win32" else ("ngspice",)
     found = next((path for path in map(shutil.which, names) if path), None)
     if found is None:
-        raise RuntimeError("ngspice executable not found; set NGSPICE_EXE or add ngspice to PATH.")
+        raise RuntimeError(
+            f"ngspice executable not found; install ngspice {MIN_NGSPICE_VERSION} or later, "
+            "and set NGSPICE_EXE or add ngspice to PATH."
+        )
     return found
+
+
+def parse_ngspice_major(banner: str) -> int | None:
+    match = re.search(r"ngspice-(\d+)", banner)
+    return int(match.group(1)) if match else None
+
+
+_VERSIONS: dict[tuple[str, int, int], int | None] = {}
+_VERSIONS_LOCK = threading.Lock()
+
+
+def ngspice_major_version() -> int | None:
+    """Major version of the ngspice that kicadspice runs; None if missing or unreadable.
+
+    Remembered by path, modification time and size for this process, a check that times out included.
+    """
+    try:
+        path = shutil.which(find_ngspice())
+        if path is None:
+            return None
+        console = Path(path).with_name("ngspice_con.exe")
+        if WINDOWS and Path(path).stem.lower() == "ngspice" and console.is_file():
+            path = str(console)  # the GUI build opens a window and never answers -v
+        stat = os.stat(path)
+    except (RuntimeError, OSError):
+        return None
+    key = (path, stat.st_mtime_ns, stat.st_size)
+    with _VERSIONS_LOCK:  # held during the check, so runs in parallel share one
+        if key not in _VERSIONS:
+            _VERSIONS[key] = _run_version(path)
+        return _VERSIONS[key]
+
+
+def _run_version(executable: str) -> int | None:
+    try:
+        completed = subprocess.run(
+            [executable, "-v"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=VERSION_TIMEOUT,
+            creationflags=NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return parse_ngspice_major(decode_output(completed.stdout + completed.stderr))
+
+
+def old_ngspice_warning() -> str | None:
+    """A warning when the ngspice that kicadspice runs is known to be below the minimum version, else None."""
+    major = ngspice_major_version()
+    if major is None or major >= MIN_NGSPICE_VERSION:
+        return None
+    return (
+        f"ngspice {major} ({find_ngspice()}) is older than {MIN_NGSPICE_VERSION}, the minimum version for kicadspice; "
+        "some studies may fail."
+    )
 
 
 def decode_output(data: bytes) -> str:

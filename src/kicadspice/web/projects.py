@@ -45,6 +45,7 @@ from kicadspice.kicad import (
     resolve_sheet,
     sheet_netlist_path,
 )
+from kicadspice.ngspice import old_ngspice_warning
 from kicadspice.web.runs import RunStore, StudyRunning
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
@@ -511,6 +512,7 @@ def run_project_study(
     A study with an enabled sweep axis starts a background sweep (as ``--sweep`` would) and returns at
     once with its ``sweep_id``; more than ``POINT_LIMIT`` points need ``force``. With ``nominal``, such a
     study runs once with its ``parameters`` instead, as ``kicadspice run`` without ``--sweep`` would.
+    The response has a ``warning`` when ngspice is older than the minimum version.
     """
     schematic = _schematic(root, relative)
     config_path = _project_config(root, schematic)
@@ -539,6 +541,7 @@ def run_project_study(
             runs.check_idle(key)
         except StudyRunning as error:
             raise Conflict(str(error)) from error
+    warning = old_ngspice_warning()
     if has_active_sweep(study) and not nominal:
         if runs is None:
             raise BadRequest("Sweeps can only run through the server.")
@@ -551,6 +554,8 @@ def run_project_study(
         response = _run_ac(runs, project, netlist_path, study, config.get("simulator"))
     else:
         response = _run_tran(runs, project, netlist_path, study, config.get("simulator"))
+    if warning:
+        response["warning"] = warning
     if runs is not None:
         # Kept as the study's latest result (an op result or a failure replaces the last run), so a
         # reloaded page can show it again; see project_results.
