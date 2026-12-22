@@ -18,14 +18,21 @@ env:
     }
 
 jobs:
+  # Everything but the KiCad tests, once per supported Python version. The other jobs use the minimum.
   test:
+    name: test (${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-tests
         with:
           ngspice-version: ${{ env.NGSPICE_VERSION }}
+          python-version: ${{ matrix.python }}
 
       # The web tests run the page's JavaScript modules with node.
       - uses: actions/setup-node@v7
@@ -108,15 +115,20 @@ jobs:
 
   # The test job's tests on Windows, with the official Windows build of ngspice.
   test-windows:
-    name: test (windows)
+    name: test (${{ matrix.python }}, windows)
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-tests
         with:
           ngspice-version: ${{ env.NGSPICE_VERSION }}
+          python-version: ${{ matrix.python }}
 
       - uses: actions/setup-node@v7
         with:
