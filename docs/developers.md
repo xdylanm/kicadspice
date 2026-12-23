@@ -88,9 +88,10 @@ The version and tag checks are in `scripts/release.py`; try them locally with `p
 **One-time setup.**
 
 * On PyPI and on TestPyPI, add a trusted publisher (a "pending publisher" before the project exists): owner `xdylanm`, repository `kicadspice`, workflow `release.yml`, environment `pypi` on PyPI and `testpypi` on TestPyPI.
-* In the GitHub repository settings, create the environments `pypi` and `testpypi`. Once the repository is public, add yourself as a required reviewer of `pypi`: it is the last "approve" click before a real upload.
+* In the GitHub repository settings, create the environments `pypi` and `testpypi`. Limit `pypi`'s deployment branches and tags to the tag pattern `v*`, so only a release tag can publish to PyPI, and `testpypi`'s to `main`, so rehearse from `main`. Once the repository is public, add yourself as a required reviewer of `pypi`: it is the last "approve" click before a real upload.
+* If a ruleset protects the `v*` tags, let it block updates and force pushes but not deletions, or add yourself to its bypass list, so a wrong tag can be deleted before anything is published (see below).
 
-**Rehearsal.** In the repository's Actions tab, run the Release workflow by hand (Run workflow) on a branch. It builds that branch as `X.Y.Z.devN` (N is the run number, so every rehearsal is a new version), checks it, and publishes it to TestPyPI. It changes no file, and never touches PyPI or the GitHub releases. Try the result:
+**Rehearsal.** In the repository's Actions tab, run the Release workflow by hand (Run workflow) on `main`. It builds that branch as `X.Y.Z.devN` (N is the run number, so every rehearsal is a new version), checks it, and publishes it to TestPyPI. It changes no file, and never touches PyPI or the GitHub releases. Try the result:
 
 ```bash
 pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ kicadspice
