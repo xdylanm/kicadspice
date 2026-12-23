@@ -9,4 +9,4 @@ An ngspice run of a study, or of one point of a sweep, SHALL be stopped after 30
 
 #### Scenario: Interrupted from the keyboard
 - **WHEN** the user presses Ctrl+C while `kicadspice run` waits for ngspice, running one simulation at a time
-- **THEN** ngspice and the programs it started are stopped and the command ends, without waiting for the simulation to finish
+- **THEN** ngspice and the programs it started are stopped and the command ends, without waiting for the simulation to finish; on Linux and macOS, where Ctrl+C reaches those programs too, one that ignores it can keep running when the wrapper script that started it has already ended

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -376,12 +376,13 @@ def export_netlist(
 
 def _run_export(
     executable: str, version_of: VersionLookup, source: Path, label: str, target: Path, timeout: float,
-    original: Path | None = None,
+    original: Path | None = None, copies: Iterable[Path] = (),
 ) -> Path:
     """Run kicad-cli on ``source`` into ``target`` through a temporary file; ``label`` names it in errors.
 
     ``original`` is the schematic whose files a failure is checked against for a newer KiCad version
-    (``source`` itself when omitted; a temporary copy's original otherwise).
+    (``source`` itself when omitted; a temporary copy's original otherwise). ``copies`` are the temporary
+    copies that kicad-cli reads and the caller then removes.
     """
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -398,7 +399,7 @@ def _run_export(
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(source)]
     try:
         try:
-            completed = run_program(command, timeout, writes=(temporary,))
+            completed = run_program(command, timeout, writes=(temporary, *copies))
         except subprocess.TimeoutExpired:
             raise NetlistExportError(f"kicad-cli timed out exporting {label} after {timeout:g} s.") from None
         except TemporaryOutputError as error:
@@ -667,7 +668,7 @@ def _export_patched(
                 raise _copy_error(error, directory, project) from error
             written.append(project_copy)
         label = schematic.name if top == schematic else f"{top.name} (a sheet of {schematic.name})"
-        return _run_export(executable, version_of, top_copy, label, target, timeout, original=schematic)
+        return _run_export(executable, version_of, top_copy, label, target, timeout, original=schematic, copies=written)
     finally:
         for path in written:
             _remove(path)

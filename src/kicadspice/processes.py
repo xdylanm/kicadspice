@@ -36,7 +36,7 @@ def run_program(
     ``subprocess.run`` can't be used for this: when ``command`` is a wrapper script, it stops only the wrapper
     and then waits, without limit, for the program that still holds the output pipes. The output goes to files.
 
-    ``writes`` names files the program writes: after stopping it, they are waited for until they can be deleted.
+    ``writes`` names temporary files the program uses: after stopping it, they are waited for until they can be deleted.
     An OSError means that the program could not be started, or is a ``TemporaryOutputError``.
     """
     with contextlib.ExitStack() as files:
@@ -96,16 +96,33 @@ def _kill_tree(process: subprocess.Popen[bytes]) -> None:
                 creationflags=NO_WINDOW,
             )
         elif process.poll() is None:  # else its id may already be another process's
-            for pid in [process.pid, *_descendants(process.pid, _parents())]:
-                with contextlib.suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
+            _kill_posix_tree(process.pid)
     except (OSError, subprocess.SubprocessError):
         pass
-    process.kill()  # nothing to do when it has ended
+    finally:  # also when Ctrl+C interrupts the above
+        with contextlib.suppress(OSError):
+            process.kill()  # nothing to do when it has ended
     try:
         process.wait(KILL_TIMEOUT)
     except subprocess.TimeoutExpired:
         pass
+
+
+def _kill_posix_tree(pid: int) -> None:
+    """Suspend ``pid`` and its descendants, until no new ones are found, then kill them all."""
+    tree: list[int] = []
+    new = [pid]
+    try:
+        while new:
+            tree += new
+            for member in new:
+                with contextlib.suppress(OSError):  # it has ended, or belongs to another user
+                    os.kill(member, signal.SIGSTOP)
+            new = [child for child in _descendants(pid, _parents()) if child not in tree]
+    finally:
+        for member in tree:
+            with contextlib.suppress(OSError):
+                os.kill(member, signal.SIGKILL)
 
 
 def _parents(proc: Path = Path("/proc")) -> dict[int, int]:
@@ -119,9 +136,10 @@ def _parents(proc: Path = Path("/proc")) -> dict[int, int]:
                     parents[int(entry.name)] = int((entry / "stat").read_bytes().rpartition(b")")[2].split()[1])
         return parents
     listing = subprocess.run(
-        ["ps", "-A", "-o", "pid=,ppid="], stdin=subprocess.DEVNULL, capture_output=True, timeout=KILL_TIMEOUT
+        ["ps", "-A", "-o", "pid=", "-o", "ppid="], stdin=subprocess.DEVNULL, capture_output=True, timeout=KILL_TIMEOUT
     )
-    return {int(pid): int(parent) for pid, parent in map(bytes.split, listing.stdout.splitlines())}
+    rows = (line.split() for line in listing.stdout.splitlines())
+    return {int(row[0]): int(row[1]) for row in rows if len(row) == 2 and row[0].isdigit() and row[1].isdigit()}
 
 
 def _descendants(pid: int, parents: Mapping[int, int]) -> list[int]:

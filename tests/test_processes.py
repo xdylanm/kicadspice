@@ -1,5 +1,6 @@
 """Running ngspice and kicad-cli: their output, and stopping them with their children at the time limit (#162, #166)."""
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -11,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import kicad, ngspice
+from kicadspice import kicad, ngspice, processes
 from kicadspice.cli import run_operating_point
 from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist
 from kicadspice.ngspice import run_ngspice
-from kicadspice.processes import _descendants, _parents, run_program
+from kicadspice.processes import _descendants, _kill_posix_tree, _kill_tree, _parents, run_program
 from tests.support import shell_exe
 from tests.test_cli import DIVIDER_NETLIST
 
@@ -112,8 +113,11 @@ def test_ctrl_c_stops_the_children_and_returns(hanging):
     timer = threading.Timer(LIMIT, interrupt)
     start = time.monotonic()
     timer.start()
-    with pytest.raises(KeyboardInterrupt):
-        run_program([wrapper], 300)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run_program([wrapper], 300)
+    finally:
+        timer.cancel()
     assert time.monotonic() - start < PROMPT
     _assert_stopped(beats)
 
@@ -150,6 +154,62 @@ def test_descendants_from_proc(tmp_path):
 @pytest.mark.skipif(WINDOWS, reason="taskkill finds the children on Windows")
 def test_parents_from_ps(tmp_path):
     assert _parents(tmp_path)[os.getpid()] == os.getppid()
+
+
+def test_unreadable_ps_lines_are_skipped(monkeypatch, tmp_path):
+    listing = b"  PID  PPID\n   10     1\n\n   11\n   12    10\n   13     -\n"
+    monkeypatch.setattr(processes.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess([], 0, listing))
+    assert _parents(tmp_path) == {10: 1, 12: 10}
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """The (signal, process id) pairs sent by ``_kill_posix_tree``; process 11 refuses them."""
+    pairs = []
+
+    def kill(pid, name):
+        pairs.append((name, pid))
+        if pid == 11:
+            raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(processes.os, "kill", kill)
+    monkeypatch.setattr(processes.signal, "SIGSTOP", "stop", raising=False)
+    monkeypatch.setattr(processes.signal, "SIGKILL", "kill", raising=False)
+    return pairs
+
+
+def test_posix_tree_is_killed_past_a_refusal_and_with_late_children(monkeypatch, sent):
+    listings = iter([{11: 10, 12: 10}, {11: 10, 12: 10, 13: 12}, {11: 10, 12: 10, 13: 12}])  # 13 starts late
+    monkeypatch.setattr(processes, "_parents", lambda: next(listings))
+    _kill_posix_tree(10)
+    assert sent == [(name, pid) for name in ("stop", "kill") for pid in (10, 11, 12, 13)]
+
+
+def test_posix_tree_is_killed_when_the_listing_is_interrupted(monkeypatch, sent):
+    def interrupted():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(processes, "_parents", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _kill_posix_tree(10)
+    assert sent == [("stop", 10), ("kill", 10)]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, OSError])
+def test_program_is_killed_when_stopping_its_tree_fails(monkeypatch, error):
+    def fail(*args, **kwargs):
+        raise error
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(40)"])
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(*((processes.subprocess, "run") if WINDOWS else (processes, "_kill_posix_tree")), fail)
+            with pytest.raises(KeyboardInterrupt) if error is KeyboardInterrupt else contextlib.nullcontext():
+                _kill_tree(process)
+        assert process.wait(PROMPT) != 0
+    finally:
+        process.kill()
+        process.wait()
 
 
 # --- the callers ---
