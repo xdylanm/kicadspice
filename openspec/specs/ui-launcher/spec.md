@@ -2,9 +2,7 @@
 
 ## Purpose
 Opens the kicadspice web UI for a KiCad project with one command. It reuses a server that is already running for that folder, or starts one in the background, and opens the browser at the project.
-
 ## Requirements
-
 ### Requirement: Launch the UI for a path
 The CLI SHALL provide a `ui` subcommand taking an optional `PATH`, which defaults to the current directory.
 
@@ -137,7 +135,11 @@ It SHALL wait until the server answers before opening the browser. When the serv
 
 `kicadspice ui --stop [PATH]` SHALL stop the live server whose root is the one resolved from `PATH` (the current directory by default). `kicadspice ui --stop --all` SHALL stop every live server.
 
-Stopping SHALL ask the server to shut down using its stop token, so the server ends normally and removes its scratch directory and its registry record. Stopping a root with no live server SHALL report that nothing was running and exit with status 0.
+Stopping SHALL ask the server to shut down using its stop token, so the server ends normally and removes its scratch directory and its registry record.
+
+A server SHALL be reported as stopped only once it no longer listens on its port, so that a new request to the port is refused, or once something other than a server for the same root answers there. A request that is reset, dropped or times out SHALL NOT count as proof that the server stopped. When the server has not stopped within 15 seconds, the command SHALL say so on standard error and exit with a nonzero status.
+
+Stopping a root with no live server SHALL report that nothing was running and exit with status 0.
 
 #### Scenario: List running servers
 - **WHEN** servers are running for `boards/amp` and `boards/filter` and a user runs `kicadspice ui --list`
@@ -150,6 +152,14 @@ Stopping SHALL ask the server to shut down using its stop token, so the server e
 #### Scenario: Nothing to stop
 - **WHEN** a user runs `kicadspice ui --stop` in a folder with no running server
 - **THEN** the command says no server is running for that folder and exits with status 0
+
+#### Scenario: Port still resetting connections
+- **WHEN** a user runs `kicadspice ui --stop` and the server's port, while closing, accepts connections and resets them
+- **THEN** the command keeps waiting, and reports the server as stopped only once the port is closed
+
+#### Scenario: Another server took the port
+- **WHEN** a server that is being stopped closes its port and a server for another root starts on that port
+- **THEN** the command reports the first server as stopped and leaves the other running
 
 ### Requirement: Open the browser without the desktop session's variables
 Opening the browser (by `kicadspice ui` and by the MCP server's `ui_action`) SHALL work on Linux when the process was started without the desktop session's variables, as an app launcher, a service or a scheduled job may start it.
@@ -197,3 +207,4 @@ On Linux, when `kicadspice ui` (or the MCP server's `ui_action`) opens the brows
 #### Scenario: BROWSER set
 - **WHEN** `BROWSER` is set and the user runs `kicadspice ui amp.kicad_pro`
 - **THEN** the browser command from `BROWSER` is used, as before
+
