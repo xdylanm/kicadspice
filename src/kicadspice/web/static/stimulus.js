@@ -1,7 +1,7 @@
 // Stimulus helpers for the harness source editor: the one-line SPICE summary, PWL file parsing,
 // and the preview components (a sparkline per row and a larger preview in the open editor), both
 // fed by /api/stimulus/preview through one shared, size-limited cache.
-import { ref, watch, onBeforeUnmount, computed } from "./vendor/vue.esm-browser.prod.js";
+import { ref, watch, onBeforeUnmount, computed, inject } from "./vendor/vue.esm-browser.prod.js";
 import { siFormat } from "./plot.js";
 
 // --- summary ---
@@ -79,13 +79,29 @@ async function fetchPreview(body, signal) {
   return data;
 }
 
+// The `.param` values in scope as the request's `params` ({ name: value }); blank values are skipped.
+export function previewParams(items) {
+  const params = {};
+  for (const { name, value } of items || []) {
+    if (name && String(value ?? "").trim() !== "") params[name] = String(value);
+  }
+  return params;
+}
+
+// The request body for a preview, which is also its cache key.
+export function previewKey(stimulus, dc, width, items) {
+  if (!stimulus) return "";
+  return JSON.stringify({ stimulus, DC: dc ?? null, width, params: previewParams(items) });
+}
+
 // The preview of `stimulus` with `dc` at `width` px: { data, error, loading }. A changed stimulus
 // is fetched once edits pause; a newer edit aborts the outstanding request.
 function usePreview(props, width) {
   const state = ref({ data: null, error: "", loading: false });
   let timer = null;
   let controller = null;
-  const key = computed(() => (props.stimulus ? JSON.stringify({ stimulus: props.stimulus, DC: props.dc ?? null, width }) : ""));
+  const exprNames = inject("exprNames", () => () => [], true);
+  const key = computed(() => previewKey(props.stimulus, props.dc, width, exprNames()));
 
   function cancel() {
     clearTimeout(timer);

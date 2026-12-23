@@ -193,6 +193,7 @@ class PreviewBody(BaseModel):
     stimulus: Any
     DC: Any = None
     width: int = Field(default=200, ge=1, le=2000)
+    params: dict[str, str] | None = None
 
 
 MAX_MEASURE_TIMES = 16
@@ -629,7 +630,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
     @app.post("/api/stimulus/preview", dependencies=[Depends(netlistmod_ready)])
     def stimulus_preview(body: PreviewBody) -> Any:
         try:
-            return preview_stimulus(store.scratch, body.stimulus, body.DC, body.width)
+            return preview_stimulus(store.scratch, body.stimulus, body.DC, body.width, body.params)
         except PreviewError as error:
             return JSONResponse({"error": str(error)}, status_code=422)
 
