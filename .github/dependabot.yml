@@ -1,0 +1,26 @@
+# Dependabot keeps the CI actions and the Python dependencies current.
+# Node's version in ci.yml (setup-node's node-version) is pinned by hand; Dependabot doesn't bump it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # The workflows, and the composite action they share.
+    directories:
+      - "/"
+      - "/.github/actions/setup-tests"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    # pyproject.toml has lower bounds only; raise one only when a new release falls outside it,
+    # so users aren't forced onto the newest versions.
+    versioning-strategy: increase-if-necessary
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
