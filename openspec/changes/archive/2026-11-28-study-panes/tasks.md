@@ -79,7 +79,7 @@
   Verify by reading it against the "Workspace panes", "Moving tabs between panes" and "Splitting a pane from its strip" requirements.
 - [x] 6.2 Run the full pytest suite and `openspec validate study-panes --strict`, and verify that both pass. The pytest command is:
   ```
-  NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings
+  NGSPICE_EXE=<ngspice 47> .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings
   ```
 - [x] 6.3 In the browser, in light and dark themes, check every UI scenario in the change's `specs/web-ui/spec.md`, including migrating a stored version 3 layout. Record any that fail before archiving.
 - [x] 6.4 The user checks the change by hand in their browser, and confirms it is ready to archive.

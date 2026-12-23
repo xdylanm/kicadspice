@@ -1,4 +1,4 @@
-Test command: `cd /home/dmcguire/Source/modular/kicadspice && PYTHONPATH=$PWD/src NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider`
+Test command: `PYTHONPATH=$PWD/src NGSPICE_EXE=<ngspice 47> .venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider`
 
 ## 1. Catalogue
 

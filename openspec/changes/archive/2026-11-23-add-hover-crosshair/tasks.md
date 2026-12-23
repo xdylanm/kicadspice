@@ -10,7 +10,7 @@
 ## 3. Docs and regression
 
 - [x] 3.1 Update the "Cursors and measurements" paragraph in `docs/usage.md` to describe the crosshair and the `time, value` label; verify the paragraph reads correctly
-- [x] 3.2 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes
+- [x] 3.2 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes
 
 ## 4. Compact units
 
@@ -18,5 +18,5 @@
 - [x] 4.2 In `workspace.js` `readout()`, show X1 and X2 as `<time>, <value>`; verify by reading the diff that `≈` while dragging and `—` are kept
 - [x] 4.3 Grep `src/kicadspice/web/` (JS and HTML) for any other value-with-unit display built with a space (e.g. `` ` ${unit}` ``, `" V"`); verify none remain outside SPICE/config syntax
 - [x] 4.4 Update unit-bearing prose in `docs/usage.md` (around lines 103-104 and 451-452) and `docs/api.md` (around line 110) to the compact form (e.g. `10kΩ`, `250µA`, `1ms`, `1µs`, `1kHz`), leaving the CLI output example (usage.md ~64-66) unchanged; verify with a grep of `docs/` and `README.md` for `[0-9] (m|µ|n|k)?(V|A|s|Hz|Ω)`
-- [x] 4.5 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes
+- [x] 4.5 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes
 - [x] 4.6 In the browser, verify the X-cursor readout reads like `X1 12.5ms, 1.2V`, ΔX/1/ΔX/gate stats and Y1/Y2/ΔY have no space, the values tile shows `2.5V`, and the stimulus preview span reads like `0s – 1ms`

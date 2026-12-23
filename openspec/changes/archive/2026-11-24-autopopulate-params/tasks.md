@@ -19,7 +19,7 @@
 
 ## 4. Final check
 
-- [x] 4.1 Run `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`; all pass with no unexpected skips
+- [x] 4.1 Run `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`; all pass with no unexpected skips
 
 ## 5. Review follow-up
 

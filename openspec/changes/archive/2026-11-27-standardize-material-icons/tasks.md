@@ -20,7 +20,7 @@
 
 ## 4. Tests and docs
 
-- [x] 4.1 In `tests/test_web.py`, add tests that read the static assets and check that (a) `icons.js` defines a non-empty path for every icon name in the spec's table, (b) every `<Icon name="…">` / quoted icon name used in `app.js`/`workspace.js` exists in `ICONS`, (c) `app.js` and `workspace.js` no longer contain the replaced glyphs (`&times;`, `&#171;`, `&#187;`, `&#9654;`, `&#9650;`, `&#9660;`, `&#9881;`, `✓`, `✗`) and no raw `<svg` for `restore_page`, and (d) `VERSION.txt` names each icon. Run the suite with `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q` and confirm it passes.
+- [x] 4.1 In `tests/test_web.py`, add tests that read the static assets and check that (a) `icons.js` defines a non-empty path for every icon name in the spec's table, (b) every `<Icon name="…">` / quoted icon name used in `app.js`/`workspace.js` exists in `ICONS`, (c) `app.js` and `workspace.js` no longer contain the replaced glyphs (`&times;`, `&#171;`, `&#187;`, `&#9654;`, `&#9650;`, `&#9660;`, `&#9881;`, `✓`, `✗`) and no raw `<svg` for `restore_page`, and (d) `VERSION.txt` names each icon. Run the suite with `NGSPICE_EXE=<ngspice 47> pytest -q` and confirm it passes.
 - [x] 4.2 Update `docs/usage.md` wherever it names a control by its old glyph or as a text **Remove** button, so that it names the icon instead (for example "the trash-can button"). Keep the edits short. Verify with `grep` that no stale glyph references remain.
 - [x] 4.3 Manually check with `kicadspice serve` on a `tests/assets` project: every control in the spec table shows its icon in the light and dark themes, tooltips appear, and rows have not grown taller.
 
@@ -31,4 +31,4 @@
 - [x] 5.3 Param-row remove buttons (component and model entries) show `remove`. Entry remove buttons keep `delete`. Verify with a static-asset test that the `Remove param` buttons use `remove`.
 - [x] 5.4 Spin the running status icon: add `@keyframes spin` and a `.status.running .icon` animation under `@media (prefers-reduced-motion: no-preference)` with `transform-origin: center`. Verify with a CSS test that the animation rule exists inside the reduced-motion media query.
 - [x] 5.5 Make the panel-header collapse buttons borderless and backgroundless (muted, with hover color), keeping the focus-visible outline. Check that the rail icon has no box. Verify with a CSS test that `.panel-head .collapse` sets `border: 0` and a transparent background.
-- [x] 5.6 Run the full suite with `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q` and confirm it passes. In 4.3's manual check, also confirm the spin, the reduced-motion behavior and the look of the borderless toggles.
+- [x] 5.6 Run the full suite with `NGSPICE_EXE=<ngspice 47> pytest -q` and confirm it passes. In 4.3's manual check, also confirm the spin, the reduced-motion behavior and the look of the borderless toggles.

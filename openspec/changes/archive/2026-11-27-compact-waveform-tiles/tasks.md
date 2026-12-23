@@ -71,5 +71,5 @@
   - the navigation table row for dragging a cursor
 
   Verify by grepping `docs/usage.md` for "header" and "handle" that no outdated waveform-tile wording remains.
-- [x] 4.2 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes.
+- [x] 4.2 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`) and verify it passes.
 - [x] 4.3 In the browser, in light and dark themes, check every scenario in the change's `specs/web-ui/spec.md` that concerns waveform tiles, the values tile and PNG export. Record any that fail before archiving.

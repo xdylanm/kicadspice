@@ -52,4 +52,4 @@
 ## 6. Docs and full check
 
 - [x] 6.1 In `docs/usage.md` → Parameter Overrides, add a short `.param` subsection with the issue's example. It covers replace-or-add, braces for expressions, that new variables go after existing `.param` lines, the UI's **+ Add .param**, and that new studies start with the netlist's `.param` values. In `docs/api.md`, add `param_defs` to the netlist response row and its description, with an example. Verify that the docs render and the examples match the implemented behaviour.
-- [x] 6.2 Run the full suite with `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`. Verify that all tests pass with no new skips.
+- [x] 6.2 Run the full suite with `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`. Verify that all tests pass with no new skips.

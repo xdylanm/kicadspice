@@ -1,6 +1,6 @@
 ## 1. Setup
 
-- [x] 1.1 Add `mcp>=2.4,<3` to `[project].dependencies` in `pyproject.toml`, install it into the dev venv (`/home/dmcguire/Source/modular/kicadspice/.venv/bin/pip install 'mcp>=2.4,<3'`), and verify `python -c "from mcp.server.mcpserver import MCPServer; from mcp import Client"` succeeds
+- [x] 1.1 Add `mcp>=2.4,<3` to `[project].dependencies` in `pyproject.toml`, install it into the dev venv (`.venv/bin/pip install 'mcp>=2.4,<3'`), and verify `python -c "from mcp.server.mcpserver import MCPServer; from mcp import Client"` succeeds
 - [x] 1.2 Create `src/kicadspice/mcp_server.py` with `build_server(root, default_project, link=None) -> MCPServer` (name `kicadspice`, workflow `instructions`, `log_level="WARNING"`) and no tools yet; verify a test lists zero tools through `mcp.Client(server)` in `anyio.run`
 
 ## 2. Server link
@@ -42,4 +42,4 @@
 
 - [x] 8.1 Add a "Driving kicadspice from an agent (`kicadspice mcp`)" section to `docs/usage.md`: registering it (`claude mcp add kicadspice -- kicadspice mcp /path/to/project`, and the generic `{"command": "kicadspice", "args": ["mcp", "<path>"]}` client config), the tool list with parameters, the summary + `_spice/data/` file behavior, run ids lasting for the session, and the unsaved-edits notice; verify the examples match the implemented tool names and parameters
 - [x] 8.2 Confirm `docs/api.md` needs no change (no endpoint changed) and the README's command list mentions `mcp` if it lists subcommands
-- [x] 8.3 Run the full suite with `cd /home/dmcguire/Source/modular/kicadspice-mcp-server && PYTHONPATH=$PWD/src NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice /home/dmcguire/Source/modular/kicadspice/.venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider` and verify it passes with no new skips beyond kicad-cli-dependent ones, and that the user's real launcher cache is untouched
+- [x] 8.3 Run the full suite with `PYTHONPATH=$PWD/src NGSPICE_EXE=<ngspice 47> .venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider` and verify it passes with no new skips beyond kicad-cli-dependent ones, and that the user's real launcher cache is untouched

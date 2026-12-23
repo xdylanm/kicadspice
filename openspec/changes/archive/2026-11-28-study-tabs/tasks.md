@@ -30,5 +30,5 @@
 ## 6. Docs and regression
 
 - [x] 6.1 Update `docs/usage.md`'s workspace section: tabs per study, the status on each tab, **+ Add tile…** in the strip, the link with the study list, runs bringing their tab forward, reordering tabs, tile drags inside a tab, deleting a study removing its tab, and the migration of saved layouts. Verify by reading it against the "Study tabs" and "Reordering tabs" requirements.
-- [x] 6.2 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate study-tabs --strict`, and verify that both pass.
+- [x] 6.2 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate study-tabs --strict`, and verify that both pass.
 - [x] 6.3 In the browser, in light and dark themes, check every UI scenario in the change's `specs/web-ui/spec.md`, including migrating a stored version 2 layout. Record any that fail before archiving.

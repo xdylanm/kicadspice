@@ -9,9 +9,7 @@
   (title_block 
     (title "Edges") 
     (date "2026-10-25") 
-    (rev "1.0") 
-    (company "idyllm") 
-    (comment 1 "CC BY-SA 4.0")) 
+    (rev "1.0")) 
   (layers 
     (0 "F.Cu" signal) 
     (4 "In1.Cu" signal) 
@@ -469,7 +467,7 @@
       (pintype "passive+no_connect") 
       (uuid "444c93ee-34d5-4e74-a7ba-701e1eeeade5")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -786,7 +784,7 @@
       (pintype "passive+no_connect") 
       (uuid "9d168f3b-7f21-4112-b757-7cf6572a31f1")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -1103,7 +1101,7 @@
       (pintype "passive+no_connect") 
       (uuid "537645b9-05c7-4354-bb8f-734a4664fac8")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -1166,7 +1164,7 @@
         (font 
           (size 1.27 1.27) 
           (thickness 0.15)))) 
-    (property "Sim.Library" "/home/dmcguire/Source/modular/libraries/spice-models/passive/potfixed.cir" 
+    (property "Sim.Library" "potfixed.cir" 
       (at 0 0 180) 
       (unlocked yes) 
       (layer "F.Fab") 
@@ -1375,7 +1373,7 @@
       (net 5 "GND") 
       (uuid "5f4defe2-6b95-4996-a557-8611375d4169")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioPotentiometers/AudioPotentiometers.3dshapes/PTV09A-4020U-A503.stp" 
+    (model "${KIPRJMOD}/../AudioPotentiometers/AudioPotentiometers.3dshapes/PTV09A-4020U-A503.stp" 
       (offset 
         (xyz 7 2.5 6.5)) 
       (scale 
@@ -2929,7 +2927,7 @@
       (pintype "passive+no_connect") 
       (uuid "8465732a-79d1-4287-9c54-31461fd3ed07")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -4321,7 +4319,7 @@
       (pintype "passive+no_connect") 
       (uuid "2401b1de-d610-48ac-8683-cbd609c44220")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -4638,7 +4636,7 @@
       (pintype "passive+no_connect") 
       (uuid "1fc46336-91de-45fb-9183-bfa47144eae1")) 
     (embedded_fonts no) 
-    (model "/home/dmcguire/Source/modular/AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
+    (model "${KIPRJMOD}/../AudioJacks/AudioJacks.3dshapes/PJ301M-12.step" 
       (offset 
         (xyz 0 0 0)) 
       (scale 
@@ -6427,7 +6425,7 @@
           (size 1 1) 
           (thickness 0.15)) 
         (justify mirror))) 
-    (property "Datasheet" "file:///home/dmcguire/Downloads/ldk320.pdf" 
+    (property "Datasheet" "~" 
       (at 0 0 90) 
       (unlocked yes) 
       (layer "B.Fab") 
@@ -12910,7 +12908,7 @@
     (fill no) 
     (layer "Edge.Cuts") 
     (uuid "1951235f-c303-4f02-aa76-67cc08823515")) 
-  (gr_text "idyllm CC BY-SA 4.0" 
+  (gr_text "clk_pulse" 
     (at 118 124.4 0) 
     (layer "B.SilkS") 
     (uuid "23a5d458-6855-426e-9188-1025c9c50554") 

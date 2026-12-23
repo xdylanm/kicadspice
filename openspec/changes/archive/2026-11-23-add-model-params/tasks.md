@@ -46,4 +46,4 @@
 ## 5. Docs and regression
 
 - [x] 5.1 In `docs/usage.md` "Parameter Overrides", add a short model-entry example (pot wiper `position` on `__RV1`). Note that a model entry takes only `params`, that unlisted names are added, that only top-level models in the exported netlist can be targeted, and that editing a model shared by several elements affects all of them. In the "Web UI" section, mention **+ Add model parameter**. In `docs/api.md`, add `models` to the `GET /api/projects/netlist` row with a one-line description. Verify the docs read correctly and match the implemented shapes.
-- [x] 5.2 Run the full suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`). Verify that it passes and that the new simulation tests run rather than skip.
+- [x] 5.2 Run the full suite (`NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`). Verify that it passes and that the new simulation tests run rather than skip.
