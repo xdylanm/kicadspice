@@ -22,8 +22,8 @@ MINIMAL = {
 def test_netlist_writes_assumed_defaults_and_window():
     text = preview_netlist({"type": "SIN", "params": {"vo": 0, "va": 1}})
     assert "Vpreview n 0 DC 0 SIN(0 1 1k)" in text
-    assert ".param p_w={p_td + 1/p_f}" in text
-    assert ".tran {ks} {kw} 0 {ks}" in text
+    assert ".param kicadspice_preview_w={kicadspice_preview_td + 1/kicadspice_preview_f}" in text
+    assert ".tran {kicadspice_preview_ks} {kicadspice_preview_kw} 0 {kicadspice_preview_ks}" in text
 
 
 def test_assumed_defaults_stay_out_of_the_harness():
@@ -86,7 +86,7 @@ def test_every_function_previews(tmp_path, name):
 @needs_sim
 def test_simulator_error_is_a_preview_error(tmp_path):
     with pytest.raises(PreviewError, match="ngspice"):
-        preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "{nope}"}})
+        preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "{1+}"}})
 
 
 @needs_sim
@@ -109,3 +109,75 @@ def test_preview_ignores_home_init_file(tmp_path, monkeypatch):
     monkeypatch.setattr(preview_module, "run_ngspice", recording)
     preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1}})
     assert "No compatibility mode selected" in logs[0]
+
+
+# --- .param values in scope ---------------------------------------------------------------
+
+OFFSET_SINE = {"type": "SIN", "params": {"vo": "{offset}", "va": 1, "f": "1k"}}
+
+
+def _centre(result):
+    return (max(result["values"]) + min(result["values"])) / 2
+
+
+def test_netlist_writes_only_the_params_used():
+    params = {"offset": "{base*2}", "base": "0.25", "gain": "{myfunc(3)}"}
+    text = preview_netlist(OFFSET_SINE, 0, params)
+    assert ".param offset={base*2}" in text and ".param base=0.25" in text
+    assert "gain" not in text and "myfunc" not in text
+
+
+def test_netlist_matches_names_without_regard_to_case():
+    text = preview_netlist(OFFSET_SINE, 0, {"OFFSET": "1", "Other": "2"})
+    assert ".param OFFSET=1" in text and "Other" not in text
+
+
+def test_netlist_follows_dc():
+    assert ".param bias=2" in preview_netlist({"type": "SIN", "params": {"vo": 0, "va": 1}}, "{bias}", {"bias": "2"})
+
+
+def test_reserved_prefix_and_bad_values_are_rejected(tmp_path):
+    for params in ({"kicadspice_preview_w": "1"}, {"KicadSpice_Preview_x": "1"}, {"offset": "1\n.end"}, {"a b": "1"}):
+        with pytest.raises(PreviewError):
+            preview_netlist(OFFSET_SINE, 0, params)
+    with pytest.raises(PreviewError, match="kicadspice_preview_w"):
+        preview_stimulus(tmp_path, OFFSET_SINE, params={"kicadspice_preview_w": "1"})
+
+
+@needs_sim
+def test_stimulus_uses_a_param(tmp_path):
+    result = preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "0.5"})
+    assert (min(result["values"]), max(result["values"])) == (pytest.approx(-0.5, abs=1e-2), pytest.approx(1.5, abs=1e-2))
+    assert list(tmp_path.iterdir()) == []
+
+
+@needs_sim
+def test_param_chain_and_case(tmp_path):
+    result = preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{base*2}", "base": "0.25"})
+    assert _centre(result) == pytest.approx(0.5, abs=1e-2)
+    assert _centre(preview_stimulus(tmp_path, OFFSET_SINE, params={"OFFSET": "0.25"})) == pytest.approx(0.25, abs=1e-2)
+
+
+@needs_sim
+def test_dc_uses_a_param(tmp_path):
+    result = preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "1k"}}, dc="{bias}", params={"bias": "2"})
+    assert result["values"][0] == pytest.approx(0, abs=1e-6)  # the transient value is the SIN's; DC only sets the operating point
+
+
+@needs_sim
+def test_unused_unevaluable_param_is_ignored(tmp_path):
+    result = preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "0", "gain": "{myfunc(3)}"})
+    assert max(result["values"]) == pytest.approx(1, abs=1e-2)
+
+
+@needs_sim
+def test_user_params_named_like_the_old_internals_do_not_clash(tmp_path):
+    result = preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{p_vo}", "p_vo": "0.5", "kw": "7", "ks": "9", "p_w": "3"})
+    assert _centre(result) == pytest.approx(0.5, abs=1e-2) and result["t1"] == pytest.approx(1e-3)
+
+
+@needs_sim
+def test_undefined_param_is_named(tmp_path):
+    with pytest.raises(PreviewError) as error:
+        preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": "{Offset}", "va": 1, "f": "1k"}}, params={"other": "1"})
+    assert str(error.value) == "Parameter 'Offset' is not defined in this study or its netlist."

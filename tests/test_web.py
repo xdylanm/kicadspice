@@ -1034,8 +1034,19 @@ def test_stimulus_preview(root):
         assert data["random"] is False and max(data["values"]) == pytest.approx(5)
         failed = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "{nope}"}}})
         assert failed.status_code == 422
-        assert "ngspice" in failed.json()["error"] and "nope" in failed.json()["error"].lower()
+        assert failed.json()["error"] == "Parameter 'nope' is not defined in this study or its netlist."
+        used = {"stimulus": {"type": "SIN", "params": {"vo": "{offset}", "va": 1, "f": "1k"}}, "params": {"offset": "0.5", "gain": "{myfunc(3)}"}}
+        ok = client.post("/api/stimulus/preview", json=used)
+        assert ok.status_code == 200 and max(ok.json()["values"]) == pytest.approx(1.5, abs=1e-2)
     assert snapshot(root) == before
+
+
+def test_stimulus_preview_params_must_be_names_to_text(client):
+    stimulus = {"type": "SIN", "params": {"vo": 0, "va": 1}}
+    for params in ([], "offset", {"offset": {"a": 1}}):
+        assert client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": params}).status_code == 422
+    reserved = client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": {"kicadspice_preview_w": "1"}})
+    assert reserved.status_code == 422 and "kicadspice_preview_w" in reserved.json()["error"]
 
 
 # --- simulator settings ----------------------------------------------------------------------
