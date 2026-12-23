@@ -1041,11 +1041,17 @@ def test_stimulus_preview(root):
     assert snapshot(root) == before
 
 
+@needs_sim
 def test_stimulus_preview_params_must_be_names_to_text(client):
     stimulus = {"type": "SIN", "params": {"vo": 0, "va": 1}}
     for params in ([], "offset", {"offset": {"a": 1}}):
         assert client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": params}).status_code == 422
-    reserved = client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": {"kicadspice_preview_w": "1"}})
+    unused = client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": {"kicadspice_preview_w": "1", "a.b": "x", "m": "1\n2"}})
+    assert unused.status_code == 200
+    used = {"type": "SIN", "params": {"vo": "{m}", "va": 1}}
+    newline = client.post("/api/stimulus/preview", json={"stimulus": used, "params": {"m": "1\n2"}})
+    assert newline.status_code == 422 and "'m'" in newline.json()["error"]
+    reserved = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": "{kicadspice_preview_w}", "va": 1}}})
     assert reserved.status_code == 422 and "kicadspice_preview_w" in reserved.json()["error"]
 
 

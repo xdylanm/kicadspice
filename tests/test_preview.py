@@ -136,12 +136,57 @@ def test_netlist_follows_dc():
     assert ".param bias=2" in preview_netlist({"type": "SIN", "params": {"vo": 0, "va": 1}}, "{bias}", {"bias": "2"})
 
 
-def test_reserved_prefix_and_bad_values_are_rejected(tmp_path):
-    for params in ({"kicadspice_preview_w": "1"}, {"KicadSpice_Preview_x": "1"}, {"offset": "1\n.end"}, {"a b": "1"}):
-        with pytest.raises(PreviewError):
-            preview_netlist(OFFSET_SINE, 0, params)
-    with pytest.raises(PreviewError, match="kicadspice_preview_w"):
-        preview_stimulus(tmp_path, OFFSET_SINE, params={"kicadspice_preview_w": "1"})
+def test_unused_bad_entries_are_ignored():
+    params = {"kicadspice_preview_w": "1", "a.b": "1", "a b": "1", "multi": "1\n.end", "": "1", "offset": "1"}
+    text = preview_netlist(OFFSET_SINE, 0, params)
+    assert ".param offset=1" in text and "a.b" not in text and ".end\n.end" not in text
+
+
+def test_used_reserved_names_and_newlines_are_rejected(tmp_path):
+    with pytest.raises(PreviewError, match="newline|one line"):
+        preview_netlist(OFFSET_SINE, 0, {"offset": "1\n.end"})
+    for stimulus, dc in (
+        ({"type": "SIN", "params": {"vo": "{KicadSpice_Preview_w}", "va": 1}}, 0),
+        ({"type": "SIN", "params": {"vo": 0, "va": 1}}, "{kicadspice_preview_w}"),
+    ):
+        with pytest.raises(PreviewError, match="kicadspice_preview_"):
+            preview_netlist(stimulus, dc, {})
+    with pytest.raises(PreviewError, match="kicadspice_preview_x"):
+        preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{kicadspice_preview_x}"})
+
+
+def test_number_suffixes_and_keywords_are_not_uses():
+    sine = {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "1k"}}
+    assert "nofunc" not in preview_netlist(sine, 0, {"k": "{nofunc(1)}", "sin": "{nofunc(1)}"})
+    pulse = {"type": "PULSE", "params": {"v1": 0, "v2": 1, "tr": "10n", "tf": "1meg", "pw": "1e-3"}}
+    assert "nofunc" not in preview_netlist(pulse, 0, {"n": "{nofunc(1)}", "meg": "{nofunc(1)}", "e": "{nofunc(1)}"})
+    pwl = {"type": "PWL", "points": [[0, 0], ["1u", 5]], "params": {"r": 0, "td": "1u"}}
+    assert "nofunc" not in preview_netlist(pwl, 0, {"r": "{nofunc(1)}", "td": "{nofunc(1)}", "u": "{nofunc(1)}"})
+
+
+@needs_sim
+def test_suffix_named_params_do_not_break_the_preview(tmp_path):
+    bad = {"k": "{nofunc(1)}", "n": "{nofunc(1)}", "r": "{nofunc(1)}", "td": "{nofunc(1)}"}
+    assert preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": 0, "va": 1, "f": "1k"}}, params=bad)
+    pulse = {"type": "PULSE", "params": {"v1": 0, "v2": 1, "tr": "10n", "tf": "10n", "pw": "1u", "per": "5u"}}
+    assert preview_stimulus(tmp_path, pulse, params=bad)
+    pwl = {"type": "PWL", "points": [[0, 0], ["1u", 5]], "params": {"r": 0, "td": "1u"}}
+    assert preview_stimulus(tmp_path, pwl, params=bad)
+
+
+@needs_sim
+def test_function_call_is_named_as_a_function(tmp_path):
+    with pytest.raises(PreviewError) as error:
+        preview_stimulus(tmp_path, {"type": "SIN", "params": {"vo": "{myfunc(3)}", "va": 1, "f": "1k"}})
+    assert str(error.value) == "'myfunc' is a function, which the stimulus preview can't evaluate."
+    with pytest.raises(PreviewError, match="'twice' is a function"):
+        preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{twice(2)}"})
+
+
+@needs_sim
+def test_circular_params_give_an_error(tmp_path):
+    with pytest.raises(PreviewError):
+        preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{a}", "a": "{b}", "b": "{a}"})
 
 
 @needs_sim
