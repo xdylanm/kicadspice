@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     work = Path(tempfile.mkdtemp(prefix="kicadspice-dist-"))
     try:
         if args.dist:
-            dist = args.dist
+            dist = args.dist.resolve()  # later steps run in other folders, so a relative path would break
             wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
             found = f"{len(sdists)} sdist(s) and {len(wheels)} wheel(s) in {dist}"
             built = len(wheels) == 1 and len(sdists) == 1

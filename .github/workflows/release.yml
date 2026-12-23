@@ -166,4 +166,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           python scripts/release.py notes "${TAG#v}" > notes.md
-          gh release create "$TAG" dist/* --title "$TAG" --notes-file notes.md --verify-tag
+          # A release made on GitHub's release page, which also creates the tag, is filled in instead.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md --draft=false
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --notes-file notes.md --verify-tag
+          fi

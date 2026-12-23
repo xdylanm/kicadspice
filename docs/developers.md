@@ -107,6 +107,8 @@ pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url ht
    git push origin v0.1.0
    ```
 
+   Publishing a release on GitHub's release page, with a new tag `vX.Y.Z` on `main`, starts the same workflow; it then fills in that release (title, notes and files) instead of creating one.
+
 **When a run fails.** Nothing is published until the checks and the distribution check pass.
 
 * *the tag's version differs from the package version*: fix `__version__` or tag the right version. Delete the wrong tag (`git push origin :refs/tags/v0.1.1`, `git tag -d v0.1.1`) and push it again on the right commit.

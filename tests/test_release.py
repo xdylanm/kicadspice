@@ -131,3 +131,16 @@ def test_check_dist_needs_one_sdist_and_one_wheel(tmp_path, wheels):
     assert f"found 1 sdist(s) and {wheels} wheel(s)" in result.stdout
     assert "need exactly one of each" in result.stdout
     assert "twine check" not in result.stdout and "build" not in result.stdout.replace("built", "")
+
+
+def test_check_dist_resolves_a_relative_dist(tmp_path):
+    # The release workflow passes `--dist dist`; the install check runs in another folder, so the
+    # path must be made absolute first (the first v0.1.0 run failed on exactly this).
+    folder = tmp_path / "dist"
+    folder.mkdir()
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "check_dist.py"), "--dist", "dist"],
+        capture_output=True, text=True, timeout=60, cwd=tmp_path,
+    )
+    assert result.returncode == 1
+    assert f"in {folder.resolve()}," in result.stdout
