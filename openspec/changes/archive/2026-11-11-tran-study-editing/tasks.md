@@ -15,4 +15,4 @@
 
 - [x] 3.1 Re-check by hand in the browser the modified web-ui scenarios for `tran` studies: sources edit, stimulus badge preserved, removing the last source, copying sources from `op` into `tran`, and other types read-only; verify all pass and the saved files match
 - [x] 3.2 Update `docs/usage.md`: the CLI analysis value rule, editing `tran` studies in the UI (Analysis section, typed **+ Add**), and that running them from the UI comes later; verify the doc matches the behaviour
-- [x] 3.3 Run the full `pytest` suite with ngspice 47 (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice`) and `openspec validate tran-study-editing --strict`; verify both pass with no ngspice-47 skips
+- [x] 3.3 Run the full `pytest` suite with ngspice 47 (`NGSPICE_EXE=<ngspice 47>`) and `openspec validate tran-study-editing --strict`; verify both pass with no ngspice-47 skips

@@ -51,5 +51,5 @@
 ## 4. Docs and regression
 
 - [x] 4.1 Update the workspace section of `docs/usage.md`: areas and splits, dragging by the grip or blank bar space, the drop places, the 3 × 3 cap, where new tiles go, and resizing splits. Verify by reading the section against the spec's "Split areas" and "Dragging a tile" requirements.
-- [x] 4.2 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate split-tile-layout --strict`, and verify both pass.
+- [x] 4.2 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate split-tile-layout --strict`, and verify both pass.
 - [x] 4.3 In the browser, in light and dark themes, check every scenario in the change's `specs/web-ui/spec.md`, including the single-column migration from a stored version 1 layout. Record any that fail before archiving.
