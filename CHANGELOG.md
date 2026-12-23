@@ -34,3 +34,6 @@ The first release.
 
 ### Packaging
 - Distributed under the MIT license with the license texts of the vendored Vue, uPlot and Material Symbols files.
+
+### Fixed
+- The stimulus preview defines the study's `.param` values a stimulus or DC uses (such as `SIN({offset} 1 1k)`) instead of failing with "Undefined parameter", and names a parameter defined nowhere in plain words (#135).
