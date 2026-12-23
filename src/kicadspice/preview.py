@@ -22,6 +22,7 @@ FALLBACK_WINDOW = "1m"  # a PWL whose sequence ends at time zero
 PREFIX = "kicadspice_preview_"  # the preview's own .param names; a user parameter may not use it
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _INTERNAL = re.compile(r"\bp_(\w+)|\bkw\b")
+_NAME = re.compile(r"(?<![\w.])[A-Za-z_]\w*")  # a name, not the suffix of a number such as 1k or 1e-3
 _UNDEFINED = re.compile(r"Undefined parameter \[([^\]]+)\]", re.IGNORECASE)
 
 
@@ -43,33 +44,41 @@ def _rendered(stimulus: dict[str, Any]) -> str:
     return render_function({**stimulus, "params": params}, assume=True)
 
 
-def check_params(params: dict[str, str]) -> None:
-    """Reject a ``params`` name that takes the preview's prefix, and a value that would split its line."""
-    for name, value in params.items():
-        if name.lower().startswith(PREFIX):
-            raise PreviewError(f"Parameter '{name}' uses the reserved prefix '{PREFIX}'.")
-        if not _IDENTIFIER.fullmatch(name):
-            raise PreviewError(f"'{name}' is not a valid parameter name.")
-        if "\n" in value or "\r" in value:
-            raise PreviewError(f"The value of parameter '{name}' must be on one line.")
+def _texts(stimulus: dict[str, Any], dc: Any) -> list[str]:
+    """The user's own values in the stimulus (given parameters and PWL points) and DC, as text."""
+    values = [str(v) for v in stimulus.get("params", {}).values()]
+    values += [str(v) for point in stimulus.get("points", []) for v in point]
+    return values + [str(dc)]
+
+
+def _words(text: str) -> list[str]:
+    return _NAME.findall(text)
 
 
 def used_params(texts: list[str], params: dict[str, str]) -> dict[str, str]:
     """The ``params`` entries the texts use, directly or through other used entries' values.
 
-    Names match without regard to case, as in ngspice; the first spelling of a name is kept.
+    Names match without regard to case, as in ngspice; the first spelling of a name is kept. An
+    entry whose name is not a plain identifier can't be used and is ignored, like any unused entry.
+    A used entry holding a newline, or any text naming the preview's own parameters, is rejected.
     """
     by_name: dict[str, str] = {}
     for name in params:
-        by_name.setdefault(name.lower(), name)
+        if _IDENTIFIER.fullmatch(name):
+            by_name.setdefault(name.lower(), name)
     reached: dict[str, str] = {}
     pending = list(texts)
     while pending:
-        for word in _IDENTIFIER.findall(pending.pop()):
+        for word in _words(pending.pop()):
+            if word.lower().startswith(PREFIX):
+                raise PreviewError(f"'{word}' uses the reserved prefix '{PREFIX}'; choose another name.")
             name = by_name.get(word.lower())
             if name is not None and name not in reached:
-                reached[name] = params[name]
-                pending.append(params[name])
+                value = params[name]
+                if "\n" in value or "\r" in value:
+                    raise PreviewError(f"The value of parameter '{name}' must be on one line.")
+                reached[name] = value
+                pending.append(value)
     return reached
 
 
@@ -84,9 +93,8 @@ def preview_netlist(stimulus: dict[str, Any], dc: Any = 0, params: dict[str, str
     function = STIMULUS_FUNCTIONS[stimulus["type"]]
     given = stimulus.get("params", {})
     source = _rendered(stimulus)
-    check_params(params or {})
     lines = [".title kicadspice stimulus preview"]
-    lines += [f".param {name}={value}" for name, value in used_params([source, str(dc)], params or {}).items()]
+    lines += [f".param {name}={value}" for name, value in used_params(_texts(stimulus, dc), params or {}).items()]
     for param in function.params:
         if param.name in given:
             value = given[param.name]
@@ -109,12 +117,15 @@ def preview_netlist(stimulus: dict[str, Any], dc: Any = 0, params: dict[str, str
     return "\n".join(lines) + "\n"
 
 
-def _first_error(log: Path, lines: int = 6, spellings: dict[str, str] | None = None) -> str:
+def _first_error(log: Path, lines: int = 6, texts: list[str] | None = None) -> str:
     """The start of the first error in an ngspice log; later errors usually follow from it.
 
     A missing user parameter is reported in plain words, spelled as the user wrote it
-    (``spellings`` maps a lower-case name to that spelling).
+    (``texts`` are the values the preview uses, which give the spelling and show a function call).
     """
+    texts = texts or []
+    spellings = {word.lower(): word for text in texts for word in _words(text)}
+    called = {m.lower() for text in texts for m in re.findall(r"(?<![\w.])([A-Za-z_]\w*)\s*\(", text)}
     try:
         text = decode_output(log.read_bytes()).splitlines()
     except OSError:
@@ -123,6 +134,8 @@ def _first_error(log: Path, lines: int = 6, spellings: dict[str, str] | None = N
         found = _UNDEFINED.search(line)
         if found and not found.group(1).lower().startswith(PREFIX):
             name = found.group(1)
+            if name.lower() in called:
+                return f"'{spellings.get(name.lower(), name)}' is a function, which the stimulus preview can't evaluate."
             return f"Parameter '{(spellings or {}).get(name.lower(), name)}' is not defined in this study or its netlist."
     start = next((i for i, line in enumerate(text) if "error" in line.lower()), None)
     if start is None:
@@ -147,8 +160,8 @@ def preview_stimulus(
     except SourceError as error:
         # The messages name a study and source; the preview has neither, so drop that prefix.
         raise PreviewError(str(error).removeprefix("Study 'preview' source 'preview' ").removeprefix("Study 'preview' ")) from None
-    spellings = {word.lower(): word for word in _IDENTIFIER.findall(_rendered(stimulus) + f" {source.get('DC', 0)}")}
-    spellings.update({name.lower(): name for name in params or {}})
+    given = _texts(stimulus, source.get("DC", 0))
+    texts = given + list(used_params(given, params or {}).values())  # raises for a reserved name
     directory = Path(tempfile.mkdtemp(prefix="preview-", dir=scratch))
     try:
         netlist = directory / "preview.cir"
@@ -157,7 +170,7 @@ def preview_stimulus(
             raw = read_raw(run_ngspice(netlist, "stimulus preview", timeout=PREVIEW_TIMEOUT))
             times, values = raw.get_wave("time"), raw.get_wave("v(n)")
         except RuntimeError as error:
-            raise PreviewError(_first_error(netlist.with_suffix(".log"), spellings=spellings) or str(error)) from None
+            raise PreviewError(_first_error(netlist.with_suffix(".log"), texts=texts) or str(error)) from None
         except (RawReadError, KeyError) as error:
             raise PreviewError(str(error)) from None
     finally:
