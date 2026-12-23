@@ -136,7 +136,7 @@ def _first_error(log: Path, lines: int = 6, texts: list[str] | None = None) -> s
             name = found.group(1)
             if name.lower() in called:
                 return f"'{spellings.get(name.lower(), name)}' is a function, which the stimulus preview can't evaluate."
-            return f"Parameter '{(spellings or {}).get(name.lower(), name)}' is not defined in this study or its netlist."
+            return f"Parameter '{spellings.get(name.lower(), name)}' is not defined in this study or its netlist."
     start = next((i for i, line in enumerate(text) if "error" in line.lower()), None)
     if start is None:
         return ""
