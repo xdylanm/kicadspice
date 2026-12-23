@@ -1,4 +1,4 @@
-Test command (worktree): `PYTHONPATH=$PWD/src NGSPICE_EXE=<ngspice 47> .venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider`
+Test command (worktree): `PYTHONPATH=$PWD/src NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest --no-header --tb=short -rfEs --disable-warnings -p no:cacheprovider`
 
 ## 1. Result identifiers
 

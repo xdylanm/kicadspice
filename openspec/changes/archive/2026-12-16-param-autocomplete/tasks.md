@@ -42,4 +42,4 @@
   - no list in a source name, net, ref, sweep `start` or simulator option;
   - list placement near the panel's bottom/right edges, and Combo pickers unchanged (2.1);
   - light and dark themes.
-- [x] 5.2 Run the full test suite (`NGSPICE_EXE=<ngspice 47> pytest`) and `openspec validate param-autocomplete --strict`; both pass.
+- [x] 5.2 Run the full test suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest`) and `openspec validate param-autocomplete --strict`; both pass.

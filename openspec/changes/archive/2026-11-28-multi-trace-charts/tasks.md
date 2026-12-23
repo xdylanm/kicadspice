@@ -55,5 +55,5 @@
 ## 7. Docs and regression
 
 - [x] 7.1 Update `docs/usage.md`: charts with several traces, chips (select, hide, remove), Add trace, dragging a trace, the second axis, and the readout and export for several traces. Verify by reading it against the "Chart traces" and "Dragging a trace" requirements.
-- [x] 7.2 Run the full pytest suite (`NGSPICE_EXE=<ngspice 47> .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate multi-trace-charts --strict`, and verify that both pass.
+- [x] 7.2 Run the full pytest suite (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest -q --no-header --tb=short -rfE --disable-warnings`) and `openspec validate multi-trace-charts --strict`, and verify that both pass.
 - [x] 7.3 In the browser, in light and dark themes, check every scenario in the change's `specs/web-ui/spec.md` that concerns the UI, including the migration of a stored single-probe layout. Record any that fail before archiving.

@@ -15,5 +15,5 @@
 
 ## 4. Verification
 
-- [x] 4.1 Run `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings` and verify that all tests pass.
+- [x] 4.1 Run `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings` and verify that all tests pass.
 - [x] 4.2 Check in a browser with `kicadspice serve` on a project under `tests/assets`, covering every scenario in the delta spec: pinned with a short list; list scrolls while the entry stays put; opens inline above the entry with the study still in the config panel; toggle closes it; selecting a study keeps it open; height cap with many options; collapse and expand keep the open state and unsaved edits; fits at 160 px; set PSpice + whole netlist and save gives `psa`; Run all gives the entry no status.
