@@ -529,10 +529,11 @@ def _answered_by_another(port: int, root: str) -> bool:
 
 
 def _stop_one(root: str, record: dict[str, Any]) -> bool:
-    """Ask the server to shut down with its token; true once its port is closed (or another server has it).
+    """Ask the server to shut down with its token; true once its port is closed (or something other than
+    a server for ``root`` answers there).
 
-    The port is tested by binding it: that fails while the server still listens, and it is immediate, where
-    Windows takes about 2 s to refuse a connection."""
+    The port is tested by binding it: that fails while the server still listens, and the bind answers at once,
+    where Windows takes about 2 s to refuse a connection."""
     request = urllib.request.Request(
         f"http://{LOOPBACK}:{record['port']}/api/shutdown", method="POST", headers={TOKEN_HEADER: str(record.get("token", ""))}
     )
