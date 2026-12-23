@@ -10,7 +10,7 @@ Interactive SPICE simulation for KiCad schematics, using ngspice. KiCad keeps th
 uv tool install kicadspice
 ```
 
-(or `pipx install kicadspice`, or `pip install kicadspice` in a virtual environment). You also need ngspice 47 or later, and KiCad 9 or later for `kicad-cli`. Before the first PyPI release: `uv tool install git+https://github.com/xdylanm/kicadspice`. The [usage guide](https://github.com/xdylanm/kicadspice/blob/main/docs/usage.md#installation) has the steps for Linux and Windows.
+(or `pipx install kicadspice`, or `pip install kicadspice` in a virtual environment). You also need ngspice 47 or later, and KiCad 9 or later for `kicad-cli`. The [usage guide](https://github.com/xdylanm/kicadspice/blob/main/docs/usage.md#installation) has the steps for Linux and Windows.
 
 ## Documentation
 

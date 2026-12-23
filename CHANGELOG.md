@@ -4,7 +4,7 @@ All notable changes to kicadspice are listed here, newest first. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-23
 
 The first release.
 

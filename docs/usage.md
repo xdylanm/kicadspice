@@ -68,7 +68,7 @@ pip install kicadspice           # or into a virtual environment you have activa
 kicadspice --version
 ```
 
-`uv` fetches a suitable Python when yours is older than 3.13. Before kicadspice is on PyPI, install it from GitHub: `uv tool install git+https://github.com/xdylanm/kicadspice`.
+`uv` fetches a suitable Python when yours is older than 3.13.
 
 ### ngspice
 
