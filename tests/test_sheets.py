@@ -3,11 +3,13 @@
 import difflib
 import hashlib
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 from netlistmod import Dialect, Netlist
 
+from kicadspice import kicad
 from kicadspice.kicad import (
     SCHEMATIC_TEMP_SUFFIX,
     TEMP_SUFFIX,
@@ -242,6 +244,24 @@ def test_failed_sheet_export_leaves_nothing(tmp_path, monkeypatch, hier):
     assert target.read_text() == "old\n"
     assert _digest(hier.parent) == before
     assert _no_temp(hier.parent)
+
+
+def test_timed_out_sheet_export_waits_for_its_copies(monkeypatch, hier):
+    """Every temporary file is named to ``run_program``, which waits until a stopped kicad-cli has released it."""
+    waited_for = []
+
+    def time_out(command, timeout, *, writes):
+        waited_for.extend(writes)
+        temporary = [p for folder in (hier.parent, hier.parent / "_spice") for p in folder.iterdir() if TEMP_SUFFIX in p.name]
+        assert sorted(waited_for) == sorted(temporary) and len(temporary) > 2
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(kicad, "cached_major_minor", lambda executable: (10, 0))
+    monkeypatch.setattr(kicad, "find_kicad_cli", lambda *args: "kicad-cli")
+    monkeypatch.setattr(kicad, "run_program", time_out)
+    with pytest.raises(NetlistExportError, match="timed out"):
+        export_netlist(hier, sheet="/amp/")
+    assert waited_for and _no_temp(hier.parent) and _no_temp(hier.parent / "_spice")
 
 
 @pytest.mark.parametrize("ending", ["", "exit 3\n"], ids=["exported", "failed"])
