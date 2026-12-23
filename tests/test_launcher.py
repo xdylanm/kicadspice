@@ -5,12 +5,14 @@ import os
 import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -629,6 +631,105 @@ def test_stop_with_nothing_running(cache, tmp_path, capsys):
     assert status == 0 and "No kicadspice server is running" in out
     assert run_ui(capsys, "--stop", "--all")[0] == 0
     assert run_ui(capsys, "--list") == (0, "", "")
+
+
+class ResettingPort:
+    """A port that, like a server's while it closes on Windows, accepts connections and resets them, until ``close``."""
+
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(0.05)
+        self.port = self.listener.getsockname()[1]
+        self.resets = 0
+        self.closed_at = None
+        self._closing = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        while not self._closing.is_set():
+            try:
+                connection, _ = self.listener.accept()
+            except TimeoutError:
+                continue
+            # Closing with a zero linger time sends a reset (the struct is two shorts on Windows, two ints elsewhere).
+            connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+            connection.close()
+            self.resets += 1
+        self.closed_at = time.monotonic()
+        self.listener.close()
+
+    def close(self):
+        self._closing.set()
+        self._thread.join()
+
+
+def test_stop_waits_while_the_port_resets_connections(cache, tmp_path):
+    """A reset is not proof that the server is gone (#167): a request sent then could be reset too."""
+    stub = ResettingPort()
+    timer = threading.Timer(1.0, stub.close)
+    timer.start()
+    try:
+        assert launcher._stop_one(str(tmp_path), {"port": stub.port, "token": "tok"})
+        assert stub.closed_at is not None and stub.resets > 1
+        with pytest.raises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", stub.port), timeout=10)
+    finally:
+        timer.cancel()
+        stub.close()
+
+
+def test_stop_fails_when_the_port_never_closes(cache, tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "STOP_TIMEOUT", 0.5)
+    launcher.register_server(tmp_path, 1, "tok")
+    stub = ResettingPort()
+    try:
+        assert not launcher._stop_one(str(tmp_path), {"port": stub.port, "token": "tok"})
+    finally:
+        stub.close()
+    assert str(tmp_path) in launcher.read_registry()["servers"]
+
+
+@pytest.mark.parametrize("registered", ["tok", "newer"])
+def test_stop_removes_only_the_stopped_servers_record(cache, tmp_path, registered):
+    port = free_port()
+    launcher.register_server(tmp_path, port, registered)
+    assert launcher._stop_one(str(tmp_path), {"port": port, "token": "tok"})
+    assert (str(tmp_path) in launcher.read_registry()["servers"]) == (registered == "newer")
+
+
+@pytest.mark.parametrize(("status", "body", "stopped"), [
+    (200, b'{"root": "another"}', True), (200, b"<html>", True), (200, b"[]", True), (404, b"", True), (200, None, False),
+])
+def test_stop_when_the_port_answers(cache, tmp_path, monkeypatch, status, body, stopped):
+    """Another server's answer means the one being stopped is gone; its own answer (body None) means it is not."""
+    monkeypatch.setattr(launcher, "STOP_TIMEOUT", 0.5)
+    content = json.dumps({"root": str(tmp_path)}).encode() if body is None else body
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+        def do_POST(self):  # the shutdown request, accepted by the old server before it closed
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert launcher._stop_one(str(tmp_path), {"port": server.server_port, "token": "tok"}) is stopped
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_all_needs_stop(cache, capsys):

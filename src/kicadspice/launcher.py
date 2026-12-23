@@ -7,6 +7,7 @@ and `--list` / `--stop` work from the same records.
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import secrets
@@ -31,6 +32,7 @@ START_TIMEOUT = 30.0  # seconds to wait for a new server to answer
 START_ATTEMPTS = 3  # ports tried before giving up (a port can be taken between the test and the bind)
 RECORD_GRACE = 5.0  # seconds a new server that answers is given to write its registry record
 PROBE_TIMEOUT = 1.0
+STOP_TIMEOUT = 15.0  # seconds a server is given to close its port after it is asked to stop
 LOCK_WAIT = 2.0
 LOCK_STALE = 10.0
 IO_ATTEMPTS = 20  # tries for a registry read or replace that Windows refuses while another process has the file open
@@ -513,8 +515,24 @@ def list_servers() -> list[tuple[str, str]]:
     return [(root, ui_url(record["port"], None)) for root, record in sorted(live_servers().items())]
 
 
+def _answered_by_another(port: int, root: str) -> bool:
+    """Whether something other than the server for ``root`` answers at ``port``. No answer is not one: a
+    port that is closing can still accept a connection and then reset or drop it."""
+    try:
+        return _get_json(f"http://{LOOPBACK}:{port}/api/info").get("root") != root
+    except urllib.error.HTTPError:
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
+    except (ValueError, AttributeError):  # not kicadspice's JSON
+        return True
+
+
 def _stop_one(root: str, record: dict[str, Any]) -> bool:
-    """Ask the server to shut down with its token; true once it no longer answers."""
+    """Ask the server to shut down with its token; true once its port is closed (or another server has it).
+
+    The port is tested by binding it: that fails while the server still listens, and it is immediate, where
+    Windows takes about 2 s to refuse a connection."""
     request = urllib.request.Request(
         f"http://{LOOPBACK}:{record['port']}/api/shutdown", method="POST", headers={TOKEN_HEADER: str(record.get("token", ""))}
     )
@@ -525,9 +543,11 @@ def _stop_one(root: str, record: dict[str, Any]) -> bool:
         return False
     except OSError:
         pass  # already gone
-    deadline = time.monotonic() + 15.0
+    deadline = time.monotonic() + STOP_TIMEOUT
     while time.monotonic() < deadline:
-        if not serves_root(record["port"], root):
+        if port_free(record["port"]) or _answered_by_another(record["port"], root):
+            # The server closes its port before it removes its record, so remove it here in case it has not yet.
+            unregister_server(Path(root), str(record.get("token", "")))
             return True
         time.sleep(0.1)
     return False
