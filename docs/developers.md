@@ -69,6 +69,50 @@ exec "$HOME/.local/bin/kicad-10.0.9-x86_64.AppImage" kicad-cli "$@"
 pip install -e ".[dev]"          # provides build and twine
 python scripts/check_dist.py     # one line per check; exits 1 if any failed
 python scripts/check_dist.py --keep   # keep the built files and print where they are
+python scripts/check_dist.py --dist dist   # check files built earlier (one sdist, one wheel) instead of building
 ```
 
 It needs Python 3.13 or later and network access, to install the build backend and the wheel's dependencies. The version is set only in `src/kicadspice/__init__.py`; `pyproject.toml` reads it from there.
+
+## Releasing
+
+A release is one tag. `.github/workflows/release.yml` runs on a pushed tag `vX.Y.Z` and:
+
+1. stops, naming the problem, unless the tag matches `__version__`, `CHANGELOG.md` has a dated `## [X.Y.Z] - YYYY-MM-DD` entry, the tagged commit is on `main`, and CI passed for that commit;
+2. builds the sdist and the wheel once and runs `scripts/check_dist.py --dist` on those files;
+3. publishes exactly those files to PyPI by trusted publishing (no token is stored);
+4. creates the GitHub release `vX.Y.Z`, with that version's changelog section as notes and both files attached.
+
+The version and tag checks are in `scripts/release.py`; try them locally with `python scripts/release.py check --tag v0.1.0` and `python scripts/release.py notes 0.1.0`.
+
+**One-time setup.**
+
+* On PyPI and on TestPyPI, add a trusted publisher (a "pending publisher" before the project exists): owner `xdylanm`, repository `kicadspice`, workflow `release.yml`, environment `pypi` on PyPI and `testpypi` on TestPyPI.
+* In the GitHub repository settings, create the environments `pypi` and `testpypi`. Once the repository is public, add yourself as a required reviewer of `pypi`: it is the last "approve" click before a real upload.
+
+**Rehearsal.** In the repository's Actions tab, run the Release workflow by hand (Run workflow) on a branch. It builds that branch as `X.Y.Z.devN` (N is the run number, so every rehearsal is a new version), checks it, and publishes it to TestPyPI. It changes no file, and never touches PyPI or the GitHub releases. Try the result:
+
+```bash
+pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ kicadspice
+```
+
+**Releasing.**
+
+1. In a release-prep PR, date the `CHANGELOG.md` entry (`## [0.1.0] - 2027-01-15`), and, for the first release, remove the "before the first PyPI release" `git+https` install notes from `README.md` and `docs/usage.md`. Merge it and wait for CI on `main`.
+2. Tag the merged commit and push the tag:
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+**When a run fails.** Nothing is published until the checks and the distribution check pass.
+
+* *the tag's version differs from the package version*: fix `__version__` or tag the right version. Delete the wrong tag (`git push origin :refs/tags/v0.1.1`, `git tag -d v0.1.1`) and push it again on the right commit.
+* *needs a release date*: date the changelog entry in a PR, merge, and tag again on the new commit.
+* *not on `main`*: tag a commit that has been merged to `main`.
+* *CI has not passed ... yet*: wait for CI on that commit, then re-run the failed workflow run.
+* *a distribution check fails*: fix it in a PR; the checks run on every PR.
+* *PyPI refuses the upload* (trusted publisher not set up or the environment name differs): fix the setup and re-run the failed job.
+
+A published version can be yanked on PyPI but its number can never be used again, so a mistake after the upload needs a new version.
