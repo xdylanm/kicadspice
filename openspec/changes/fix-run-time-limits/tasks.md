@@ -13,4 +13,4 @@
 ## 3. Docs and checks
 
 - [x] 3.1 `CHANGELOG.md`
-- [ ] 3.2 Full test suite with KiCad 9.0, 10.0 and 11.0, and `openspec validate fix-run-time-limits --strict`
+- [x] 3.2 Full test suite with KiCad 9.0, 10.0 and 11.0, and `openspec validate fix-run-time-limits --strict`
