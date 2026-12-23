@@ -169,7 +169,7 @@ def test_ngspice_version_timeout_gives_no_warning_and_is_remembered(monkeypatch,
         checks.append(timeout)
         raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setattr(ngspice, "run_briefly", hang)
+    monkeypatch.setattr(ngspice, "run_program", hang)
     assert old_ngspice_warning() is None and old_ngspice_warning() is None
     assert checks == [ngspice.VERSION_TIMEOUT]
 

@@ -6,6 +6,7 @@ exported from temporary copies of its files that carry instance data with the sh
 (see "Exporting a sheet" below); those copies are removed when the export ends.
 """
 
+import contextlib
 import functools
 import os
 import re
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from kicadspice.oserrors import describe_output_error, describe_temporary_error
-from kicadspice.processes import NO_WINDOW, run_briefly
+from kicadspice.processes import TemporaryOutputError, run_program
 from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
 
 MIN_KICAD_VERSION = (9, 0)
@@ -247,7 +248,7 @@ class VersionCheck(NamedTuple):
 
 def _run_version(executable: str, timeout: float) -> VersionCheck:
     try:
-        completed = run_briefly([executable, "version"], timeout)
+        completed = run_program([executable, "version"], timeout)
     except subprocess.TimeoutExpired:
         return VersionCheck(timed_out=True)
     except (OSError, subprocess.SubprocessError) as error:
@@ -397,14 +398,14 @@ def _run_export(
     command = [executable, "sch", "export", "netlist", "--format", "spice", "-o", str(temporary), str(source)]
     try:
         try:
-            completed = subprocess.run(
-                command, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW
-            )
+            completed = run_program(command, timeout, writes=(temporary,))
         except subprocess.TimeoutExpired:
             raise NetlistExportError(f"kicad-cli timed out exporting {label} after {timeout:g} s.") from None
+        except TemporaryOutputError as error:
+            raise NetlistExportError(str(error)) from error
         except OSError as error:
             raise KicadCliError(f"kicad-cli could not be started: {error}") from error
-        output = _tail((completed.stdout or "") + "\n" + (completed.stderr or ""))
+        output = _tail((completed.stdout + b"\n" + completed.stderr).decode("utf-8", errors="replace"))
         if completed.returncode != 0:
             message = _newer_schematic_note(executable, original or source, version_of)
             message += f"kicad-cli could not export the netlist of {label} (exit status {completed.returncode})."
@@ -418,8 +419,14 @@ def _run_export(
             # The error names the temporary file too; describe the netlist only (issue #154).
             raise NetlistExportError(describe_output_error(error, target, example=None)) from error
     finally:
-        temporary.unlink(missing_ok=True)
+        _remove(temporary)
     return target
+
+
+def _remove(path: Path) -> None:
+    """Remove a temporary file; one that is still locked stays, rather than hide how the export ended."""
+    with contextlib.suppress(PermissionError):
+        path.unlink(missing_ok=True)
 
 
 # --- hierarchical paths ---
@@ -663,7 +670,7 @@ def _export_patched(
         return _run_export(executable, version_of, top_copy, label, target, timeout, original=schematic)
     finally:
         for path in written:
-            path.unlink(missing_ok=True)
+            _remove(path)
         _remove_companions(directory, token)
 
 
@@ -679,7 +686,7 @@ def _remove_companions(directory: Path, token: str) -> None:
     """
     for path in directory.iterdir():
         if f".{token}-" in path.name and TEMP_SUFFIX in path.name and path.is_file():
-            path.unlink(missing_ok=True)
+            _remove(path)
 
 
 def _project_file(schematic: Path, sub_sheet: bool) -> Path | None:

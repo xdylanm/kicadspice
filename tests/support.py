@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import MIN_NGSPICE_VERSION, NO_WINDOW, find_ngspice, ngspice_major_version
+from kicadspice.ngspice import MIN_NGSPICE_VERSION, find_ngspice, ngspice_major_version
+from kicadspice.processes import NO_WINDOW
 
 # An .include/.lib line whose path ends in the library's filename, whatever the directory prefix.
 _LIBRARY_LINE = re.compile(r"^(?P<directive>\.(?:include|lib))\s+[\"']?[^\"'\n]*jellybean\.lib[\"']?[ \t]*(?P<rest>.*)$", re.I | re.M)
@@ -191,8 +192,7 @@ def shell_exe(path: Path, body: str) -> Path:
 
     Elsewhere this writes ``path`` with a ``#!/bin/sh`` line. On Windows, which can't run that,
     it writes the script to ``path.sh`` and a ``path.cmd`` launcher that runs it with Git for
-    Windows' sh (the test is skipped if there is none), and returns the ``.cmd``. Killing the
-    launcher on a timeout doesn't stop sh, so a fake that sleeps holds the output pipe until it ends.
+    Windows' sh (the test is skipped if there is none), and returns the ``.cmd``.
     """
     if sys.platform != "win32":
         path.write_text("#!/bin/sh\n" + body)

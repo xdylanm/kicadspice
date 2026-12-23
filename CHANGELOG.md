@@ -17,10 +17,11 @@ The first release.
 - Version the config format (`format_version`, currently 1; a newer format is refused with a message to update kicadspice) and publish a JSON Schema for it, printed by `kicadspice schema` and referenced by a config's `$schema`, so editors can check and complete configs.
 - Refuse config keys kicadspice does not know, with a suggestion for a misspelled one, instead of ignoring them.
 - Warn when ngspice is older than 47, the minimum version; the study still runs.
+- Stop a simulation that runs longer than 300 s and report it, also when ngspice is started by a wrapper script.
 - Read text files as UTF-8, and write redirected output as UTF-8, on every platform.
 
 ### Netlist export
-- Refresh a project's SPICE netlist from its KiCad schematic with `kicad-cli` (KiCad 9, 10 and 11), and report when the netlist is older than the schematic. An export with an older `kicad-cli` than 9.0 fails with a clear error.
+- Refresh a project's SPICE netlist from its KiCad schematic with `kicad-cli` (KiCad 9, 10 and 11), and report when the netlist is older than the schematic. An export with an older `kicad-cli` than 9.0 fails with a clear error. An export that takes longer than 60 s is stopped and reported, also when `kicad-cli` is started by a wrapper script.
 
 ### Web UI
 - `kicadspice serve` serves a local browser UI to create and edit studies, run them, read probed values, and plot, measure and export waveforms.
