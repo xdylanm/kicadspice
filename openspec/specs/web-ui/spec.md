@@ -685,9 +685,11 @@ For a study of type `op`, `tran` or `ac`, the UI SHALL let the user add, edit an
 - **THEN** its sources are shown with their stimulus summaries, without edit, add, remove or copy controls
 
 ### Requirement: Stimulus preview
-The server SHALL provide a preview endpoint that takes a stimulus (in the same form as a source's `stimulus`) and an optional `DC`. It SHALL validate them with the same rules as a harness source. When they are valid, it SHALL run that source alone through ngspice and return its waveform, decimated to a requested pixel width in the same way as a run's waveform.
+The server SHALL provide a preview endpoint that takes a stimulus (in the same form as a source's `stimulus`), an optional `DC` and an optional `params` object mapping a `.param` name to its value text. It SHALL validate them with the same rules as a harness source. When they are valid, it SHALL run that source alone through ngspice and return its waveform, decimated to a requested pixel width in the same way as a run's waveform.
 
 The response SHALL include the time window it covers. A validation failure or a simulator error SHALL be returned as an error response carrying the message, including the simulator's reason where there is one. The endpoint SHALL NOT write any file under the root, and SHALL keep nothing after it responds.
+
+**Parameters.** The preview netlist SHALL define, as `.param` lines, each `params` entry that the stimulus or `DC` uses, directly or through another used entry's value. Names SHALL match without regard to case, as in ngspice, and a number's suffix (such as the `k` of `1k`) SHALL NOT count as a use. Entries that nothing used refers to SHALL NOT affect the preview, whatever their names or values, so an entry that ngspice cannot evaluate on its own, or whose name is not a plain parameter name, SHALL NOT break a preview that does not use it. The preview's own working parameters SHALL NOT clash with any `params` name; a stimulus, `DC` or used value that names one of them SHALL be rejected with a message naming it. When the stimulus or `DC` uses a parameter that `params` does not define, the error SHALL name that parameter and say that it is not defined in the study or its netlist, instead of showing ngspice's raw expression errors. A function call that the preview cannot evaluate SHALL be named as a function instead. `params` that is not an object of names to text values, or a used value spanning more than one line, SHALL be rejected as a bad request.
 
 **Assumed analysis.** A parameter whose ngspice default depends on the analysis SHALL be previewed as if TSTOP were 1 ms and TSTEP were 1 µs. The default computed that way SHALL be written explicitly into the preview netlist only. It SHALL NOT be written into the config or into a study's harness.
 
@@ -709,7 +711,8 @@ The response SHALL include the time window it covers. A validation failure or a 
 **In the UI.**
 - Each collapsed source row with a stimulus SHALL show a sparkline of its preview.
 - The expanded editor SHALL show a larger preview, labelled with its time span and its minimum and maximum values.
-- The preview SHALL refresh after the user stops editing the stimulus or DC for a short time. A newer edit SHALL abandon an outstanding request.
+- The UI SHALL send as `params` the `.param` values in scope for the source's study: the study's `.param` entries, then the netlist's `.param` definitions the study does not set (the same names and values the expression autocomplete offers).
+- The preview SHALL refresh after the user stops editing the stimulus, the DC or a `.param` value in scope for a short time. A newer edit SHALL abandon an outstanding request.
 - When the preview fails, the expanded editor SHALL show the error message, and the collapsed row SHALL mark the sparkline as failed. The error SHALL NOT block saving or running.
 - A `TRNOISE` or `TRRANDOM` preview SHALL be labelled as one random sample.
 
@@ -740,6 +743,34 @@ The response SHALL include the time window it covers. A validation failure or a 
 #### Scenario: Nothing written
 - **WHEN** previews are requested
 - **THEN** no file appears under the root
+
+#### Scenario: Stimulus uses a study parameter
+- **WHEN** a study has the `.param` entry `offset` = `0.5` and a source's stimulus is `SIN({offset} 1 1k)`
+- **THEN** the sparkline and the larger preview show a 1 kHz sine between -0.5 and 1.5, with no error
+
+#### Scenario: Stimulus uses a netlist parameter through another
+- **WHEN** the preview is requested for `SIN({offset} 1 1k)` with `params` `{"offset": "{base*2}", "base": "0.25"}`
+- **THEN** the waveform is centred on 0.5
+
+#### Scenario: Unused parameter does not break the preview
+- **WHEN** the preview is requested for `SIN({offset} 1 1k)` with `params` `{"offset": "0", "gain": "{myfunc(3)}"}`, where `myfunc` is defined nowhere
+- **THEN** the preview succeeds
+
+#### Scenario: Parameter defined nowhere
+- **WHEN** the preview is requested for `SIN({offset} 1 1k)` with no `params` entry named `offset`
+- **THEN** the endpoint returns an error that names `offset` as not defined in the study or its netlist, and the expanded editor shows it
+
+#### Scenario: Preview follows a parameter edit
+- **WHEN** the user changes the study's `.param` entry `offset` from `0` to `1` while a source's stimulus is `SIN({offset} 1 1k)`
+- **THEN** shortly after typing stops, the sparkline and the larger preview redraw centred on 1
+
+#### Scenario: Unused entries are ignored
+- **WHEN** the preview is requested for `SIN({offset} 1 1k)` with `params` `{"offset": "0", "k": "{myfunc(1)}", "a.b": "1"}`
+- **THEN** the preview succeeds
+
+#### Scenario: Function call
+- **WHEN** the preview is requested for `SIN({myfunc(3)} 1 1k)`
+- **THEN** the endpoint returns an error saying `myfunc` is a function the preview can't evaluate
 
 ### Requirement: Copy sources between studies
 The UI SHALL offer a "Copy sources from…" action on an `op`, `tran` or `ac` study, listing the other studies that have at least one source. Choosing one SHALL merge copies of its sources into the current study as an unsaved edit: sources whose names are not already in the current study SHALL be appended, copied by value (including any `AC` and `stimulus`), with no link to the source study afterwards. When one or more copied names clash with names already in the current study (compared exactly), the UI SHALL ask the user once for that copy to choose **Skip** (keep the existing source, do not copy the clashing one), **Overwrite** (replace the existing source in place with the copy) or **Keep both** (append the copy under the name with the suffix `_copy1`, or the lowest `_copyN` not already in use in the current study). Cancelling the choice SHALL leave the study unchanged. The action SHALL NOT be offered when no other study has sources.
