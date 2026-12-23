@@ -1,0 +1,165 @@
+name: Release
+
+# Push a tag vX.Y.Z to release that version to PyPI. Start the workflow by hand ("Run workflow")
+# to rehearse: it builds the chosen branch as X.Y.Z.devN and publishes it to TestPyPI only.
+# The setup and the steps are in "Releasing" in docs/developers.md.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+# Each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # A tag release only: stop before building when the tag, the version, the changelog, the
+  # commit or CI is wrong. A run started by hand skips every step.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # to read the CI runs of the tagged commit
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, to tell whether the commit is on main
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Check the tag, the package version and the changelog
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/release.py check --tag "$TAG"
+
+      - name: Check the commit is on main
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The commit tagged $TAG ($GITHUB_SHA) is not on main; tag a commit that has been merged to main"
+            exit 1
+          fi
+
+      - name: Check CI passed for the commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push \
+            --json status,conclusion --jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length')
+          if [ "${passed:-0}" -lt 1 ]; then
+            echo "::error::CI has not passed for $GITHUB_SHA yet; re-run this workflow once it has"
+            exit 1
+          fi
+          echo "CI passed for $GITHUB_SHA"
+
+  # Build once and check those files; the publish jobs upload exactly them.
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install the build tools
+        run: pip install build twine
+
+      # A rehearsal gets a new version on every run, so TestPyPI never refuses it as a duplicate.
+      # The rewrite stays on the runner; nothing is committed.
+      - name: Make a development version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: python scripts/release.py dev-version "$RUN_NUMBER"
+
+      - name: Build the sdist and the wheel
+        run: python -m build --outdir dist
+
+      - name: Check the distribution
+        run: python scripts/check_dist.py --dist dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Tag release: PyPI, through trusted publishing (no token is stored).
+  publish-pypi:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Rehearsal: TestPyPI only.
+  publish-testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  # After PyPI, so a GitHub release never points at a version PyPI doesn't have.
+  github-release:
+    if: github.event_name == 'push'
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python scripts/release.py notes "${TAG#v}" > notes.md
+          gh release create "$TAG" dist/* --title "$TAG" --notes-file notes.md --verify-tag
