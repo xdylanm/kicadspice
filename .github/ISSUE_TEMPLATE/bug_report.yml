@@ -1,0 +1,107 @@
+name: Bug report
+description: Something in kicadspice doesn't work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Before you paste logs, configs or netlists, remove anything you'd rather not share, such as your user name in file paths.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and any error message.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: |
+        The smallest steps that show the problem. If a study is involved, include its entry from the config (the JSON file beside the schematic). A small schematic that shows the problem helps most.
+      placeholder: |
+        1. Open the project in the web UI
+        2. Run the study "Step response"
+        3. ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: interface
+    attributes:
+      label: How you ran kicadspice
+      multiple: true
+      options:
+        - kicadspice run
+        - kicadspice export-netlist
+        - Web UI (kicadspice serve or kicadspice ui)
+        - KiCad plugin button
+        - Agent (kicadspice mcp)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: e.g. Ubuntu 24.04, Windows 11 24H2
+
+  - type: input
+    id: kicadspice-version
+    attributes:
+      label: kicadspice version
+      description: The output of `kicadspice --version`.
+    validations:
+      required: true
+
+  - type: input
+    id: kicad-version
+    attributes:
+      label: KiCad version
+      description: The output of `kicad-cli version` for the kicad-cli kicadspice uses (`KICAD_CLI`, if you set it).
+    validations:
+      required: true
+
+  - type: input
+    id: ngspice-version
+    attributes:
+      label: ngspice version
+      description: The first lines of `ngspice --version` (on Windows, `ngspice_con --version`), or of the program `NGSPICE_EXE` names.
+    validations:
+      required: true
+
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: The output of `python --version` for the Python kicadspice runs in.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      description: |
+        Terminal output, the browser console, or a log file. The KiCad plugin writes `kicadspice-plugin.log`, and a background server writes `<cache>/logs/server-<id>.log`; the usage guide says where to find them.
+      render: text

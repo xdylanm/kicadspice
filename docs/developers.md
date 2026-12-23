@@ -1,6 +1,6 @@
 # Developer guide
 
-Install for development with `pip install -e ".[dev]"`. The sections below say how the tests and the continuous integration run. The user documentation is in the [usage guide](usage.md).
+Install for development with `pip install -e ".[dev]"`. The sections below say how the tests and the continuous integration run. The user documentation is in the [usage guide](usage.md). How to report issues and send changes is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Continuous integration
 
