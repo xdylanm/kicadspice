@@ -19,7 +19,7 @@
 - [x] 4.1 `tests/test_preview.py`: a stimulus using a param; a chain (`offset={base*2}`, `base=0.25`) centred on 0.5; DC using a param; an unused param that can't be evaluated is ignored; case-insensitive match; a user param named `p_vo` or `kw` doesn't clash; the reserved prefix and a newline are rejected; and the undefined-name message.
 - [x] 4.2 `tests/test_web.py`: the endpoint with `params` succeeds, a non-object `params` gets a 422, and the existing `{nope}` assertion expects the new message.
 - [x] 4.3 A Node test (following `tests/test_web_expr.py` / `_node`) showing that the preview request body carries the in-scope params and that a param change changes the cache key.
-- [x] 4.4 (suite run; the browser check is left to the maintainer) Run the full suite (the split command from the earlier sessions). Check by hand in the browser: a study with `.param offset` and `SIN({offset} 1 1k)` previews, and editing `offset` redraws the preview.
+- [x] 4.4 (suite run; browser check done on a scratch project: `{n*0.25}` previews -0.5 V to 1.5 V, an edit redraws, `{nope}` shows the plain message) Run the full suite (the split command from the earlier sessions). Check by hand in the browser: a study with `.param offset` and `SIN({offset} 1 1k)` previews, and editing `offset` redraws the preview.
 
 ## 5. Docs
 
