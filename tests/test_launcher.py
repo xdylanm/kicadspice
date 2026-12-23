@@ -634,9 +634,11 @@ def test_stop_with_nothing_running(cache, tmp_path, capsys):
 
 
 class ResettingPort:
-    """A port that, like a server's while it closes on Windows, accepts connections and resets them, until ``close``."""
+    """A port that, like a server's while it closes on Windows, accepts connections and resets them, until ``close``
+    or until it has reset ``limit`` of them."""
 
-    def __init__(self):
+    def __init__(self, limit=None):
+        self.limit = limit
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(0.05)
         self.port = self.listener.getsockname()[1]
@@ -647,10 +649,10 @@ class ResettingPort:
         self._thread.start()
 
     def _run(self):
-        while not self._closing.is_set():
+        while not self._closing.is_set() and self.resets != self.limit:
             try:
                 connection, _ = self.listener.accept()
-            except TimeoutError:
+            except OSError:  # none yet (a timeout), or the client has already gone
                 continue
             # Closing with a zero linger time sends a reset (the struct is two shorts on Windows, two ints elsewhere).
             connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
@@ -666,16 +668,13 @@ class ResettingPort:
 
 def test_stop_waits_while_the_port_resets_connections(cache, tmp_path):
     """A reset is not proof that the server is gone (#167): a request sent then could be reset too."""
-    stub = ResettingPort()
-    timer = threading.Timer(1.0, stub.close)
-    timer.start()
+    stub = ResettingPort(limit=3)  # the shutdown request and two checks
     try:
         assert launcher._stop_one(str(tmp_path), {"port": stub.port, "token": "tok"})
-        assert stub.closed_at is not None and stub.resets > 1
+        assert stub.closed_at is not None and stub.resets == 3
         with pytest.raises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.1", stub.port), timeout=10)
     finally:
-        timer.cancel()
         stub.close()
 
 
@@ -703,7 +702,8 @@ def test_stop_removes_only_the_stopped_servers_record(cache, tmp_path, registere
 ])
 def test_stop_when_the_port_answers(cache, tmp_path, monkeypatch, status, body, stopped):
     """Another server's answer means the one being stopped is gone; its own answer (body None) means it is not."""
-    monkeypatch.setattr(launcher, "STOP_TIMEOUT", 0.5)
+    if not stopped:
+        monkeypatch.setattr(launcher, "STOP_TIMEOUT", 0.5)
     content = json.dumps({"root": str(tmp_path)}).encode() if body is None else body
 
     class Handler(BaseHTTPRequestHandler):

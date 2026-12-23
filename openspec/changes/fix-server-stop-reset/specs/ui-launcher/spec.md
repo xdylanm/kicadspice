@@ -7,7 +7,7 @@
 
 Stopping SHALL ask the server to shut down using its stop token, so the server ends normally and removes its scratch directory and its registry record.
 
-A server SHALL be reported as stopped only once it no longer listens on its port, so that a new request to the port is refused, or once another server answers there. A request that is reset, dropped or times out SHALL NOT count as proof that the server stopped. When the server has not stopped within 15 seconds, the command SHALL say so on standard error and exit with a nonzero status.
+A server SHALL be reported as stopped only once it no longer listens on its port, so that a new request to the port is refused, or once something other than a server for the same root answers there. A request that is reset, dropped or times out SHALL NOT count as proof that the server stopped. When the server has not stopped within 15 seconds, the command SHALL say so on standard error and exit with a nonzero status.
 
 Stopping a root with no live server SHALL report that nothing was running and exit with status 0.
 
