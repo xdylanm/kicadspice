@@ -9,7 +9,7 @@ import sys
 import threading
 from pathlib import Path
 
-from kicadspice.processes import NO_WINDOW, run_briefly
+from kicadspice.processes import TemporaryOutputError, run_program
 
 MIN_NGSPICE_VERSION = 47
 VERSION_TIMEOUT = 10.0
@@ -74,7 +74,7 @@ def ngspice_major_version() -> int | None:
 
 def _run_version(executable: str) -> int | None:
     try:
-        completed = run_briefly([executable, "-v"], VERSION_TIMEOUT)
+        completed = run_program([executable, "-v"], VERSION_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     return parse_ngspice_major(decode_output(completed.stdout + completed.stderr))
@@ -186,16 +186,16 @@ def run_ngspice(
     env = {**os.environ, "SPICE_ASCIIRAWFILE": "1"}
     command = [executable, "-b", "-r", str(raw_path), "-o", str(log_path), str(netlist)]
     try:
-        completed = subprocess.run(
-            command, cwd=cwd, env=env, capture_output=True, timeout=timeout, creationflags=NO_WINDOW
-        )
+        completed = run_program(command, timeout, cwd=cwd, env=env, writes=(raw_path, log_path))
     except subprocess.TimeoutExpired:
         message = f"ngspice timed out during the {description} after {timeout:g} s."
         raise _failure(message, log_path, search_dir=cwd) from None
+    except TemporaryOutputError as error:
+        raise RuntimeError(str(error)) from error
     except OSError as error:
         raise RuntimeError(_start_failure(error, Path(cwd))) from error
 
-    output = decode_output(completed.stdout or b"") + decode_output(completed.stderr or b"")
+    output = decode_output(completed.stdout) + decode_output(completed.stderr)
     if completed.returncode != 0:
         raise _failure(f"ngspice could not complete the {description}.", log_path, output, search_dir=cwd)
     if not raw_path.is_file():

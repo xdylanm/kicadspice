@@ -260,12 +260,12 @@ def _non_ascii_netlist(tmp_path, monkeypatch) -> tuple[Path, list[list[str]]]:
     netlist.write_bytes(DIVIDER_NETLIST.read_bytes())
     commands = []
 
-    def fake_run(command, **kwargs):
+    def fake_run(command, timeout, **kwargs):
         commands.append(command)
         return subprocess.CompletedProcess(command, 1, b"", b"")
 
     monkeypatch.setenv("NGSPICE_EXE", "ngspice")
-    monkeypatch.setattr(ngspice.subprocess, "run", fake_run)
+    monkeypatch.setattr(ngspice, "run_program", fake_run)
     return netlist, commands
 
 

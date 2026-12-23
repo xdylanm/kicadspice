@@ -272,7 +272,7 @@ def run_operating_point(
     edited circuit to simulate instead of loading ``netlist_path`` and applying ``parameters``.
     """
     voltages, currents = probe_lists({"probes": probes})
-    with TemporaryDirectory() as output_directory:
+    with TemporaryDirectory(ignore_cleanup_errors=True) as output_directory:
         temporary_netlist, vectors = _prepare(
             netlist_path, ".op", parameters, output_directory, sources, simulator, currents, netlist
         )
@@ -336,7 +336,7 @@ def run_transient(
     simulator: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, list[tuple[float, float]]]]:
     """Run a transient analysis: each probe's full (time, value) waveform, nested by kind."""
-    with TemporaryDirectory() as output_directory:
+    with TemporaryDirectory(ignore_cleanup_errors=True) as output_directory:
         times, found = simulate_transient(
             netlist_path, probes, analysis, parameters, sources, Path(output_directory), simulator
         )
@@ -408,7 +408,7 @@ def run_ac(
     simulator: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, list[tuple[float, complex]]]]:
     """Run an AC analysis: each probe's (frequency, complex value) response, nested by kind."""
-    with TemporaryDirectory() as output_directory:
+    with TemporaryDirectory(ignore_cleanup_errors=True) as output_directory:
         frequencies, found = simulate_ac(
             netlist_path, probes, analysis, parameters, sources, Path(output_directory), simulator
         )

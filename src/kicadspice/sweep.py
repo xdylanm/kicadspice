@@ -349,7 +349,7 @@ def _run_point(
             data: Any = run_operating_point(netlist_path, study["probes"], None, sources, simulator, netlist=netlist)
         else:
             simulate = simulate_transient if study["type"] == "tran" else simulate_ac
-            with TemporaryDirectory() as work_dir:
+            with TemporaryDirectory(ignore_cleanup_errors=True) as work_dir:
                 data = simulate(
                     netlist_path, study["probes"], study["analysis"], None, sources, Path(work_dir), simulator,
                     netlist=netlist,

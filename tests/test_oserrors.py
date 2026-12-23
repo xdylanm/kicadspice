@@ -278,7 +278,7 @@ def _failing_start(monkeypatch, tmp_path):
     def refuse(*args, **kwargs):
         raise NotADirectoryError(20, "The directory name is invalid")
 
-    monkeypatch.setattr(ngspice.subprocess, "run", refuse)
+    monkeypatch.setattr(ngspice, "run_program", refuse)
     netlist = tmp_path / "n.cir"
     netlist.write_text(".end\n")
     return netlist
