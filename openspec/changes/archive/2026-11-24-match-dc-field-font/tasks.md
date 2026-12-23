@@ -7,4 +7,4 @@
 ## 2. Tests
 
 - [x] 2.1 Add a test in `tests/test_web.py` that reads the packaged `app.css` (located relative to the `kicadspice.web` package, no absolute paths) and checks that the `.src` input reset rule sets the normal text color and font size. Verify that it passes with the change and fails if the rule is removed.
-- [x] 2.2 Run the full suite with `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings` and verify that every test passes.
+- [x] 2.2 Run the full suite with `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings` and verify that every test passes.

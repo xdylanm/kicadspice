@@ -72,4 +72,4 @@
 
 ## 7. Final check
 
-- [x] 7.1 Run `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings` and verify all tests pass with no unexpected skips. Run `grep -rn "s\.id }}\|tile\.study }}\|renameStudy" src/kicadspice/web/static --exclude-dir=vendor` and verify no displayed-id bindings remain.
+- [x] 7.1 Run `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings` and verify all tests pass with no unexpected skips. Run `grep -rn "s\.id }}\|tile\.study }}\|renameStudy" src/kicadspice/web/static --exclude-dir=vendor` and verify no displayed-id bindings remain.

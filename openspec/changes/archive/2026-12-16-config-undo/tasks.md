@@ -24,6 +24,6 @@
 ## 4. Tests and docs
 
 - [x] 4.1 Run `.venv/bin/pytest tests/test_web_templates.py` and confirm every template still compiles.
-- [x] 4.2 Run the full suite with `NGSPICE_EXE=<ngspice 47> .venv/bin/pytest` and confirm it passes.
+- [x] 4.2 Run the full suite with `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice .venv/bin/pytest` and confirm it passes.
 - [x] 4.3 Update `docs/usage.md`: replace the reset-only Ctrl+Z notes (around lines 519 and 553) with a short "Undo and redo" section listing the keys (Ctrl/Cmd+Z, Ctrl+Shift+Z / Ctrl+Y / Cmd+Shift+Z), that every committed change is a step (actions by name, field edits as "edit …", moves), that text fields keep their own undo while focused, that undo is unavailable during runs, and that the history (100 steps) survives Save but not Reload or opening another project. Verify by reading the section.
 - [x] 4.4 Walk through the spec's "Undo and redo of config actions" scenarios in the browser (probe, source, axis, study delete across panes, copy, type change, Overwrite, Keep both, edits and actions in order: remove `R1`, edit `tstop`, Ctrl+Z twice; typing coalesced; moves; across a save; running) and confirm each behaves as specified.

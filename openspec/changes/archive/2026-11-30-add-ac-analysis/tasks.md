@@ -1,4 +1,4 @@
-Run every simulation test with ngspice 47 (`NGSPICE_EXE=<ngspice 47>`). With the system's ngspice 42 those tests skip.
+Run every simulation test with ngspice 47 (`NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice`). With the system's ngspice 42 those tests skip.
 
 ## 1. Test assets
 

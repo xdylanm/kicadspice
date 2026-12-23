@@ -12,7 +12,7 @@
 - [x] 3.1 Add the fixture `tests/assets/relative_include/` with a small netlist that does `.include "local.lib"`, a `local.lib` beside it, and `models/local.lib` for the subdirectory variant (no openjellybean needed). Verify the files exist and each netlist runs under ngspice 47 from its own folder.
 - [x] 3.2 Add integration tests that copy the fixture to `tmp_path` and run it unmodified as an op study, a tran study, a study with harness `sources`, and the subdirectory include; each reports its probes, and the copied folder's file list is unchanged afterwards. Verify with pytest (NGSPICE_EXE set to ngspice 47).
 - [x] 3.3 Add a test where the netlist includes `missing.lib`: the study's error names `missing.lib` and the netlist directory and contains the fix hint; in a multi-study config, the other study still reports. Verify with pytest.
-- [x] 3.4 Run the full suite and confirm `test_simulator_settings`' project-`.spiceinit` isolation test and all existing tests pass: `NGSPICE_EXE=<ngspice 47> pytest -q --no-header --tb=short -rfE --disable-warnings`.
+- [x] 3.4 Run the full suite and confirm `test_simulator_settings`' project-`.spiceinit` isolation test and all existing tests pass: `NGSPICE_EXE=~/.local/opt/ngspice/bin/ngspice pytest -q --no-header --tb=short -rfE --disable-warnings`.
 
 ## 4. Docs
 
