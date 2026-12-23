@@ -3,7 +3,8 @@
 
 What it does, in a temporary folder that is removed afterwards:
 
-1. builds the sdist and the wheel (``python -m build``) and runs ``twine check`` on both;
+1. builds the sdist and the wheel (``python -m build``), or takes already-built ones from the
+   folder given with ``--dist``, and runs ``twine check`` on both;
 2. checks the wheel: every static UI file of the source tree, the vendored license texts
    and the LICENSE file are in it, its metadata has the version from ``__init__.py``, the
    MIT license expression and no author email; the config schema is in it; and checks that the sdist holds LICENSE and
@@ -19,6 +20,11 @@ provides ``build`` and ``twine``). It needs network access, to install the build
 and the wheel's dependencies::
 
     python scripts/check_dist.py
+
+To check files that were built earlier, such as the ones a release uploads, give their folder
+(exactly one sdist and one wheel); nothing is built::
+
+    python scripts/check_dist.py --dist dist
 
 It prints one line per check and exits 1 if any failed.
 """
@@ -212,23 +218,33 @@ def check_install(failures: Failures, wheel: Path, work: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build kicadspice's sdist and wheel, check their contents and metadata, and check that the wheel "
+        description="Build (or take, with --dist) kicadspice's sdist and wheel, check their contents and metadata, and check that the wheel "
         "installs into a fresh virtual environment and runs outside the repository ('kicadspice --version' and "
         "'kicadspice serve'). Needs the dev extras (build, twine) and network access. Exits 1 if any check fails.",
     )
     parser.add_argument("--keep", action="store_true", help="keep the temporary folder with the built files and print its path")
+    parser.add_argument("--dist", type=Path, metavar="DIR", help="check the sdist and wheel already built in DIR (exactly one of each) instead of building")
     args = parser.parse_args(argv)
-    require_tool("build")
-    require_tool("twine")
+    if not args.dist:
+        require_tool("build")
 
     failures = Failures()
     work = Path(tempfile.mkdtemp(prefix="kicadspice-dist-"))
     try:
-        dist = work / "dist"
-        build = run([sys.executable, "-m", "build", "--outdir", str(dist), str(ROOT)])
-        failures.check(build.returncode == 0, "sdist and wheel build", (build.stderr or build.stdout).strip()[-800:])
-        wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
-        if build.returncode == 0 and wheels and sdists:
+        if args.dist:
+            dist = args.dist
+            wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
+            found = f"{len(sdists)} sdist(s) and {len(wheels)} wheel(s) in {dist}"
+            built = len(wheels) == 1 and len(sdists) == 1
+            failures.check(built, "one sdist and one wheel to check", f"found {found}, need exactly one of each")
+        else:
+            dist = work / "dist"
+            build = run([sys.executable, "-m", "build", "--outdir", str(dist), str(ROOT)])
+            failures.check(build.returncode == 0, "sdist and wheel build", (build.stderr or build.stdout).strip()[-800:])
+            wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
+            built = build.returncode == 0 and bool(wheels and sdists)
+        if built:
+            require_tool("twine")
             twine = run([sys.executable, "-m", "twine", "check", "--strict", *map(str, wheels + sdists)])
             failures.check(twine.returncode == 0, "twine check", (twine.stdout + twine.stderr).strip())
             licences = check_manifest(failures)
