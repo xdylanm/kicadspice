@@ -1,4 +1,4 @@
-"""The server registry and the `kicadspice ui` launcher.
+"""The server registry and the `spiceanalyst ui` launcher.
 
 Every web server records itself (root, port, pid and a private stop token) in a JSON file in the
 user's cache directory. The launcher reuses a live server for a root, or starts a detached one,
@@ -38,7 +38,7 @@ LOCK_STALE = 10.0
 IO_ATTEMPTS = 20  # tries for a registry read or replace that Windows refuses while another process has the file open
 IO_DELAY = 0.025  # seconds between those tries
 WINDOWS = sys.platform == "win32"  # where PermissionError on the registry files is usually transient
-TOKEN_HEADER = "X-Kicadspice-Token"
+TOKEN_HEADER = "X-Spiceanalyst-Token"
 PROJECT_SUFFIX = ".kicad_pro"
 SCHEMATIC_SUFFIX = ".kicad_sch"
 
@@ -51,15 +51,15 @@ class LauncherError(Exception):
 
 
 def cache_dir(environ: Mapping[str, str] | None = None, platform: str | None = None, home: Path | None = None) -> Path:
-    """The user's kicadspice cache directory (``KICADSPICE_CACHE_DIR`` overrides it)."""
+    """The user's spiceanalyst cache directory (``SPICEANALYST_CACHE_DIR`` overrides it)."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
     home = Path.home() if home is None else home
-    if environ.get("KICADSPICE_CACHE_DIR"):
-        return Path(environ["KICADSPICE_CACHE_DIR"])
+    if environ.get("SPICEANALYST_CACHE_DIR"):
+        return Path(environ["SPICEANALYST_CACHE_DIR"])
     if platform == "win32":
-        return Path(environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "kicadspice"
-    return Path(environ.get("XDG_CACHE_HOME") or home / ".cache") / "kicadspice"
+        return Path(environ.get("LOCALAPPDATA") or home / "AppData" / "Local") / "spiceanalyst"
+    return Path(environ.get("XDG_CACHE_HOME") or home / ".cache") / "spiceanalyst"
 
 
 def registry_path() -> Path:
@@ -294,7 +294,7 @@ def candidate_ports(last: int | None, base: int | None = None, is_free: Callable
 
 
 def server_interpreter() -> str:
-    """The interpreter that runs a detached server: the one kicadspice runs under, except that on Windows
+    """The interpreter that runs a detached server: the one spiceanalyst runs under, except that on Windows
     it is the ``pythonw.exe`` beside it when there is one. That is a GUI program, so no console window
     opens, also not for the base interpreter a venv's ``python.exe`` redirector would start."""
     if sys.platform == "win32":
@@ -305,8 +305,8 @@ def server_interpreter() -> str:
 
 
 def server_command(root: Path, port: int) -> list[str]:
-    """The command that runs the server, with the interpreter kicadspice itself runs under (see ``server_interpreter``)."""
-    return [server_interpreter(), "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)]
+    """The command that runs the server, with the interpreter spiceanalyst itself runs under (see ``server_interpreter``)."""
+    return [server_interpreter(), "-m", "spiceanalyst.cli", "serve", "--root", str(root), "--port", str(port)]
 
 
 def _spawn(command: list[str], log: Path) -> subprocess.Popen[bytes]:
@@ -524,7 +524,7 @@ def _answered_by_another(port: int, root: str) -> bool:
         return True
     except (OSError, http.client.HTTPException):
         return False
-    except (ValueError, AttributeError):  # not kicadspice's JSON
+    except (ValueError, AttributeError):  # not spiceanalyst's JSON
         return True
 
 
@@ -560,12 +560,12 @@ def stop_servers(path: str | None, everything: bool = False) -> int:
     if everything:
         chosen = sorted(live.items())
         if not chosen:
-            print("No kicadspice server is running.")
+            print("No spiceanalyst server is running.")
             return 0
     else:
         root = str(resolve_target(path or ".")[0])
         if root not in live:
-            print(f"No kicadspice server is running for {root}.")
+            print(f"No spiceanalyst server is running for {root}.")
             return 0
         chosen = [(root, live[root])]
     status = 0

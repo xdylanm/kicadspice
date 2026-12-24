@@ -1,4 +1,4 @@
-"""The server registry, the shutdown endpoint and the `kicadspice ui` launcher."""
+"""The server registry, the shutdown endpoint and the `spiceanalyst ui` launcher."""
 
 import json
 import os
@@ -19,8 +19,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from kicadspice import cli, launcher
-from kicadspice.web.server import create_app
+from spiceanalyst import cli, launcher
+from spiceanalyst.web.server import create_app
 from tests.support import fake_kicad_cli
 
 # --- fixtures ---------------------------------------------------------------------------------------
@@ -36,7 +36,7 @@ def free_port() -> int:
 def cache(tmp_path, monkeypatch):
     """A private cache directory, so the user's real registry is never touched."""
     path = tmp_path / "cache"
-    monkeypatch.setenv("KICADSPICE_CACHE_DIR", str(path))
+    monkeypatch.setenv("SPICEANALYST_CACHE_DIR", str(path))
     return path
 
 
@@ -98,14 +98,14 @@ def wait_for(condition, timeout=15.0):
 
 def test_cache_dir_per_platform(tmp_path):
     home = tmp_path / "home"
-    assert launcher.cache_dir({}, "linux", home) == home / ".cache" / "kicadspice"
-    assert launcher.cache_dir({"XDG_CACHE_HOME": str(tmp_path / "xdg")}, "linux", home) == tmp_path / "xdg" / "kicadspice"
-    assert launcher.cache_dir({}, "win32", home) == home / "AppData" / "Local" / "kicadspice"
-    assert launcher.cache_dir({"LOCALAPPDATA": str(tmp_path / "local")}, "win32", home) == tmp_path / "local" / "kicadspice"
+    assert launcher.cache_dir({}, "linux", home) == home / ".cache" / "spiceanalyst"
+    assert launcher.cache_dir({"XDG_CACHE_HOME": str(tmp_path / "xdg")}, "linux", home) == tmp_path / "xdg" / "spiceanalyst"
+    assert launcher.cache_dir({}, "win32", home) == home / "AppData" / "Local" / "spiceanalyst"
+    assert launcher.cache_dir({"LOCALAPPDATA": str(tmp_path / "local")}, "win32", home) == tmp_path / "local" / "spiceanalyst"
 
 
 def test_cache_dir_override(tmp_path):
-    env = {"KICADSPICE_CACHE_DIR": str(tmp_path / "mine"), "XDG_CACHE_HOME": "/x", "LOCALAPPDATA": "/y"}
+    env = {"SPICEANALYST_CACHE_DIR": str(tmp_path / "mine"), "XDG_CACHE_HOME": "/x", "LOCALAPPDATA": "/y"}
     assert launcher.cache_dir(env, "linux", tmp_path) == tmp_path / "mine"
     assert launcher.cache_dir(env, "win32", tmp_path) == tmp_path / "mine"
 
@@ -321,7 +321,7 @@ def test_corrupt_registry_is_replaced(cache, tmp_path):
 
 @pytest.fixture
 def root_server(cache, tmp_path):
-    """A `kicadspice serve` subprocess on a free port, stopped at teardown."""
+    """A `spiceanalyst serve` subprocess on a free port, stopped at teardown."""
     root = tmp_path / "served"
     make_project(root)
     port = free_port()
@@ -332,7 +332,7 @@ def root_server(cache, tmp_path):
     env = {**os.environ, "TMPDIR": str(scratch), "KICAD_CLI": str(fake_cli)}
     python, flags = sys.executable, 0
     if sys.platform == "win32":
-        # CTRL_BREAK_EVENT is sent to a process group: give the server its own, as `kicadspice ui` does,
+        # CTRL_BREAK_EVENT is sent to a process group: give the server its own, as `spiceanalyst ui` does,
         # or the break also reaches every process on the test's console.
         flags = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
         if sys.prefix != sys.base_prefix:
@@ -341,7 +341,7 @@ def root_server(cache, tmp_path):
             python = sys._base_executable
             env["__PYVENV_LAUNCHER__"] = sys.executable
     process = subprocess.Popen(
-        [python, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)],
+        [python, "-m", "spiceanalyst.cli", "serve", "--root", str(root), "--port", str(port)],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=flags,
     )
     try:
@@ -628,7 +628,7 @@ def test_list_and_stop(servers, tmp_path, capsys):
 
 def test_stop_with_nothing_running(cache, tmp_path, capsys):
     status, out, _ = run_ui(capsys, "--stop", str(tmp_path))
-    assert status == 0 and "No kicadspice server is running" in out
+    assert status == 0 and "No spiceanalyst server is running" in out
     assert run_ui(capsys, "--stop", "--all")[0] == 0
     assert run_ui(capsys, "--list") == (0, "", "")
 
@@ -747,7 +747,7 @@ def test_server_interpreter(tmp_path, monkeypatch, platform, present, expected):
     monkeypatch.setattr(launcher.sys, "platform", platform)
     monkeypatch.setattr(launcher.sys, "executable", str(tmp_path / "python.exe"))
     assert launcher.server_interpreter() == str(tmp_path / expected)
-    assert launcher.server_command(tmp_path, 8123)[:3] == [str(tmp_path / expected), "-m", "kicadspice.cli"]
+    assert launcher.server_command(tmp_path, 8123)[:3] == [str(tmp_path / expected), "-m", "spiceanalyst.cli"]
 
 
 # Run in a separate process, since attaching to another process's console detaches from your own.
@@ -806,7 +806,7 @@ def test_server_opens_no_console_window(servers, tmp_path, monkeypatch, interpre
         # The server itself (behind a venv's redirector, its child) and the process the launcher started.
         for pid in {record["pid"], servers[0].pid}:
             assert not has_visible_console(pid), f"process {pid} has a visible console window"
-        assert "kicadspice UI:" in launcher.log_path(root).read_text(errors="replace")
+        assert "spiceanalyst UI:" in launcher.log_path(root).read_text(errors="replace")
     finally:
         stopped = launcher.stop_servers(str(pro))
     assert stopped == 0

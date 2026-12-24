@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from kicadspice import launcher
-from kicadspice.web import server
-from kicadspice.web.server import _host_name, create_app
+from spiceanalyst import launcher
+from spiceanalyst.web import server
+from spiceanalyst.web.server import _host_name, create_app
 
 ASSETS = Path(__file__).parent / "assets"
 DIVIDER = "basic_R_divider/basic_R_divider.kicad_sch"
@@ -141,7 +141,7 @@ def _raw_request(port, path, host=None, method="GET"):
 
 
 def test_real_server_refuses_a_rebound_host_and_the_launcher_still_works(tmp_path):
-    """Against a real `kicadspice serve`, without the test fixture's allowance."""
+    """Against a real `spiceanalyst serve`, without the test fixture's allowance."""
     project = tmp_path / "amp"
     shutil.copytree(ASSETS / "basic_R_divider", project)
     port = launcher.start_server(project.resolve())
@@ -158,6 +158,6 @@ def test_real_server_refuses_a_rebound_host_and_the_launcher_still_works(tmp_pat
 
 def test_serve_module_runs_without_the_test_host(tmp_path):
     """The fixture only patches this process; a subprocess sees the production list."""
-    code = "from kicadspice.web import server; print(sorted(server.ALLOWED_HOSTS))"
+    code = "from spiceanalyst.web import server; print(sorted(server.ALLOWED_HOSTS))"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "['127.0.0.1', '[::1]', 'localhost']"

@@ -1,7 +1,7 @@
 """Project operations behind the web UI: pure functions over paths inside a root directory.
 
 A project is identified by the root-relative POSIX path of its ``.kicad_sch``; its config is the
-sibling ``<name>.json`` and its netlist is resolved the way ``kicadspice run`` resolves it.
+sibling ``<name>.json`` and its netlist is resolved the way ``spiceanalyst run`` resolves it.
 """
 
 import copy
@@ -16,7 +16,7 @@ from typing import Any
 
 from netlistmod import Dialect, Formula, Netlist, SpiceNetlistError
 
-from kicadspice.cli import (
+from spiceanalyst.cli import (
     STUDY_ERRORS,
     ConfigError,
     has_active_sweep,
@@ -30,9 +30,9 @@ from kicadspice.cli import (
     study_file_stem,
     validate_config,
 )
-from kicadspice.config_format import CONFIG_FORMAT, is_own_schema_url, schema_url
-from kicadspice.currents import branch_entries, probe_entries
-from kicadspice.kicad import (
+from spiceanalyst.config_format import CONFIG_FORMAT, is_own_schema_url, schema_url
+from spiceanalyst.currents import branch_entries, probe_entries
+from spiceanalyst.kicad import (
     KicadCliError,
     NetlistExportError,
     SheetPathError,
@@ -45,8 +45,8 @@ from kicadspice.kicad import (
     resolve_sheet,
     sheet_netlist_path,
 )
-from kicadspice.ngspice import old_ngspice_warning
-from kicadspice.web.runs import RunStore, StudyRunning
+from spiceanalyst.ngspice import old_ngspice_warning
+from spiceanalyst.web.runs import RunStore, StudyRunning
 
 SCHEMATIC_SUFFIX = ".kicad_sch"
 JSON_INDENT = 4
@@ -131,11 +131,11 @@ def _confined(path: Path, root: Path) -> Path:
         name = Path(os.path.normpath(path)).relative_to(resolved_root).as_posix()
     except ValueError:
         raise PathError(
-            f"{path.name} is outside the project root ({path}); start kicadspice with a root that contains it."
+            f"{path.name} is outside the project root ({path}); start spiceanalyst with a root that contains it."
         ) from None
     raise PathError(
         f"{name} resolves outside the project root (it is, or is inside, a symbolic link to a place outside it);"
-        " replace the link with a real file or folder, or start kicadspice with a root that contains its target."
+        " replace the link with a real file or folder, or start spiceanalyst with a root that contains its target."
     )
 
 
@@ -162,7 +162,7 @@ def list_projects(root: Path) -> list[dict[str, Any]]:
     """Each ``.kicad_sch`` under the root with a sibling ``.kicad_pro`` or config, with its config/netlist flags.
 
     A ``.kicad_pro`` marks a KiCad project's root schematic; a config marks one already set up for
-    kicadspice. Sub-sheet files and KiCad autosave copies have neither, so they are left out.
+    spiceanalyst. Sub-sheet files and KiCad autosave copies have neither, so they are left out.
     """
     resolved_root = root.resolve()
     projects = []
@@ -224,7 +224,7 @@ def stamp(config: dict[str, Any], created: bool = False) -> dict[str, Any]:
     """A copy of ``config`` that starts with ``$schema`` and ``format_version``, the other keys in order after them.
 
     ``$schema`` is added only for a config being created; otherwise an existing one is kept, replaced
-    only when it is kicadspice's own schema URL (for any format) with the current format's.
+    only when it is spiceanalyst's own schema URL (for any format) with the current format's.
     """
     schema = config.get("$schema")
     if created or is_own_schema_url(schema):
@@ -305,7 +305,7 @@ def _confined_netlist(root: Path, config_path: Path, project: str, sheet: str | 
 
 
 def _netlist_path(root: Path, schematic: Path, sheet: str | None = None) -> Path:
-    """The netlist of ``sheet`` (the whole design when empty), resolved as ``kicadspice run`` resolves it.
+    """The netlist of ``sheet`` (the whole design when empty), resolved as ``spiceanalyst run`` resolves it.
 
     Both the config it reads and the netlist must resolve inside the root (``PathError`` otherwise).
     """
@@ -421,7 +421,7 @@ def netlist_info(root: Path, relative: str, sheet: str | None = None) -> dict[st
 def _export_paths(root: Path, relative: str, sheet: str | None = None) -> tuple[Path, Path]:
     """The schematic a project's netlist comes from and the netlist, both confined to the root.
 
-    That is the config's ``project`` when a readable config names one (as ``kicadspice run``
+    That is the config's ``project`` when a readable config names one (as ``spiceanalyst run``
     resolves it), else the selected schematic.
     """
     schematic = _schematic(root, relative)
@@ -505,13 +505,13 @@ def run_project_study(
     root: Path, relative: str, study_id: str, runs: RunStore | None = None, force: bool = False,
     nominal: bool = False,
 ) -> dict[str, Any]:
-    """Run one saved study as ``kicadspice run --study`` would; a ``tran`` or ``ac`` run is kept in ``runs``.
+    """Run one saved study as ``spiceanalyst run --study`` would; a ``tran`` or ``ac`` run is kept in ``runs``.
 
     An ``op`` study returns its probed values. A ``tran`` or ``ac`` study writes no CSV files: its
     working files go in the store's scratch directory (deleted once read), and it returns a run summary.
     A study with an enabled sweep axis starts a background sweep (as ``--sweep`` would) and returns at
     once with its ``sweep_id``; more than ``POINT_LIMIT`` points need ``force``. With ``nominal``, such a
-    study runs once with its ``parameters`` instead, as ``kicadspice run`` without ``--sweep`` would.
+    study runs once with its ``parameters`` instead, as ``spiceanalyst run`` without ``--sweep`` would.
     The response has a ``warning`` when ngspice is older than the minimum version.
     """
     schematic = _schematic(root, relative)
@@ -598,7 +598,7 @@ def _start_sweep(
     runs: RunStore, key: tuple[str, str], netlist_path: Path, study: dict[str, Any],
     simulator: dict[str, Any] | None, force: bool,
 ) -> dict[str, Any]:
-    from kicadspice.sweep import POINT_LIMIT, point_count
+    from spiceanalyst.sweep import POINT_LIMIT, point_count
 
     count = point_count(study["sweep"])
     if count > POINT_LIMIT and not force:

@@ -2,18 +2,18 @@
 
 Summaries are built from the web server's own responses (never from samples); the bulk data is
 fetched from the server's download endpoints and saved under the project's ``_spice/data/``
-folder, where ``kicadspice run`` writes its output.
+folder, where ``spiceanalyst run`` writes its output.
 """
 
 import csv
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from kicadspice.cli import sanitize_probe_name, study_file_stem
-from kicadspice.currents import label
+from spiceanalyst.cli import sanitize_probe_name, study_file_stem
+from spiceanalyst.currents import label
 
 if TYPE_CHECKING:
-    from kicadspice.mcp_server import ApiError, ServerLink
+    from spiceanalyst.mcp_server import ApiError, ServerLink
 
 UNITS = {"voltage": "V", "current": "A"}
 MAX_FAILED_POINTS = 20
@@ -177,8 +177,8 @@ def summarize_sweep(
 
 
 def data_dir(root: Path, project: str) -> Path:
-    """``<project folder>/_spice/data`` (canonical, inside ``root``), where ``kicadspice run`` writes by default."""
-    from kicadspice.mcp_server import ApiError
+    """``<project folder>/_spice/data`` (canonical, inside ``root``), where ``spiceanalyst run`` writes by default."""
+    from spiceanalyst.mcp_server import ApiError
 
     folder = (root / project).resolve().parent
     if not folder.is_relative_to(root.resolve()):
@@ -196,7 +196,7 @@ def csv_columns(path: Path) -> list[str]:
 
 def write_run_csv(link: "ServerLink", root: Path, project: str, run_id: str, study: dict[str, Any], probes: dict[str, Any]) -> dict[str, Any]:
     """Save one tran/ac run's samples as ``<stem>_<id>.csv`` (every probe); the summary fields to add."""
-    from kicadspice.mcp_server import ApiError
+    from spiceanalyst.mcp_server import ApiError
 
     pairs = probe_pairs(probes)
     if not pairs:
@@ -215,7 +215,7 @@ def write_run_csv(link: "ServerLink", root: Path, project: str, run_id: str, stu
 
 def write_sweep_files(link: "ServerLink", root: Path, project: str, sweep_id: str, study_type: str | None) -> dict[str, Any]:
     """Save an ended sweep's Parquet and sidecar (and CSV for an ``op`` sweep) under the server's names."""
-    from kicadspice.mcp_server import ApiError
+    from spiceanalyst.mcp_server import ApiError
 
     kinds = [("parquet", "parquet"), ("sidecar", "json")] + ([("csv", "csv")] if study_type == "op" else [])
     files = []

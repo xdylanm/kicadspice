@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import cli, ngspice, preview, sweep
-from kicadspice.rawfile import read_raw
-from kicadspice.web import projects
+from spiceanalyst import cli, ngspice, preview, sweep
+from spiceanalyst.rawfile import read_raw
+from spiceanalyst.web import projects
 from tests.support import needs_sim
 
 ASSETS = Path(__file__).parent / "assets"
@@ -85,7 +85,7 @@ def test_ui_loads_config_with_bom(tmp_path):
     assert loaded["config"]["studies"][0]["name"] == NAME
 
 
-# --- files kicadspice writes ------------------------------------------------------------
+# --- files spiceanalyst writes ------------------------------------------------------------
 
 
 def test_harness_in_non_cp1252_directory_is_utf8_with_lf(tmp_path):
@@ -93,7 +93,7 @@ def test_harness_in_non_cp1252_directory_is_utf8_with_lf(tmp_path):
     work.mkdir()
     harness, _ = cli._prepare(DIVIDER_NETLIST, ".op", [], str(work), SOURCES)
     text = assert_utf8_lf(harness)
-    assert f'.include "{(work / "kicadspice-netlist.cir").resolve()}"' in text
+    assert f'.include "{(work / "spiceanalyst-netlist.cir").resolve()}"' in text
     assert "μ" in text
 
 
@@ -149,7 +149,7 @@ def test_preview_netlist_is_utf8_with_lf(monkeypatch, tmp_path):
     assert b"\r" not in written["bytes"]
 
 
-# --- files kicadspice reads -------------------------------------------------------------
+# --- files spiceanalyst reads -------------------------------------------------------------
 
 
 def test_ngspice_log_with_utf8_path_names_it(tmp_path):
@@ -223,7 +223,7 @@ AC = {"variation": "dec", "points": 5, "fstart": "1", "fstop": "1k"}
 @pytest.mark.parametrize("sources", [None, SOURCES], ids=["plain", "harness"])
 @pytest.mark.parametrize("analysis", ["op", "tran", "ac"])
 def test_ngspice_command_line_file_names_are_ascii(tmp_path, monkeypatch, analysis, sources):
-    """ngspice on Windows reads its command line in the ANSI code page, so the names kicadspice gives it are ASCII."""
+    """ngspice on Windows reads its command line in the ANSI code page, so the names spiceanalyst gives it are ASCII."""
     netlist, commands = _non_ascii_netlist(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="could not complete"):
         if analysis == "op":

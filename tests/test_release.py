@@ -13,7 +13,7 @@ release = importlib.util.module_from_spec(_spec)
 sys.modules["release"] = release
 _spec.loader.exec_module(release)
 
-INIT = '"""KiCad SPICE utilities."""\n\n__version__ = "0.1.0"\n'
+INIT = '"""SPICE studies for KiCad schematics."""\n\n__version__ = "0.1.0"\n'
 CHANGELOG = """# Changelog
 
 ## [0.2.0] - 2027-03-01
@@ -114,15 +114,15 @@ def test_failure_is_one_line_with_exit_1(monkeypatch, capsys):
 
 
 def test_real_changelog_has_notes_for_the_current_version():
-    version = release.package_version((ROOT / "src/kicadspice/__init__.py").read_text(encoding="utf-8"))
+    version = release.package_version((ROOT / "src/spiceanalyst/__init__.py").read_text(encoding="utf-8"))
     assert release.release_notes((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
 
 
 @pytest.mark.parametrize("wheels", [2, 0])
 def test_check_dist_needs_one_sdist_and_one_wheel(tmp_path, wheels):
     for i in range(wheels):
-        (tmp_path / f"kicadspice-0.1.{i}-py3-none-any.whl").write_bytes(b"")
-    (tmp_path / "kicadspice-0.1.0.tar.gz").write_bytes(b"")
+        (tmp_path / f"spiceanalyst-0.1.{i}-py3-none-any.whl").write_bytes(b"")
+    (tmp_path / "spiceanalyst-0.1.0.tar.gz").write_bytes(b"")
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "check_dist.py"), "--dist", str(tmp_path)],
         capture_output=True, text=True, timeout=60,

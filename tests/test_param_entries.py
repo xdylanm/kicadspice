@@ -10,8 +10,8 @@ from tempfile import TemporaryDirectory
 import pytest
 from netlistmod import SpiceNetlistError
 
-from kicadspice import cli
-from kicadspice.cli import ConfigError, main
+from spiceanalyst import cli
+from spiceanalyst.cli import ConfigError, main
 from tests.support import library_path, localized_project, needs_sim
 from tests.test_ac import SOURCE_IN, ac_study, response_at, rows
 from tests.test_cli import DIVIDER_NETLIST, DIVIDER_SCHEMATIC, divider_config, op_study, write_config

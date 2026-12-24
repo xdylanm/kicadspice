@@ -1,4 +1,4 @@
-// The `?project=<root-relative schematic>` link that `kicadspice ui` opens the page with.
+// The `?project=<root-relative schematic>` link that `spiceanalyst ui` opens the page with.
 
 /** What to do for a page address's query string, given the listed projects ({ path, ... }). */
 export function deepLinkTarget(search, projects) {

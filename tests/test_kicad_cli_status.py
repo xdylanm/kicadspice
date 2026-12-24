@@ -2,8 +2,8 @@
 
 import threading
 
-from kicadspice.kicad import CHECKING
-from kicadspice.web.cli_status import KicadCliMonitor
+from spiceanalyst.kicad import CHECKING
+from spiceanalyst.web.cli_status import KicadCliMonitor
 
 AVAILABLE = {"available": True, "version": "10.0.9"}
 MISSING = {"available": False, "reason": "kicad-cli was not found"}

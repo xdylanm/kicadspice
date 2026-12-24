@@ -1,4 +1,4 @@
-"""The MCP server: lets an agent drive kicadspice through the live ``kicadspice serve`` for a root.
+"""The MCP server: lets an agent drive spiceanalyst through the live ``spiceanalyst serve`` for a root.
 
 Every tool is a call to the web server's HTTP API (found or started through the launcher's registry),
 so what an agent saves or runs is what the web UI shows. Nothing here simulates, parses a netlist or
@@ -28,8 +28,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from kicadspice import launcher, mcp_results, ui_actions
-from kicadspice.oserrors import OutputError, output_error
+from spiceanalyst import launcher, mcp_results, ui_actions
+from spiceanalyst.oserrors import OutputError, output_error
 
 LOOPBACK = launcher.LOOPBACK
 CALL_TIMEOUT = 30.0  # seconds for an ordinary API call
@@ -45,7 +45,7 @@ OPEN_WINDOW = 60.0  # seconds after opening a tab for a project in which another
 ACTION_TIMEOUT = PAGE_WAIT + 15.0  # the server's own wait (<= 5 s) and a margin
 
 INSTRUCTIONS = """\
-Drive kicadspice for one project root. Typical workflow: list_projects, then get_config and
+Drive spiceanalyst for one project root. Typical workflow: list_projects, then get_config and
 netlist_info to see the studies and the netlist's nets, components and current probes; change studies
 with upsert_study (delete_study, set_simulator). A new project has no config (get_config says
 has_config false): upsert_study on it creates one holding only that study, and create_config creates
@@ -247,7 +247,7 @@ def run_job(job: Job, link: ServerLink, root: Path, request: dict[str, Any]) -> 
             job.refusal = error.message
             return
         except OSError as error:
-            job.refusal = f"Cannot reach the kicadspice server: {error}"
+            job.refusal = f"Cannot reach the spiceanalyst server: {error}"
             return
         if "sweep" in response:
             follow_sweep(job, link, root, response)
@@ -354,7 +354,7 @@ def guarded(function: Callable[..., Any], link: "ServerLink | None" = None) -> C
         except launcher.LauncherError as error:
             raise ToolError(str(error)) from error
         except OSError as error:
-            raise ToolError(f"Cannot reach the kicadspice server: {error}") from error
+            raise ToolError(f"Cannot reach the spiceanalyst server: {error}") from error
 
     return wrapper
 
@@ -432,7 +432,7 @@ def build_server(
     def guard(function: Callable[..., Any]) -> Callable[..., Any]:
         return guarded(function, link)
 
-    server = MCPServer("kicadspice", instructions=INSTRUCTIONS, log_level="WARNING")
+    server = MCPServer("spiceanalyst", instructions=INSTRUCTIONS, log_level="WARNING")
     read_only = ToolAnnotations(readOnlyHint=True)
 
     def resolve(project: str | None) -> str:

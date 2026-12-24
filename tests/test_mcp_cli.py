@@ -1,4 +1,4 @@
-"""`kicadspice mcp`: the CLI entry, the launcher integration of the link and the stdio protocol."""
+"""`spiceanalyst mcp`: the CLI entry, the launcher integration of the link and the stdio protocol."""
 
 import os
 import subprocess
@@ -8,7 +8,7 @@ import anyio
 import pytest
 from mcp import Client, StdioServerParameters
 
-from kicadspice import cli, launcher, mcp_server
+from spiceanalyst import cli, launcher, mcp_server
 from tests.mcp_support import copy_assets
 from tests.test_launcher import cache, free_port, make_project, root_server, servers  # noqa: F401 - fixtures
 
@@ -23,7 +23,7 @@ def test_mcp_with_a_missing_path_exits_without_serving(capsys, monkeypatch):
 
 def test_mcp_missing_path_as_a_subprocess(tmp_path):
     result = subprocess.run(
-        [sys.executable, "-m", "kicadspice.cli", "mcp", str(tmp_path / "missing")],
+        [sys.executable, "-m", "spiceanalyst.cli", "mcp", str(tmp_path / "missing")],
         capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
     )
     assert result.returncode == 1 and result.stdout == "" and "missing" in result.stderr
@@ -42,7 +42,7 @@ def test_link_starts_a_server_and_finds_it_again(servers, tmp_path):  # noqa: F8
 
 
 async def _stdio(root, env, steps):
-    params = StdioServerParameters(command=sys.executable, args=["-m", "kicadspice.cli", "mcp", str(root)], env=env)
+    params = StdioServerParameters(command=sys.executable, args=["-m", "spiceanalyst.cli", "mcp", str(root)], env=env)
     async with Client(params) as client:
         return await steps(client)
 
@@ -50,7 +50,7 @@ async def _stdio(root, env, steps):
 def test_stdio_end_to_end(root_server):  # noqa: F811
     root = root_server["root"]
     before = launcher.read_registry()["servers"]
-    env = {**os.environ}  # PYTHONPATH and the private KICADSPICE_CACHE_DIR are inherited
+    env = {**os.environ}  # PYTHONPATH and the private SPICEANALYST_CACHE_DIR are inherited
 
     async def steps(client):
         tools = [tool.name for tool in (await client.list_tools()).tools]

@@ -1,8 +1,32 @@
 # Changelog
 
-All notable changes to kicadspice are listed here, newest first. The format follows
+All notable changes to spiceanalyst (called kicadspice in 0.1.0) are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - Unreleased
+
+The project is now called **spiceanalyst**; it was kicadspice. Nothing else changes: the config format, the `_spice/` folder and the simulation results are the same.
+
+### Changed
+- **Breaking:** the package, the import package and the command are `spiceanalyst`. There is no `kicadspice` command any more.
+- **Breaking:** the environment variables are `SPICEANALYST_EXE`, `SPICEANALYST_KICAD_CLI` and `SPICEANALYST_CACHE_DIR`. The `KICADSPICE_*` ones are not read.
+- **Breaking:** the HTTP API's own headers start with `X-Spiceanalyst-`.
+- The cache folder, the KiCad plugin, the MCP server and the config schema's URL use the new name.
+
+### Upgrading from kicadspice 0.1.0
+1. Stop its servers, while it is still installed: `kicadspice ui --stop --all`.
+2. Replace the package: `uv tool uninstall kicadspice`, then `uv tool install spiceanalyst` (or the same with pipx or pip).
+3. In KiCad's plugins folder, delete the old plugin's folder and copy in the new `kicad_plugin/`.
+4. Rename any `KICADSPICE_*` environment variables you set.
+5. Register the MCP server again: `claude mcp remove kicadspice`, then `claude mcp add spiceanalyst -- spiceanalyst mcp /path/to/project`.
+6. If a config has a `$schema` line, change it to the new URL (below) so that your editor finds the schema. The config runs either way.
+
+```
+https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v1.schema.json
+```
+
+Panel sizes and plot layouts saved in the browser are not carried over.
 
 ## [0.1.0] - 2026-12-23
 

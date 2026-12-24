@@ -16,9 +16,9 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from kicadspice import launcher
-from kicadspice.web import events, projects
-from kicadspice.web.server import create_app
+from spiceanalyst import launcher
+from spiceanalyst.web import events, projects
+from spiceanalyst.web.server import create_app
 from tests.support import needs_sim
 from tests.test_web_sweep_runs import DIVIDER, DIVIDER_SWEEP, RC, _follow, _set_study, fake_points  # noqa: F401
 
@@ -254,7 +254,7 @@ def _config(http, path):
 
 
 def _save(http, path, loaded, page=None, **extra):
-    headers = {"X-Kicadspice-Page": page} if page else {}
+    headers = {"X-Spiceanalyst-Page": page} if page else {}
     return http.put("/api/projects/config", params={"path": path}, json={"config": loaded["config"], "version": loaded["version"], **extra}, headers=headers)
 
 
@@ -385,7 +385,7 @@ def test_result_event_for_another_pages_run(live):
     loaded = _config(live.http, DIVIDER)
     _report(live.http, P1, DIVIDER, loaded["version"])
     _report(live.http, P2, DIVIDER, loaded["version"])
-    ran = live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Kicadspice-Page": P1})
+    ran = live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Spiceanalyst-Page": P1})
     assert ran.status_code == 200
     kept = live.http.get("/api/projects/results", params={"path": DIVIDER}).json()["results"]["op"]
     assert s2.next() == ("result", {"project": DIVIDER, "study": "op", "run_id": kept["run_id"], "origin": P1})
@@ -402,7 +402,7 @@ def test_sweep_start_sends_a_result_event(live, root, fake_points):
     loaded = _config(live.http, DIVIDER)
     _report(live.http, P1, DIVIDER, loaded["version"])
     _report(live.http, P2, DIVIDER, loaded["version"])
-    started = live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Kicadspice-Page": P1}).json()
+    started = live.http.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Spiceanalyst-Page": P1}).json()
     sweep_id = started["sweep"]["sweep_id"]
     assert s2.next() == ("result", {"project": DIVIDER, "study": "op", "run_id": sweep_id, "origin": P1})
     deadline = time.monotonic() + 30
@@ -418,7 +418,7 @@ def test_result_not_kept_is_not_published(client, monkeypatch):
 
     def fake(response):
         monkeypatch.setattr(projects, "run_project_study", lambda *a, **k: response)
-        return client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Kicadspice-Page": P1})
+        return client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op"}, headers={"X-Spiceanalyst-Page": P1})
 
     assert fake({"status": "ok", "run_id": "stale"}).status_code == 200  # nothing recorded for the study
     store.record(key, {"id": "op", "status": "ok", "probes": {}}, {"id": "op"})
@@ -485,7 +485,7 @@ def _free_port():
 
 def test_serve_exits_promptly_with_an_open_stream(root, tmp_path):
     port = _free_port()
-    process = subprocess.Popen([sys.executable, "-m", "kicadspice.cli", "serve", "--root", str(root), "--port", str(port)],
+    process = subprocess.Popen([sys.executable, "-m", "spiceanalyst.cli", "serve", "--root", str(root), "--port", str(port)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=os.environ.copy())
     sock = None
     try:
@@ -502,7 +502,7 @@ def test_serve_exits_promptly_with_an_open_stream(root, tmp_path):
         assert b"event: hello" in _read_until(sock, b"event: hello")
         token = next(r["token"] for r in launcher.read_registry()["servers"].values() if r["port"] == port)
         started = time.monotonic()
-        response = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Kicadspice-Token": token})
+        response = httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Spiceanalyst-Token": token})
         assert response.status_code == 200
         assert b"event: stopped" in _read_until(sock, b"event: stopped")
         process.wait(timeout=5)

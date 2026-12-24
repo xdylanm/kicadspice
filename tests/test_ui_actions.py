@@ -4,8 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
-from kicadspice import ui_actions
-from kicadspice.web.server import create_app
+from spiceanalyst import ui_actions
+from spiceanalyst.web.server import create_app
 
 NAMES = ["select_study", "add_tile", "close_tile", "add_trace", "remove_trace", "show_trace", "hide_trace",
          "show_ac_parts", "set_ac_units", "set_x_scale", "fit", "run", "run_sweep", "cancel"]

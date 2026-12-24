@@ -119,12 +119,12 @@ def test_server_notices(tmp_path):
     )
     assert "has stopped" in out["stopped"] and "can be closed" in out["stopped"]
     assert "configs are kept" in out["stopped"] and "results shown here are not kept" in out["stopped"]
-    assert "unsaved" not in out["stopped"] and "kicadspice ui amp.kicad_pro" in out["stopped"]
+    assert "unsaved" not in out["stopped"] and "spiceanalyst ui amp.kicad_pro" in out["stopped"]
     assert "unsaved edits could not be saved and will be lost" in out["stopped_unsaved"]
     assert "configs are kept" not in out["stopped_unsaved"] and "can be closed" not in out["stopped_unsaved"]
-    assert "connection to the kicadspice server was lost" in out["lost"] and "keeps trying to reconnect" in out["lost"]
-    assert "kicadspice ui amp.kicad_pro" in out["lost"] and "KiCad plugin button" in out["lost"]
-    assert "kicadspice ui <project>" in out["lost_unnamed"]
+    assert "connection to the spiceanalyst server was lost" in out["lost"] and "keeps trying to reconnect" in out["lost"]
+    assert "spiceanalyst ui amp.kicad_pro" in out["lost"] and "KiCad plugin button" in out["lost"]
+    assert "spiceanalyst ui <project>" in out["lost_unnamed"]
     assert "different folder (/work/other)" in out["moved"] and "Reload" in out["moved"]
     assert out["ok"] is None
     for text in out.values():  # never the browser's own network text
@@ -150,4 +150,4 @@ def test_restart_hint_names_the_full_project_path(tmp_path):
     assert out == {"linux": "/home/me/boards/amp/amp.kicad_sch", "windows": "C:\\Users\\me\\boards\\amp\\amp.kicad_sch",
                    "space": '"/home/me/my boards/amp.kicad_sch"', "unknown": "amp/amp.kicad_sch", "none": "<project>"}
     notice = _notices(tmp_path, n={"state": "lost", "project": "amp.kicad_sch", "home": "/home/me"})["n"]
-    assert "kicadspice ui /home/me/amp.kicad_sch or the KiCad plugin button" in notice and "`" not in notice
+    assert "spiceanalyst ui /home/me/amp.kicad_sch or the KiCad plugin button" in notice and "`" not in notice

@@ -155,7 +155,7 @@ SHEET_FILE_KEYS = ("Sheetfile", "Sheet file")
 
 
 class Schematic:
-    """A parsed ``.kicad_sch``: its text, its tree and the parts kicadspice needs."""
+    """A parsed ``.kicad_sch``: its text, its tree and the parts spiceanalyst needs."""
 
     def __init__(self, text: str, path: Path | None = None):
         self.text = text

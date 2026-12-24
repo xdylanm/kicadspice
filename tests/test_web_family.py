@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.web import runs
+from spiceanalyst.web import runs
 from tests.support import needs_sim, run_node
 from tests.test_web_sweep_runs import (  # noqa: F401 - fixtures
     KEY,

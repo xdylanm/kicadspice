@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import cli
-from kicadspice.cli import ConfigError, main, run_operating_point, validate_config
-from kicadspice.ngspice import run_ngspice
-from kicadspice.simulator import (
+from spiceanalyst import cli
+from spiceanalyst.cli import ConfigError, main, run_operating_point, validate_config
+from spiceanalyst.ngspice import run_ngspice
+from spiceanalyst.simulator import (
     COMPAT_DIALECTS,
     COMPATIBILITY_VALUES,
     SimulatorError,
@@ -112,8 +112,8 @@ def test_options_go_into_the_copy_not_the_project(tmp_path):
     before = netlist.read_bytes()
     sources = [{"name": "in", "type": "V", "nets": ["in", "0"], "DC": 5}]
     harness = cli._prepare_netlist(netlist, ".op", [], str(harness_dir), sources, simulator)
-    assert harness.name == "kicadspice-harness.cir"
-    assert ".options reltol=1e-4 klu" in (harness_dir / "kicadspice-netlist.cir").read_text()
+    assert harness.name == "spiceanalyst-harness.cir"
+    assert ".options reltol=1e-4 klu" in (harness_dir / "spiceanalyst-netlist.cir").read_text()
     assert netlist.read_bytes() == before
 
 

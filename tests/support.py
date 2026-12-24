@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import MIN_NGSPICE_VERSION, find_ngspice, ngspice_major_version
-from kicadspice.processes import NO_WINDOW
+from spiceanalyst.ngspice import MIN_NGSPICE_VERSION, find_ngspice, ngspice_major_version
+from spiceanalyst.processes import NO_WINDOW
 
 # An .include/.lib line whose path ends in the library's filename, whatever the directory prefix.
 _LIBRARY_LINE = re.compile(r"^(?P<directive>\.(?:include|lib))\s+[\"']?[^\"'\n]*jellybean\.lib[\"']?[ \t]*(?P<rest>.*)$", re.I | re.M)

@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from kicadspice.kicad import CHECKING
+from spiceanalyst.kicad import CHECKING
 
 Info = dict[str, Any]
 

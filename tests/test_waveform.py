@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from kicadspice.waveform import resample_curves, window, window_many
+from spiceanalyst.waveform import resample_curves, window, window_many
 
 
 def ramp(n: int) -> tuple[list[float], list[float]]:

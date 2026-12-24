@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from kicadspice import config_format as fmt
-from kicadspice import harness, simulator
-from kicadspice.cli import PROBE_KINDS, ConfigError, load_config, main, validate_config
-from kicadspice.web import projects
+from spiceanalyst import config_format as fmt
+from spiceanalyst import harness, simulator
+from spiceanalyst.cli import PROBE_KINDS, ConfigError, load_config, main, validate_config
+from spiceanalyst.web import projects
 
 ASSETS = Path(__file__).parent / "assets"
 SCHEMA_PATH = Path(fmt.__file__).parent / "schemas" / fmt.SCHEMA_FILE
@@ -64,14 +64,14 @@ def test_current_or_missing_format_version_is_accepted(version):
 
 def test_newer_format_names_both_and_says_to_update():
     config = {**base_config(), "format_version": 2}
-    with pytest.raises(ConfigError, match=r"format 2.*up to format 1.*update kicadspice"):
+    with pytest.raises(ConfigError, match=r"format 2.*up to format 1.*update spiceanalyst"):
         validate_config(config)
 
 
 def test_newer_format_wins_over_unknown_keys():
     config = {**base_config(), "format_version": 2, "future_thing": True}
     config["studies"][0]["sparkle"] = 1
-    with pytest.raises(ConfigError, match="update kicadspice"):
+    with pytest.raises(ConfigError, match="update spiceanalyst"):
         validate_config(config)
 
 
@@ -86,7 +86,7 @@ def test_run_refuses_newer_format_before_running(tmp_path, capsys):
     config = tmp_path / "c.json"
     config.write_text(json.dumps({**base_config(), "format_version": 2}), encoding="utf-8")
     assert main(["run", str(config)]) == 1
-    assert "update kicadspice" in capsys.readouterr().err
+    assert "update spiceanalyst" in capsys.readouterr().err
 
 
 def test_load_config_refuses_newer_format(tmp_path):
@@ -294,7 +294,7 @@ def test_the_unmutated_table_config_is_accepted_by_both():
     assert not list(Draft202012Validator(SCHEMA).iter_errors(config))
 
 
-def test_kicadspice_schema_prints_the_file(capsys):
+def test_spiceanalyst_schema_prints_the_file(capsys):
     assert main(["schema"]) == 0
     printed = capsys.readouterr().out
     assert printed == SCHEMA_PATH.read_text(encoding="utf-8")
@@ -350,7 +350,7 @@ def test_save_keeps_a_foreign_schema(root):
     assert list(written(root))[:2] == ["$schema", "format_version"]
 
 
-def test_save_updates_kicadspices_own_schema_for_another_format(root):
+def test_save_updates_spiceanalysts_own_schema_for_another_format(root):
     _save(root, lambda config: config.update({"$schema": fmt.schema_url(0)}))
     assert written(root)["$schema"] == fmt.schema_url(fmt.CONFIG_FORMAT)
 
@@ -358,7 +358,7 @@ def test_save_updates_kicadspices_own_schema_for_another_format(root):
 def test_save_cannot_write_a_newer_format(root):
     loaded = projects.load_project_config(root, DIVIDER)
     before = config_file(root).read_bytes()
-    with pytest.raises(projects.InvalidConfig, match="update kicadspice"):
+    with pytest.raises(projects.InvalidConfig, match="update spiceanalyst"):
         projects.save_project_config(root, DIVIDER, {**loaded["config"], "format_version": 2}, loaded["version"])
     assert config_file(root).read_bytes() == before
 
@@ -366,7 +366,7 @@ def test_save_cannot_write_a_newer_format(root):
 def test_load_of_a_newer_format_fails_and_leaves_the_file(root):
     config_file(root).write_text(json.dumps({**written(root), "format_version": 2}), encoding="utf-8")
     before = config_file(root).read_bytes()
-    with pytest.raises(projects.InvalidConfig, match="format 2.*update kicadspice"):
+    with pytest.raises(projects.InvalidConfig, match="format 2.*update spiceanalyst"):
         projects.load_project_config(root, DIVIDER)
     assert config_file(root).read_bytes() == before
 
@@ -384,7 +384,7 @@ def test_a_stamped_save_is_not_seen_as_an_outside_change(root, tmp_path):
     stamped file carries that same version, so the page's change detection ignores it."""
     from fastapi.testclient import TestClient
 
-    from kicadspice.web.server import create_app
+    from spiceanalyst.web.server import create_app
     from tests.test_web_sync import _config_action
 
     client = TestClient(create_app(root))
@@ -392,7 +392,7 @@ def test_a_stamped_save_is_not_seen_as_an_outside_change(root, tmp_path):
     assert "format_version" not in loaded["config"]
     saved = client.put(
         "/api/projects/config", params={"path": DIVIDER}, json={"config": loaded["config"], "version": loaded["version"]},
-        headers={"X-Kicadspice-Page": "mypage0000000001"},
+        headers={"X-Spiceanalyst-Page": "mypage0000000001"},
     ).json()
     assert written(root)["format_version"] == 1
     after = client.get("/api/projects/config", params={"path": DIVIDER}).json()

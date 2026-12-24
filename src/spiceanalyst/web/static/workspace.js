@@ -93,7 +93,7 @@ const BAR_CONTROL = 24;
 // Each tile kind's side bar controls, top to bottom.
 const BAR = { waveform: ["group", "fit", "x", "y", "export", "traces", "settings", "up", "down", "close"], values: ["up", "down", "close"],
   sweepValues: ["download", "up", "down", "close"] };
-// A sweep's data files, as `kicadspice run --sweep` writes them; CSV only for an op study.
+// A sweep's data files, as `spiceanalyst run --sweep` writes them; CSV only for an op study.
 const SWEEP_FILES = [["parquet", "Parquet"], ["sidecar", "Sidecar (.sweep.json)"], ["csv", "CSV"]];
 const FETCH_DEBOUNCE_MS = 60;
 // Dragging a tile: how far the pointer moves before a press becomes a drag, the width of the
@@ -882,7 +882,7 @@ export const offeredTabPlaces = (layout, tabId) => tabDropCandidates(layout, tab
 // A probe name made safe for a file name, as the CLI does for its CSV files.
 export const sanitizeName = (name) => String(name).replace(/[^A-Za-z0-9._-]/g, "_");
 // Lower-case name with each run of other characters as one "-", trimmed; the id if nothing is left.
-// Keep in step with kebab_name in src/kicadspice/cli.py.
+// Keep in step with kebab_name in src/spiceanalyst/cli.py.
 export const kebabName = (name, fallback) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || sanitizeName(fallback);
 // <kebab-name>_<type>_<probe>.<ext>, the CLI's CSV name without its clash suffix. `probe` may be a
 // list of probe labels, which are joined with "_".

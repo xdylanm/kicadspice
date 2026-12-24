@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import ngspice, oserrors
-from kicadspice.cli import main
-from kicadspice.ngspice import run_ngspice
-from kicadspice.oserrors import describe_output_error, describe_temporary_error
+from spiceanalyst import ngspice, oserrors
+from spiceanalyst.cli import main
+from spiceanalyst.ngspice import run_ngspice
+from spiceanalyst.oserrors import describe_output_error, describe_temporary_error
 from tests.support import needs_sim
 
 DIVIDER_SCHEMATIC = Path(__file__).parent / "assets" / "basic_R_divider" / "basic_R_divider.kicad_sch"
@@ -145,7 +145,7 @@ def test_lock_without_the_excel_example(monkeypatch, tmp_path, probe, cause):
     target.write_text("x")
     monkeypatch.setattr(oserrors, "WINDOWS", True)
     monkeypatch.setattr(oserrors, "_probe_write", lambda path: probe)
-    error = PermissionError(13, "Access is denied", str(tmp_path / ".a.cir.x.kicadspice-tmp"), None, str(target))
+    error = PermissionError(13, "Access is denied", str(tmp_path / ".a.cir.x.spiceanalyst-tmp"), None, str(target))
     assert describe_output_error(error, target, example=None) == f"Cannot write {target}: {cause}."
 
 
@@ -169,7 +169,7 @@ def test_temporary_file_is_described_by_its_folder(monkeypatch, tmp_path, error,
     assert "tmpname" not in message
 
 
-# --- kicadspice run ---
+# --- spiceanalyst run ---
 
 
 def _config(tmp_path, studies, project=DIVIDER_SCHEMATIC):

@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from kicadspice.web import projects
-from kicadspice.web.server import create_app
+from spiceanalyst.web import projects
+from spiceanalyst.web.server import create_app
 from tests.support import fake_kicad_cli, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
@@ -55,7 +55,7 @@ def assert_refused(response, name="basic_R_divider.json"):
     body = response.text
     error = response.json()["error"]
     assert f"{name} resolves outside the project root" in error
-    assert "replace the link with a real file or folder, or start kicadspice with a root that contains its target" in error
+    assert "replace the link with a real file or folder, or start spiceanalyst with a root that contains its target" in error
     assert "c2VjcmV0" not in body and "registry.example" not in body
 
 
@@ -174,7 +174,7 @@ def test_config_project_outside_the_root_is_refused_for_netlists(client, root, t
     config.write_text(json.dumps(data))
     info = client.get("/api/projects/netlist", params={"path": DIVIDER}).json()
     assert info["available"] is False and "outside the project root" in info["reason"]
-    assert "start kicadspice with a root that contains it" in info["reason"]
+    assert "start spiceanalyst with a root that contains it" in info["reason"]
     response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": data["studies"][0]["id"]})
     assert response.status_code == 400 and "outside the project root" in response.json()["error"]
     status = client.get("/api/projects/netlist/status", params={"path": DIVIDER})

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import ngspice
-from kicadspice.ngspice import find_ngspice, ngspice_major_version, old_ngspice_warning, run_ngspice
+from spiceanalyst import ngspice
+from spiceanalyst.ngspice import find_ngspice, ngspice_major_version, old_ngspice_warning, run_ngspice
 from tests.support import fake_ngspice, needs_sim, shell_exe
 
 
@@ -87,7 +87,7 @@ def test_unstartable_executable(monkeypatch, tmp_path, netlist):
 
 def test_run_writes_private_init_file(monkeypatch, tmp_path, netlist):
     monkeypatch.setenv("NGSPICE_EXE", str(fake_exe(tmp_path, 'cp .spiceinit "$RAW"\n')))
-    assert run_ngspice(netlist, "op").read_text().startswith("* written by kicadspice")
+    assert run_ngspice(netlist, "op").read_text().startswith("* written by spiceanalyst")
     assert run_ngspice(netlist, "op", init="set ngbehavior=hs\n").read_text().endswith("set ngbehavior=hs\n")
 
 

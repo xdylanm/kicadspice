@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from kicadspice.web import projects
-from kicadspice.web.runs import AcProbe, AcRun, RunStore, unwrap_degrees
-from kicadspice.web.server import create_app
+from spiceanalyst.web import projects
+from spiceanalyst.web.runs import AcProbe, AcRun, RunStore, unwrap_degrees
+from spiceanalyst.web.server import create_app
 from tests.support import needs_sim
 
 ASSETS = Path(__file__).parent / "assets"

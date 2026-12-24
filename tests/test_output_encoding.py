@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-import kicadspice
-from kicadspice import cli, launcher
+import spiceanalyst
+from spiceanalyst import cli, launcher
 from tests.support import fake_kicad_cli
 from tests.test_launcher import answers, make_project, wait_for
 
@@ -23,15 +23,15 @@ DIVIDER_DIR = Path(__file__).parent / "assets" / "basic_R_divider"
 def plain_env(**extra: str) -> dict[str, str]:
     """This environment without the variables that force UTF-8 output, running this checkout's code."""
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
-    source = str(Path(kicadspice.__file__).resolve().parents[1])
+    source = str(Path(spiceanalyst.__file__).resolve().parents[1])
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [source, env.get("PYTHONPATH")]))
     return {**env, **extra}
 
 
-def kicadspice_cli(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
+def spiceanalyst_cli(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[bytes]:
     """Run the CLI with stdout and stderr captured as bytes (pipes, not a console)."""
     return subprocess.run(
-        [sys.executable, "-m", "kicadspice.cli", *args],
+        [sys.executable, "-m", "spiceanalyst.cli", *args],
         capture_output=True, env=env, stdin=subprocess.DEVNULL, timeout=120,
     )
 
@@ -89,7 +89,7 @@ def test_output_to_nul_with_a_mu_in_it(tmp_path):
     root.mkdir()
     with open("NUL", "w") as nul:
         result = subprocess.run(
-            [sys.executable, "-m", "kicadspice.cli", "ui", "--stop", str(root)],
+            [sys.executable, "-m", "spiceanalyst.cli", "ui", "--stop", str(root)],
             stdout=nul, stderr=subprocess.PIPE, env=plain_env(), stdin=subprocess.DEVNULL, timeout=120,
         )
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
@@ -105,7 +105,7 @@ def test_run_report_with_a_mu_in_its_names(tmp_path):
     study = {"id": "dc", "name": f"{MU} divider", "type": "op", "probes": ["/Vout"]}
     config.write_text(json.dumps({"project": str(project / "basic_R_divider.kicad_sch"), "studies": [study]}),
                       encoding="utf-8")
-    result = kicadspice_cli("run", "--output-dir", str(tmp_path / "out"), str(config), env=plain_env())
+    result = spiceanalyst_cli("run", "--output-dir", str(tmp_path / "out"), str(config), env=plain_env())
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
     assert result.stdout.decode("utf-8").splitlines()[0] == f"== {MU} divider (op) =="
 
@@ -119,22 +119,22 @@ def test_detached_server_for_a_mu_folder_starts_lists_and_stops(tmp_path):
     env = plain_env(TMPDIR=str(scratch), KICAD_CLI=str(fake_kicad_cli(tmp_path)))
     resolved = str(root.resolve())
     try:
-        started = kicadspice_cli("ui", "--no-browser", str(root), env=env)
+        started = spiceanalyst_cli("ui", "--no-browser", str(root), env=env)
         assert started.returncode == 0, started.stdout.decode("utf-8", "replace") + started.stderr.decode("utf-8", "replace")
         url = started.stdout.decode("utf-8").splitlines()[0]
         port = int(url.split(":")[2].split("/")[0])
         assert answers(port)
-        listed = kicadspice_cli("ui", "--list", env=env)
+        listed = spiceanalyst_cli("ui", "--list", env=env)
         assert listed.returncode == 0
         assert listed.stdout.decode("utf-8").splitlines() == [f"{resolved}\t{url.split('?')[0]}"]
-        logs = list((Path(os.environ["KICADSPICE_CACHE_DIR"]) / "logs").glob("server-*.log"))
+        logs = list((Path(os.environ["SPICEANALYST_CACHE_DIR"]) / "logs").glob("server-*.log"))
         assert any(resolved in log.read_bytes().decode("utf-8") for log in logs)
-        stopped = kicadspice_cli("ui", "--stop", str(root), env=env)
+        stopped = spiceanalyst_cli("ui", "--stop", str(root), env=env)
         assert stopped.returncode == 0, stopped.stderr.decode("utf-8", "replace")
         assert stopped.stdout.decode("utf-8").strip() == f"Stopped the server for {resolved}."
         assert wait_for(lambda: not answers(port), 10)
     finally:
         record = launcher.read_registry()["servers"].get(resolved)
-        kicadspice_cli("ui", "--stop", "--all", env=env)
+        spiceanalyst_cli("ui", "--stop", "--all", env=env)
         if record and answers(record["port"]):  # still up: end it by its pid
             os.kill(record["pid"], 9)

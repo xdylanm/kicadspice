@@ -10,16 +10,16 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from kicadspice.harness import STIMULUS_FUNCTIONS, SourceError, render_function, validate_sources
-from kicadspice.ngspice import decode_output, run_ngspice
-from kicadspice.rawfile import RawReadError, read_raw
-from kicadspice.waveform import window
+from spiceanalyst.harness import STIMULUS_FUNCTIONS, SourceError, render_function, validate_sources
+from spiceanalyst.ngspice import decode_output, run_ngspice
+from spiceanalyst.rawfile import RawReadError, read_raw
+from spiceanalyst.waveform import window
 
 PREVIEW_TIMEOUT = 10.0
 FALLBACK_WINDOW = "1m"  # a PWL whose sequence ends at time zero
 
 
-PREFIX = "kicadspice_preview_"  # the preview's own .param names; a user parameter may not use it
+PREFIX = "spiceanalyst_preview_"  # the preview's own .param names; a user parameter may not use it
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _INTERNAL = re.compile(r"\bp_(\w+)|\bkw\b")
 _NAME = re.compile(r"(?<![\w.])[A-Za-z_]\w*")  # a name, not the suffix of a number such as 1k or 1e-3
@@ -86,14 +86,14 @@ def preview_netlist(stimulus: dict[str, Any], dc: Any = 0, params: dict[str, str
     """The preview netlist for a validated stimulus.
 
     Empty parameters whose default depends on the analysis are written out as if TSTOP were 1 ms
-    and TSTEP 1 µs. The preview's own parameters (prefixed ``kicadspice_preview_``) feed the window
+    and TSTEP 1 µs. The preview's own parameters (prefixed ``spiceanalyst_preview_``) feed the window
     and step expressions. Of ``params`` (name to value text) only the entries the stimulus or DC
     uses are written, so an unrelated one can't break the preview.
     """
     function = STIMULUS_FUNCTIONS[stimulus["type"]]
     given = stimulus.get("params", {})
     source = _rendered(stimulus)
-    lines = [".title kicadspice stimulus preview"]
+    lines = [".title spiceanalyst stimulus preview"]
     lines += [f".param {name}={value}" for name, value in used_params(_texts(stimulus, dc), params or {}).items()]
     for param in function.params:
         if param.name in given:

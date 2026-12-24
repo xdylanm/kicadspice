@@ -18,11 +18,11 @@ import { newPageId, configAction, resultAction, keepOnReload, pageState, sameSta
 const pageId = newPageId();
 
 // Set by the App: called when a request could not reach the server, and told the text to show for it.
-let onNetworkError = () => "The connection to the kicadspice server was lost.";
+let onNetworkError = () => "The connection to the spiceanalyst server was lost.";
 let onReachable = () => {};  // called when a request got an answer
 
 async function api(method, url, body) {
-  const options = { method, headers: { "X-Kicadspice-Page": pageId } };
+  const options = { method, headers: { "X-Spiceanalyst-Page": pageId } };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
@@ -52,9 +52,9 @@ const withSheet = (path, sheet) => query(path) + (canonicalSheet(sheet) !== "/" 
 const GROUND_NETS = new Set(["gnd", "0"]);
 
 // Side panels: default and minimum widths (px). Widths and collapsed states are remembered per browser.
-const PANELS_KEY = "kicadspice:panels";
+const PANELS_KEY = "spiceanalyst:panels";
 // Config panel sections the user collapsed, remembered per browser (not per study or project).
-const SECTIONS_KEY = "kicadspice:sections";
+const SECTIONS_KEY = "spiceanalyst:sections";
 const SECTION_IDS = ["analysis", "probes", "parameters", "sweep", "sources"];
 function loadCollapsedSections() {
   const stored = loadJSON(SECTIONS_KEY, []);
@@ -89,13 +89,13 @@ function newStudyId(taken) {
   }
 }
 const WAVEFORM_TYPES = ["tran", "ac"];
-const workspaceKey = (root, project) => `kicadspice:workspace:${root}:${project}`;
+const workspaceKey = (root, project) => `spiceanalyst:workspace:${root}:${project}`;
 
 const App = {
   components: { Icon, Combo, ExprInput, CopyFrom, CopyPrompt, ConfigSection, ProbeTable, ParameterGrid, SweepEditor, Workspace, StimulusSparkline, StimulusPreview },
   template: `
   <div class="topbar">
-    <span class="title">kicadspice</span>
+    <span class="title">spiceanalyst</span>
     <select v-model="selectedPath" @change="openProject" aria-label="Project">
       <option value="" disabled>Select a project&hellip;</option>
       <option v-for="p in projects" :key="p.path" :value="p.path">{{ p.path }}{{ p.has_config ? "" : " (no config)" }}</option>
@@ -744,7 +744,7 @@ const App = {
         // (e.g. a server started before these routes existed answers 404).
         if (path !== selectedPath.value) return;
         statusError.value = error.status === 404
-          ? "the server has no netlist status route; restart kicadspice serve"
+          ? "the server has no netlist status route; restart spiceanalyst serve"
           : error.message || String(error);
       }
       finally {
@@ -1341,7 +1341,7 @@ const App = {
       if (!visible()) startHiddenTimer();
       try { const info = (await api("GET", "/api/info")).root; if (!rootPath.value) rootPath.value = info; } catch { /* layouts keyed without a root */ }
       await refreshProjects();
-      // A `?project=` link (from `kicadspice ui`) opens that project, then leaves the address clean.
+      // A `?project=` link (from `spiceanalyst ui`) opens that project, then leaves the address clean.
       const link = deepLinkTarget(window.location.search, projects.value);
       if (link.action !== "none") {
         window.history.replaceState(null, "", addressWithoutProject(window.location.pathname, window.location.search, window.location.hash));

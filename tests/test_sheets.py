@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from netlistmod import Dialect, Netlist
 
-from kicadspice import kicad
-from kicadspice.kicad import (
+from spiceanalyst import kicad
+from spiceanalyst.kicad import (
     SCHEMATIC_TEMP_SUFFIX,
     TEMP_SUFFIX,
     NetlistExportError,
@@ -23,7 +23,7 @@ from kicadspice.kicad import (
     schematic_files,
     sheet_netlist_path,
 )
-from kicadspice.schematic import Schematic
+from spiceanalyst.schematic import Schematic
 from tests.support import FAKE_EXPORT, fake_kicad_cli
 
 ASSETS = Path(__file__).parent / "assets"
@@ -52,7 +52,7 @@ def _digest(directory: Path) -> dict[str, str]:
 
 
 def _no_temp(directory: Path) -> bool:
-    return not any(p.name.endswith((TEMP_SUFFIX, SCHEMATIC_TEMP_SUFFIX)) or ".kicadspice-tmp." in p.name for p in directory.iterdir())
+    return not any(p.name.endswith((TEMP_SUFFIX, SCHEMATIC_TEMP_SUFFIX)) or ".spiceanalyst-tmp." in p.name for p in directory.iterdir())
 
 
 # --- hierarchical paths ---
@@ -166,7 +166,7 @@ def _capturing_cli(tmp_path: Path, capture: Path, calls: Path | None = None) -> 
     """A fake kicad-cli that copies the patched schematic copies (and project copy) into ``capture``."""
     body = (
         f'mkdir -p "{capture}"\n'
-        f'for f in "$(dirname "$IN")"/.*.kicadspice-tmp.kicad_*; do cp "$f" "{capture}/"; done\n'
+        f'for f in "$(dirname "$IN")"/.*.spiceanalyst-tmp.kicad_*; do cp "$f" "{capture}/"; done\n'
         f'echo "$IN" > "{capture}/input.txt"\n'
         'printf ".title fake\\nR1 a 0 1k\\n.end\\n" > "$OUT"\n'
     )
@@ -269,7 +269,7 @@ def test_settings_file_written_by_kicad_is_removed(tmp_path, monkeypatch, hier, 
     """KiCad 10 and later save a .kicad_prl beside the schematic copy they load."""
     body = 'echo "{}" > "${IN%.kicad_sch}.kicad_prl"\n' + ending + FAKE_EXPORT
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, body)))
-    other = hier.parent / ".amp.0badcafe-0.kicadspice-tmp.kicad_prl"  # another export's file, perhaps still running
+    other = hier.parent / ".amp.0badcafe-0.spiceanalyst-tmp.kicad_prl"  # another export's file, perhaps still running
     other.write_text("{}")
     own = hier.with_suffix(".kicad_prl")
     own.write_text("mine")

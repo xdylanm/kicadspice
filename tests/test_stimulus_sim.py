@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.cli import main
-from kicadspice.harness import STIMULUS_FUNCTIONS, render_source
-from kicadspice.ngspice import run_ngspice
-from kicadspice.rawfile import read_raw
+from spiceanalyst.cli import main
+from spiceanalyst.harness import STIMULUS_FUNCTIONS, render_source
+from spiceanalyst.ngspice import run_ngspice
+from spiceanalyst.rawfile import read_raw
 from tests.support import CLK_RAILS, needs_sim
 
 REQUIRED = {

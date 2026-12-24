@@ -5,7 +5,7 @@ from importlib import resources
 
 import pytest
 
-from kicadspice.cli import main
+from spiceanalyst.cli import main
 from tests.mcp_support import copy_assets, make_env
 from tests.support import fake_ngspice, needs_sim, real_ngspice_body, shell_exe
 from tests.test_mcp import DIVIDER, RC
@@ -138,7 +138,7 @@ def test_web_and_mcp_run_with_an_old_ngspice_that_works(root, tmp_path, monkeypa
 
 
 def test_page_shows_the_warning_of_a_result_in_one_banner():
-    app = (resources.files("kicadspice.web") / "static" / "app.js").read_text(encoding="utf-8")
+    app = (resources.files("spiceanalyst.web") / "static" / "app.js").read_text(encoding="utf-8")
     assert '<div v-if="runWarning" class="banner error run-warning" role="status">' in app
     assert '@click="warningDismissed = true">Dismiss' in app
     assert "Object.values(results).find((r) => r.warning)" in app

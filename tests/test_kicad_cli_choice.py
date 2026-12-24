@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import kicad
-from kicadspice.kicad import (
+from spiceanalyst import kicad
+from spiceanalyst.kicad import (
     NOT_FOUND,
     PLUGIN_KICAD_CLI,
     KicadCliError,
@@ -253,7 +253,7 @@ def _counting_cli(directory: Path, version: str, calls: Path, export: str = 'ech
 
 @pytest.fixture
 def nothing_on_path(monkeypatch):
-    """No kicad-cli on PATH for kicadspice (the fakes still find Git for Windows' sh)."""
+    """No kicad-cli on PATH for spiceanalyst (the fakes still find Git for Windows' sh)."""
     which = kicad.shutil.which
     monkeypatch.setattr(kicad.shutil, "which", lambda name, *a, **k: None if name == "kicad-cli" else which(name, *a, **k))
 

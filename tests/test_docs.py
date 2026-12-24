@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["README.md", "CONTRIBUTING.md", "docs/usage.md", "docs/api.md", "docs/design.md",
+DOCS = ["README.md", "compat/kicadspice/README.md", "CONTRIBUTING.md", "docs/usage.md", "docs/api.md", "docs/design.md",
         "docs/developers.md", "kicad_plugin/README.md"]
-GITHUB = "https://github.com/xdylanm/kicadspice/blob/main/"
+GITHUB = "https://github.com/xdylanm/spiceanalyst/blob/main/"
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _LINK = re.compile(r"(?<!\!)\[(?:[^\]]|\][^(])*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -103,8 +103,8 @@ def test_doc_link_resolves(rel, line, target):
 
 
 def test_github_slug_rules():
-    assert github_slug("Opening the UI for a project (`kicadspice ui`)") == \
-        "opening-the-ui-for-a-project-kicadspice-ui"
+    assert github_slug("Opening the UI for a project (`spiceanalyst ui`)") == \
+        "opening-the-ui-for-a-project-spiceanalyst-ui"
     assert github_slug("Agentic Interface (MCP)") == "agentic-interface-mcp"
     assert github_slug("`.param` entries") == "param-entries"
     assert github_slug("Study Configuration and Batch Execution") == \

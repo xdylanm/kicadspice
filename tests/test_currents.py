@@ -8,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from netlistmod import Dialect, Netlist
 
-from kicadspice import cli, currents
-from kicadspice.cli import ConfigError, main, probe_lists, validate_config
-from kicadspice.web import projects
-from kicadspice.web.server import create_app
+from spiceanalyst import cli, currents
+from spiceanalyst.cli import ConfigError, main, probe_lists, validate_config
+from spiceanalyst.web import projects
+from spiceanalyst.web.server import create_app
 from tests.support import ngspice_major_version
 
 ASSETS = Path(__file__).parent / "assets"
@@ -219,8 +219,8 @@ def test_missing_current_vector_fails_the_study(tmp_path):
 
 
 def _raw_for(path: Path, tmp_path: Path):
-    from kicadspice.ngspice import run_ngspice
-    from kicadspice.rawfile import read_raw
+    from spiceanalyst.ngspice import run_ngspice
+    from spiceanalyst.rawfile import read_raw
 
     work = tmp_path / "work"
     work.mkdir()

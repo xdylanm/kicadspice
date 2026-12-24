@@ -1,4 +1,4 @@
-"""The standard workflow, end to end, for each way of running kicadspice and each KiCad version.
+"""The standard workflow, end to end, for each way of running spiceanalyst and each KiCad version.
 
 Each test starts from a clean copy of the opa_ckts project saved by that KiCad version (no netlist, no
 config), exports with the real kicad-cli, runs the same op, tran and ac studies with ngspice, and
@@ -35,7 +35,7 @@ OPA = Path(__file__).parent / "assets" / "opa"
 PLUGIN = Path(__file__).parent.parent / "kicad_plugin" / "plugin.py"
 PROJECT = "opa_ckts.kicad_sch"
 SUMMER, RECTIFIER = "/Inverting Sum/", "/Active Rectifier/"
-CLI = [sys.executable, "-m", "kicadspice.cli"]
+CLI = [sys.executable, "-m", "spiceanalyst.cli"]
 
 CORNER = 1 / (2 * math.pi * 15e3 * 10e-9)  # the summer's low-pass, R7 and C3: 1061 Hz
 GATE = (2e-3, 5e-3)  # whole periods of the 1 kHz sine, after the start
@@ -93,17 +93,17 @@ def project(kicad_cli, tmp_path):
     before = _digests(folder)
     yield folder
     assert _digests(folder) == before
-    assert not [p.name for p in folder.iterdir() if "kicadspice-tmp" in p.name]
+    assert not [p.name for p in folder.iterdir() if "spiceanalyst-tmp" in p.name]
 
 
 @pytest.fixture
 def stop_servers():
-    """Stop the servers that kicadspice started in the background (the registry is private to the test)."""
+    """Stop the servers that spiceanalyst started in the background (the registry is private to the test)."""
     yield
     subprocess.run([*CLI, "ui", "--stop", "--all"], capture_output=True, timeout=60, check=True)
 
 
-# --- kicadspice run ---
+# --- spiceanalyst run ---
 
 
 def _columns(path: str) -> list[list[float]]:
@@ -112,7 +112,7 @@ def _columns(path: str) -> list[list[float]]:
 
 
 def _run_config(config: Path) -> None:
-    """Run ``config`` with ``kicadspice run --export-netlist`` and check the results."""
+    """Run ``config`` with ``spiceanalyst run --export-netlist`` and check the results."""
     result = subprocess.run([*CLI, "run", "--export-netlist", "--json", str(config)], capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stdout + result.stderr
     document = json.loads(result.stdout[result.stdout.index("{") :])
@@ -148,7 +148,7 @@ def test_run_project_with_non_ascii_name(project):
     assert (renamed / "_spice" / f"{NON_ASCII_NAME}.cir").is_file()
 
 
-# --- kicadspice serve, and the plugin's kicadspice ui ---
+# --- spiceanalyst serve, and the plugin's spiceanalyst ui ---
 
 
 def _http(base: str, method: str, path: str, body=None, query=None):
@@ -208,13 +208,13 @@ def test_serve(project):
 def test_ui_from_the_plugin(project, tmp_path, monkeypatch, stop_servers):
     """The plugin's launcher step: only KiCad's answer (the board's project) is faked, and the browser records its URL."""
     # Where pip puts console scripts: beside python in a venv, but in Scripts\ under a Windows install.
-    executable = shutil.which("kicadspice", path=sysconfig.get_path("scripts"))
-    assert executable, "the kicadspice command is not installed for this Python (pip install -e .)"
+    executable = shutil.which("spiceanalyst", path=sysconfig.get_path("scripts"))
+    assert executable, "the spiceanalyst command is not installed for this Python (pip install -e .)"
     opened = tmp_path / "opened.txt"
     browser = tmp_path / "browser.py"
     browser.write_text(f"import sys\nopen({str(opened)!r}, 'w').write(sys.argv[1])\n")
     monkeypatch.setenv("BROWSER", f'"{Path(sys.executable).as_posix()}" "{browser.as_posix()}" %s')
-    spec = importlib.util.spec_from_file_location("kicadspice_plugin", PLUGIN)
+    spec = importlib.util.spec_from_file_location("spiceanalyst_plugin", PLUGIN)
     plugin = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plugin)
 
@@ -224,7 +224,7 @@ def test_ui_from_the_plugin(project, tmp_path, monkeypatch, stop_servers):
     _through_the_web_api(f"{url.scheme}://{url.netloc}")
 
 
-# --- kicadspice mcp ---
+# --- spiceanalyst mcp ---
 
 
 def test_mcp(project, stop_servers):

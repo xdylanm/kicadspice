@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import mcp_results, mcp_server
-from kicadspice.mcp_server import ApiError, ServerLink
+from spiceanalyst import mcp_results, mcp_server
+from spiceanalyst.mcp_server import ApiError, ServerLink
 from tests.mcp_support import call, copy_assets, list_tool_names, make_env
 from tests.support import fake_kicad_cli, symlink_or_skip
 
@@ -673,7 +673,7 @@ def saving_wrapper(client, project, edits):
 def test_conflict_is_retried_and_both_edits_are_kept(root):
     from fastapi.testclient import TestClient
 
-    from kicadspice.web.server import create_app
+    from spiceanalyst.web.server import create_app
 
     with TestClient(create_app(root)) as client:
         wrap = saving_wrapper(client, RC, 1)
@@ -686,7 +686,7 @@ def test_conflict_is_retried_and_both_edits_are_kept(root):
 def test_conflict_gives_up_after_three_attempts(root):
     from fastapi.testclient import TestClient
 
-    from kicadspice.web.server import create_app
+    from spiceanalyst.web.server import create_app
 
     with TestClient(create_app(root)) as client:
         env = make_env_with_client(root, client, saving_wrapper(client, RC, 99))
@@ -704,7 +704,7 @@ def make_env_with_client(root, client, wrap):
 def _with_app(root):
     from fastapi.testclient import TestClient
 
-    from kicadspice.web.server import create_app
+    from spiceanalyst.web.server import create_app
 
     return TestClient(create_app(root))
 
@@ -1050,7 +1050,7 @@ def test_unknown_study_is_checked_before_the_run_starts(env):
 
 
 def test_server_that_cannot_start_is_a_tool_error(tmp_path, monkeypatch):
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     monkeypatch.setattr(launcher, "live_servers", lambda: {})
 
@@ -1064,7 +1064,7 @@ def test_server_that_cannot_start_is_a_tool_error(tmp_path, monkeypatch):
 
 
 def test_a_cached_port_is_dropped_when_another_root_answers(tmp_path, monkeypatch):
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     ports = []
 
@@ -1138,7 +1138,7 @@ def test_data_dir_is_canonical_and_confined(tmp_path):
 
 def test_export_netlist_that_cannot_replace_fails_with_the_description(root, tmp_path, monkeypatch):
     """A netlist held open elsewhere fails the tool with the one line naming it, not the temporary file (#154)."""
-    from kicadspice import oserrors
+    from spiceanalyst import oserrors
 
     class Denied(PermissionError):
         winerror = 5
@@ -1155,4 +1155,4 @@ def test_export_netlist_that_cannot_replace_fails_with_the_description(root, tmp
     netlist = (root / DIVIDER).parent.resolve() / "_spice" / "basic_R_divider.cir"
     assert error
     assert message.endswith(f"Cannot write {netlist}: it is open in another program; close it there and run again.")
-    assert ".kicadspice-tmp" not in message
+    assert ".spiceanalyst-tmp" not in message

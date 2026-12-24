@@ -1,6 +1,6 @@
 # HTTP API
 
-Served by `kicadspice serve` under `/api` (interactive docs at `/api/docs`).
+Served by `spiceanalyst serve` under `/api` (interactive docs at `/api/docs`).
 The server only answers requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]` (any port), and
 refuses a request other than `GET`/`HEAD`/`OPTIONS` whose `Origin` is not its own (`http://` + the
 `Host`); requests without an `Origin`, as local tools send them, are accepted. This keeps pages on
@@ -23,7 +23,7 @@ invalid or failing stimulus preview (or a `width` out of range).
 | `GET /api/projects/netlist?path=&sheet=` | `{"available": true, "nets", "components", "currents", "models", "params", "param_defs", "values"}` or `{"available": false, "reason"}` |
 | `GET /api/projects/netlist/status?path=&sheet=` | `{"status": "missing"\|"stale"\|"current", "netlist", "kicad_cli": {"available", "version"\|"reason", "checking"?}, "problem"?, "legacy"?}` (below) |
 | `POST /api/projects/netlist/export` `{"path", "sheet"?}` | the same status object after exporting with kicad-cli; `422 {"error"}` when the export fails, `503` when kicad-cli is not found or is older than 9.0. A successful export records kicad-cli as available |
-| `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` (optional `X-Kicadspice-Page` header, below) | `op`: one study result as printed by `kicadspice run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `kicadspice run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running. Any of these responses also has a `warning` when ngspice is older than 47 |
+| `POST /api/projects/run` `{"path", "study_id", "force"?, "nominal"?}` (optional `X-Spiceanalyst-Page` header, below) | `op`: one study result as printed by `spiceanalyst run --json`, `{"id", "name", "status", "probes" \| "error"}`. `tran`/`ac`: a run summary (below) or `{"id", "name", "status": "error", "error"}`. A study with an enabled sweep axis starts its sweep in the background and returns at once (below), unless `nominal` is true: it then runs once with its `parameters`, as `spiceanalyst run` without `--sweep` does. More than 100 points need `force`, as `--force-sweep` does; `409` while the study is still running. Any of these responses also has a `warning` when ngspice is older than 47 |
 | `GET /api/projects/results?path=` | `{"results": {<study id>: {"result", "study", "run_id", "state"?}}}`: each study's latest result the server still holds (below) |
 | `GET /api/events?page=<id>` | server-sent events for an open page (live updates, below) |
 | `PUT /api/pages/{page_id}` `{"project", "version", "unsaved"}` | records the project, config version and unsaved-edits flag of an open page; `DELETE /api/pages/{page_id}` (or `POST …/close`) forgets it |
@@ -46,7 +46,7 @@ invalid or failing stimulus preview (or a `width` out of range).
 `stale` means the schematic, or a sub-sheet it references, is newer than the
 netlist. The project's schematic is the config's `project` when the config names
 one, otherwise `path`; a schematic outside the root is refused. `netlist` is
-the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). `legacy` is present only when `status` is `missing` and an old netlist of the same name exists beside the schematic: its path relative to the root (netlists used to live there; kicadspice never reads it). `kicad_cli` is
+the netlist's path relative to the root (`<project folder>/_spice/<name>.cir`). `legacy` is present only when `status` is `missing` and an old netlist of the same name exists beside the schematic: its path relative to the root (netlists used to live there; spiceanalyst never reads it). `kicad_cli` is
 `{"available": true, "version"}`, `{"available": false, "reason"}` when kicad-cli can't be found or run, is older than 9.0 (or
 `kicad-cli version` fails), or `{"available": false, "checking": true, "reason"}` while the server's background
 `kicad-cli version` check (20 s timeout) has not answered yet or timed out; an export is not held back by
@@ -110,7 +110,7 @@ are lost when the server stops) and returns a summary:
 ```
 
 **Sweeps.** Running a study with an enabled sweep axis starts a background run of
-every point, one at a time, as `kicadspice run --sweep` would. The study as saved
+every point, one at a time, as `spiceanalyst run --sweep` would. The study as saved
 when the run starts is used throughout. The response:
 
 ```json
@@ -217,7 +217,7 @@ data: {"project": "amp/amp.kicad_sch", "study": "bode", "run_id": "7d01…", "or
 - `result`: a run through the server kept a new latest result for a study of
   that project (for a sweep, at its start). Read it with
   `GET /api/projects/results`; `run_id` is the entry's.
-- `origin` is the page that caused the event (from its `X-Kicadspice-Page`
+- `origin` is the page that caused the event (from its `X-Spiceanalyst-Page`
   header on the save or run request), or `null` for any other client, such as
   the MCP server. A page is never sent events for its own requests.
 
@@ -264,7 +264,7 @@ or `no_answer`. With no page showing the project, `pages` is empty unless
 open pages what they show and answers `{"pages": [{"page_id", "project",
 "connected", "status", "view"}]}`; a background page has `connected` false and
 `view` null. Pages answer with `POST /api/ui/replies/{id}` (header
-`X-Kicadspice-Page`; `404` for an unknown request or a page it was not sent to).
+`X-Spiceanalyst-Page`; `404` for an unknown request or a page it was not sent to).
 
 The stream carries two more events: `action` (`{"id", "project", "action",
 "study", "tile", "params"}`) and `state` (`{"id"}`), sent right after `hello`
@@ -323,7 +323,7 @@ is always `[]`. Nothing is written.
 `csv` streams the samples with `t0 <= time <= t1` (default: the whole run) as
 `text/csv` with a `time,<probe>` header, the same format and file name
 (`Content-Disposition: attachment; filename="<kebab-name>_<type>_<probe>.csv"`, unsafe
-probe characters replaced by `_`; the study name as it was when the study ran) as `kicadspice run`. A window with no samples gives
+probe characters replaced by `_`; the study name as it was when the study ran) as `spiceanalyst run`. A window with no samples gives
 only the header. Nothing is written on the server. Repeat `probe` for several
 columns, in order; `kind` is given once for all of them or once per probe (any
 other count is a `400`). The file name then joins the probes with `_`:
@@ -369,7 +369,7 @@ are interpolated linearly in log10(f) (`scale` `log`, the default) or in f
 `csv` takes `f0` and `f1` (default: the whole sweep) and writes the raw complex
 response, never converted or unwrapped. The header is
 `frequency,<probe>_re,<probe>_im` with two columns per probe, and the file is
-named as for `kicadspice run`: `?probe=/in&probe=/out&f0=100&f1=1000` gives
+named as for `spiceanalyst run`: `?probe=/in&probe=/out&f0=100&f1=1000` gives
 `frequency,/in_re,/in_im,/out_re,/out_im` in `bode_ac__in__out.csv`.
 
 `stimulus/functions` lists each function in SPICE order, as the UI's editor

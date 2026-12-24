@@ -8,7 +8,7 @@ import httpx
 import pytest
 from mcp import Client
 
-from kicadspice import launcher, mcp_server, ui_actions
+from spiceanalyst import launcher, mcp_server, ui_actions
 from tests.mcp_support import call
 from tests.test_web_events import DIVIDER, RC, LiveServer, root  # noqa: F401
 from tests.test_web_ui_actions import FakePage

@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from kicadspice import cli
-from kicadspice.web import projects
-from kicadspice.web.server import create_app
+from spiceanalyst import cli
+from spiceanalyst.web import projects
+from spiceanalyst.web.server import create_app
 from tests.support import needs_sim, run_node, symlink_or_skip
 
 ASSETS = Path(__file__).parent / "assets"
@@ -667,7 +667,7 @@ def test_serve_binds_loopback_only(root, monkeypatch, capsys):
 def test_serve_ends_quietly_on_ctrl_c(root, monkeypatch, capsys):
     import uvicorn
 
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     def interrupted(self):
         raise KeyboardInterrupt
@@ -686,7 +686,7 @@ def test_run_does_not_import_web_dependencies():
     import subprocess
     import sys
 
-    code = "import sys, kicadspice.cli; sys.exit(1 if 'uvicorn' in sys.modules or 'fastapi' in sys.modules else 0)"
+    code = "import sys, spiceanalyst.cli; sys.exit(1 if 'uvicorn' in sys.modules or 'fastapi' in sys.modules else 0)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
@@ -821,7 +821,7 @@ def test_serve_refuses_scratch_inside_root(root, monkeypatch, capsys):
     monkeypatch.setattr(tempfile, "tempdir", str(root))
     assert cli.main(["serve", "--root", str(root)]) == 1
     assert "inside the project root" in capsys.readouterr().err
-    assert not list(root.glob("kicadspice-*"))
+    assert not list(root.glob("spiceanalyst-*"))
 
 
 # --- measurements and CSV export -----------------------------------------------------------
@@ -838,7 +838,7 @@ def stored(client, run_id: str, probe: str = "/Vout"):
 
 @needs_ngspice
 def test_measure_values_and_gate(root):
-    from kicadspice.measure import gate_stats, value_at
+    from spiceanalyst.measure import gate_stats, value_at
 
     before = snapshot(root)
     with TestClient(create_app(root)) as client:
@@ -1048,14 +1048,14 @@ def test_stimulus_preview_params_must_be_names_to_text(client):
     used = {"type": "SIN", "params": {"vo": "{m}", "va": 1}}
     newline = client.post("/api/stimulus/preview", json={"stimulus": used, "params": {"m": "1\n2"}})
     assert newline.status_code == 422 and "'m'" in newline.json()["error"]
-    reserved = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": "{kicadspice_preview_w}", "va": 1}}})
-    assert reserved.status_code == 422 and "kicadspice_preview_w" in reserved.json()["error"]
+    reserved = client.post("/api/stimulus/preview", json={"stimulus": {"type": "SIN", "params": {"vo": "{spiceanalyst_preview_w}", "va": 1}}})
+    assert reserved.status_code == 422 and "spiceanalyst_preview_w" in reserved.json()["error"]
 
 
 @needs_sim
 def test_stimulus_preview_ignores_unused_bad_params(client):
     stimulus = {"type": "SIN", "params": {"vo": 0, "va": 1}}
-    unused = client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": {"kicadspice_preview_w": "1", "a.b": "x", "m": "1\n2"}})
+    unused = client.post("/api/stimulus/preview", json={"stimulus": stimulus, "params": {"spiceanalyst_preview_w": "1", "a.b": "x", "m": "1\n2"}})
     assert unused.status_code == 200
 
 
@@ -1088,7 +1088,7 @@ def test_save_round_trips_simulator_settings(root):
 
 @needs_sim
 def test_run_uses_saved_simulator_settings(root, monkeypatch):
-    import kicadspice.cli as cli_module
+    import spiceanalyst.cli as cli_module
 
     seen = []
     real = cli_module.run_ngspice
@@ -1204,7 +1204,7 @@ def _slow_cli_client(root, tmp_path, monkeypatch, delay, calls=None):
     from tests.support import fake_kicad_cli
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path, calls=calls, version_delay=delay)))
-    monkeypatch.setattr("kicadspice.web.server.KICAD_CLI_GRACE", 0.1)
+    monkeypatch.setattr("spiceanalyst.web.server.KICAD_CLI_GRACE", 0.1)
     return TestClient(create_app(root))
 
 
@@ -1238,7 +1238,7 @@ def test_slow_kicad_cli_reports_checking_then_available(root, tmp_path, monkeypa
 
 def test_kicad_cli_version_timeout_is_checked_again(root, tmp_path, monkeypatch):
     calls = tmp_path / "calls.txt"
-    monkeypatch.setattr("kicadspice.kicad.VERSION_TIMEOUT", 0.3)
+    monkeypatch.setattr("spiceanalyst.kicad.VERSION_TIMEOUT", 0.3)
     client = _slow_cli_client(root, tmp_path, monkeypatch, 2, calls)
     assert _cli_status(client)["checking"] is True
     # Each request after a timed-out check starts a new one; the answer stays "checking", never unavailable.
@@ -1298,7 +1298,7 @@ def test_css_src_inputs_reset_to_field_typography():
     import re
     from importlib import resources
 
-    css = (resources.files("kicadspice.web") / "static" / "app.css").read_text()
+    css = (resources.files("spiceanalyst.web") / "static" / "app.css").read_text()
     rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
     reset = [body for sel, body in rules if ".analysis .src input:not([type=\"checkbox\"])" in sel and "font-size" in body]
     assert reset, "missing .src text-input reset rule"
@@ -1325,7 +1325,7 @@ SPEC_ICONS = [
 
 def _static(name):
     from importlib import resources
-    return (resources.files("kicadspice.web") / "static" / name).read_text()
+    return (resources.files("spiceanalyst.web") / "static" / name).read_text()
 
 
 def _icon_paths():
@@ -1362,7 +1362,7 @@ def test_old_glyphs_and_inline_svg_are_gone():
 
 def test_version_txt_credits_every_icon():
     from importlib import resources
-    text = (resources.files("kicadspice.web") / "static" / "vendor" / "VERSION.txt").read_text()
+    text = (resources.files("spiceanalyst.web") / "static" / "vendor" / "VERSION.txt").read_text()
     listed = text.split("paths in icons.js:")[1].splitlines()[0]
     assert {n.strip() for n in listed.split(",")} == set(SPEC_ICONS) == set(_icon_paths())
 
@@ -1630,7 +1630,7 @@ def test_config_sections_order_and_title_bars():
 
 def test_collapsed_sections_are_remembered_per_browser():
     app = _static("app.js")
-    assert 'const SECTIONS_KEY = "kicadspice:sections";' in app
+    assert 'const SECTIONS_KEY = "spiceanalyst:sections";' in app
     assert "saveJSON(SECTIONS_KEY" in app and "filter((id) => SECTION_IDS.includes(id))" in app
     # copying expands the section it copies into
     assert "function copyInto(id, copy, studyId) { collapsedSections.delete(id); focusedSource.value = null; copy(studyId); }" in app
@@ -1981,10 +1981,10 @@ def test_project_file_symlinked_from_outside_does_not_qualify(root, tmp_path):
 
 
 def test_temporary_copy_with_project_file_not_listed(hier_root):
-    copy = hier_root / "hier" / ".hier.abc-0.kicadspice-tmp.kicad_sch"
+    copy = hier_root / "hier" / ".hier.abc-0.spiceanalyst-tmp.kicad_sch"
     shutil.copy(hier_root / HIER, copy)
     shutil.copy(hier_root / "hier" / "hier.kicad_pro", copy.with_suffix(".kicad_pro"))
-    assert not [p for p in listed(hier_root) if "kicadspice-tmp" in p]
+    assert not [p for p in listed(hier_root) if "spiceanalyst-tmp" in p]
 
 
 def test_unlisted_sub_sheet_still_opens(hier_root, client):
@@ -2069,13 +2069,13 @@ def test_export_of_unknown_sheet_fails(hier_root, tmp_path, monkeypatch):
 
 
 def test_temporary_copies_not_listed(hier_root, client):
-    (hier_root / "hier" / ".amp.abcd-0.kicadspice-tmp.kicad_sch").write_text("(kicad_sch)")
+    (hier_root / "hier" / ".amp.abcd-0.spiceanalyst-tmp.kicad_sch").write_text("(kicad_sch)")
     paths = [p["path"] for p in client.get("/api/projects").json()]
-    assert HIER in paths and not any("kicadspice-tmp" in p for p in paths)
+    assert HIER in paths and not any("spiceanalyst-tmp" in p for p in paths)
 
 
 def test_run_uses_the_study_sheet(hier_root, client, monkeypatch):
-    from kicadspice.web import projects
+    from spiceanalyst.web import projects
 
     seen = []
     monkeypatch.setattr(
@@ -2130,7 +2130,7 @@ def test_run_study_without_sweep_has_no_notice(root):
 
 @needs_node
 def test_sweep_edited_in_ui_round_trips(client, root, tmp_path):
-    """A sweep built with the editor's own edits saves through the API, and kicadspice run accepts it."""
+    """A sweep built with the editor's own edits saves through the API, and spiceanalyst run accepts it."""
     loaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()
     study = loaded["config"]["studies"][0]
     study["parameters"] = [{"ref": "R1", "value": "1k"}, {"ref": "R2", "value": "1k"}, {"param": "gain", "value": "2"}]
@@ -2161,7 +2161,7 @@ def test_sweep_edited_in_ui_round_trips(client, root, tmp_path):
     ]
     reloaded = client.get("/api/projects/config", params={"path": DIVIDER}).json()["config"]
     cli.validate_config(reloaded)
-    from kicadspice import sweep
+    from spiceanalyst import sweep
 
     assert sweep.point_count(written) == 3
     assert sweep.sweep_targets(written) == written[0]["targets"]
@@ -2177,7 +2177,7 @@ def test_sweep_range_error_comes_back_from_save(client, root):
 
 # --- plot colour tokens: CSS and the PNG-export copy in plot.js ---
 
-STATIC = Path(__file__).parent.parent / "src" / "kicadspice" / "web" / "static"
+STATIC = Path(__file__).parent.parent / "src" / "spiceanalyst" / "web" / "static"
 
 
 def _light_css_tokens():
@@ -2313,7 +2313,7 @@ def test_netlist_export_that_cannot_replace_names_the_netlist(root, tmp_path, mo
     """A netlist held open elsewhere gives the one-line description, which MCP's export_netlist relays (#154)."""
     import os
 
-    from kicadspice import oserrors
+    from spiceanalyst import oserrors
     from tests.support import fake_kicad_cli
 
     class Denied(PermissionError):
@@ -2335,4 +2335,4 @@ def test_netlist_export_that_cannot_replace_names_the_netlist(root, tmp_path, mo
         f"Cannot write {netlist.resolve()}: it is open in another program; close it there and run again."
     )
     assert netlist.read_bytes() == before
-    assert not any(".kicadspice-tmp" in p.name for p in netlist.parent.iterdir())
+    assert not any(".spiceanalyst-tmp" in p.name for p in netlist.parent.iterdir())

@@ -11,7 +11,7 @@ import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from kicadspice.oserrors import describe_temporary_error
+from spiceanalyst.oserrors import describe_temporary_error
 
 # On Windows, don't let a console child open a console window of its own when the server has none.
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0

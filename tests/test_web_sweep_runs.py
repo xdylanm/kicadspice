@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from kicadspice import cli, sweep
-from kicadspice.web import runs
+from spiceanalyst import cli, sweep
+from spiceanalyst.web import runs
 
 
 def _study(kind="tran", values=(1, 2, 3), **extra):
@@ -187,8 +187,8 @@ from pathlib import Path  # noqa: E402
 import pyarrow.parquet as pq  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kicadspice.web import projects  # noqa: E402
-from kicadspice.web.server import create_app  # noqa: E402
+from spiceanalyst.web import projects  # noqa: E402
+from spiceanalyst.web.server import create_app  # noqa: E402
 from tests.support import needs_sim, run_node  # noqa: E402
 
 ASSETS = Path(__file__).parent / "assets"
@@ -268,7 +268,7 @@ def test_op_sweep_runs_in_background(client, root, tmp_path):
     assert 'filename="dc-analysis_op.parquet"' in files["parquet"].headers["content-disposition"]
     downloaded = tmp_path / "ui.parquet"
     downloaded.write_bytes(files["parquet"].content)
-    from kicadspice.cli import main
+    from spiceanalyst.cli import main
 
     assert main(["run", str(root / DIVIDER.replace(".kicad_sch", ".json")), "--sweep",
                  "--output-dir", str(tmp_path / "cli")]) == 0
@@ -316,7 +316,7 @@ def test_nominal_runs_a_swept_study_once(client, root):
 
 def test_nominal_ignores_the_point_limit(client, root, monkeypatch):
     _set_study(root, DIVIDER, "op", sweep=BIG)
-    monkeypatch.setattr("kicadspice.web.projects.run_study", lambda *a, **k: {"id": "op", "status": "ok"})
+    monkeypatch.setattr("spiceanalyst.web.projects.run_study", lambda *a, **k: {"id": "op", "status": "ok"})
     response = client.post("/api/projects/run", json={"path": DIVIDER, "study_id": "op", "nominal": True})
     assert response.status_code == 200 and response.json()["status"] == "ok"
 

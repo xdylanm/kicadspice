@@ -2,8 +2,8 @@
 
 import pytest
 
-from kicadspice.harness import STIMULUS_FUNCTIONS, render_source
-from kicadspice.preview import PreviewError, preview_netlist, preview_stimulus
+from spiceanalyst.harness import STIMULUS_FUNCTIONS, render_source
+from spiceanalyst.preview import PreviewError, preview_netlist, preview_stimulus
 from tests.support import needs_sim
 
 PULSE = {"type": "PULSE", "params": {"v1": 0, "v2": 5, "td": "1u", "tr": "10n", "tf": "10n", "pw": "2u", "per": "5u"}}
@@ -22,8 +22,8 @@ MINIMAL = {
 def test_netlist_writes_assumed_defaults_and_window():
     text = preview_netlist({"type": "SIN", "params": {"vo": 0, "va": 1}})
     assert "Vpreview n 0 DC 0 SIN(0 1 1k)" in text
-    assert ".param kicadspice_preview_w={kicadspice_preview_td + 1/kicadspice_preview_f}" in text
-    assert ".tran {kicadspice_preview_ks} {kicadspice_preview_kw} 0 {kicadspice_preview_ks}" in text
+    assert ".param spiceanalyst_preview_w={spiceanalyst_preview_td + 1/spiceanalyst_preview_f}" in text
+    assert ".tran {spiceanalyst_preview_ks} {spiceanalyst_preview_kw} 0 {spiceanalyst_preview_ks}" in text
 
 
 def test_assumed_defaults_stay_out_of_the_harness():
@@ -91,7 +91,7 @@ def test_simulator_error_is_a_preview_error(tmp_path):
 
 @needs_sim
 def test_preview_ignores_home_init_file(tmp_path, monkeypatch):
-    import kicadspice.preview as preview_module
+    import spiceanalyst.preview as preview_module
 
     home = tmp_path / "home"
     home.mkdir()
@@ -137,7 +137,7 @@ def test_netlist_follows_dc():
 
 
 def test_unused_bad_entries_are_ignored():
-    params = {"kicadspice_preview_w": "1", "a.b": "1", "a b": "1", "multi": "1\n.end", "": "1", "offset": "1"}
+    params = {"spiceanalyst_preview_w": "1", "a.b": "1", "a b": "1", "multi": "1\n.end", "": "1", "offset": "1"}
     text = preview_netlist(OFFSET_SINE, 0, params)
     assert ".param offset=1" in text and "a.b" not in text and ".end\n.end" not in text
 
@@ -146,13 +146,13 @@ def test_used_reserved_names_and_newlines_are_rejected(tmp_path):
     with pytest.raises(PreviewError, match="newline|one line"):
         preview_netlist(OFFSET_SINE, 0, {"offset": "1\n.end"})
     for stimulus, dc in (
-        ({"type": "SIN", "params": {"vo": "{KicadSpice_Preview_w}", "va": 1}}, 0),
-        ({"type": "SIN", "params": {"vo": 0, "va": 1}}, "{kicadspice_preview_w}"),
+        ({"type": "SIN", "params": {"vo": "{SpiceAnalyst_Preview_w}", "va": 1}}, 0),
+        ({"type": "SIN", "params": {"vo": 0, "va": 1}}, "{spiceanalyst_preview_w}"),
     ):
-        with pytest.raises(PreviewError, match="kicadspice_preview_"):
+        with pytest.raises(PreviewError, match="spiceanalyst_preview_"):
             preview_netlist(stimulus, dc, {})
-    with pytest.raises(PreviewError, match="kicadspice_preview_x"):
-        preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{kicadspice_preview_x}"})
+    with pytest.raises(PreviewError, match="spiceanalyst_preview_x"):
+        preview_stimulus(tmp_path, OFFSET_SINE, params={"offset": "{spiceanalyst_preview_x}"})
 
 
 def test_number_suffixes_and_keywords_are_not_uses():

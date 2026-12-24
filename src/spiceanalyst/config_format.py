@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 CONFIG_FORMAT = 1
-SCHEMA_URL_PREFIX = "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v"
+SCHEMA_URL_PREFIX = "https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v"
 SCHEMA_URL_SUFFIX = ".schema.json"
 SCHEMA_FILE = f"config-v{CONFIG_FORMAT}{SCHEMA_URL_SUFFIX}"  # in the package's schemas/ folder
 
@@ -37,14 +37,14 @@ def schema_url(fmt: int = CONFIG_FORMAT) -> str:
 
 
 def is_own_schema_url(url: Any) -> bool:
-    """True when ``url`` is kicadspice's schema URL for some format."""
+    """True when ``url`` is spiceanalyst's schema URL for some format."""
     if not isinstance(url, str) or not url.startswith(SCHEMA_URL_PREFIX) or not url.endswith(SCHEMA_URL_SUFFIX):
         return False
     return url[len(SCHEMA_URL_PREFIX) : -len(SCHEMA_URL_SUFFIX)].isdigit()
 
 
 def check_format_version(data: dict[str, Any]) -> None:
-    """Refuse a config whose ``format_version`` is invalid or newer than this kicadspice supports."""
+    """Refuse a config whose ``format_version`` is invalid or newer than this spiceanalyst supports."""
     if "format_version" not in data:
         return
     value = data["format_version"]
@@ -54,8 +54,8 @@ def check_format_version(data: dict[str, Any]) -> None:
         )
     if value > CONFIG_FORMAT:
         raise ConfigError(
-            f"Config is format {value}, but this kicadspice supports up to format {CONFIG_FORMAT}; "
-            "update kicadspice to use it."
+            f"Config is format {value}, but this spiceanalyst supports up to format {CONFIG_FORMAT}; "
+            "update spiceanalyst to use it."
         )
 
 

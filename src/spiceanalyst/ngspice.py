@@ -9,7 +9,7 @@ import sys
 import threading
 from pathlib import Path
 
-from kicadspice.processes import TemporaryOutputError, run_program
+from spiceanalyst.processes import TemporaryOutputError, run_program
 
 MIN_NGSPICE_VERSION = 47
 VERSION_TIMEOUT = 10.0
@@ -51,7 +51,7 @@ _VERSIONS_LOCK = threading.Lock()
 
 
 def ngspice_major_version() -> int | None:
-    """Major version of the ngspice that kicadspice runs; None if missing or unreadable.
+    """Major version of the ngspice that spiceanalyst runs; None if missing or unreadable.
 
     Remembered by path, modification time and size for this process, a check that times out included.
     """
@@ -81,12 +81,12 @@ def _run_version(executable: str) -> int | None:
 
 
 def old_ngspice_warning() -> str | None:
-    """A warning when the ngspice that kicadspice runs is known to be below the minimum version, else None."""
+    """A warning when the ngspice that spiceanalyst runs is known to be below the minimum version, else None."""
     major = ngspice_major_version()
     if major is None or major >= MIN_NGSPICE_VERSION:
         return None
     return (
-        f"ngspice {major} ({find_ngspice()}) is older than {MIN_NGSPICE_VERSION}, the minimum version for kicadspice; "
+        f"ngspice {major} ({find_ngspice()}) is older than {MIN_NGSPICE_VERSION}, the minimum version for spiceanalyst; "
         "some studies may fail."
     )
 
@@ -157,7 +157,7 @@ def _start_failure(error: OSError, cwd: Path) -> str:
     return f"ngspice could not be started: {error}"
 
 
-INIT_HEADER = "* written by kicadspice: ngspice reads only this init file for the run\n"
+INIT_HEADER = "* written by spiceanalyst: ngspice reads only this init file for the run\n"
 
 
 def run_ngspice(

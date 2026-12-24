@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.ngspice import parse_ngspice_major
+from spiceanalyst.ngspice import parse_ngspice_major
 from tests import support
 
 LIB = Path("/lib/dir/jellybean.lib")

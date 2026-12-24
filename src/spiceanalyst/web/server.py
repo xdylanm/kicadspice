@@ -17,18 +17,18 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from kicadspice import ui_actions
-from kicadspice.harness import netlistmod_ready, stimulus_functions_json
-from kicadspice.kicad import kicad_cli_info
-from kicadspice.preview import PreviewError, preview_stimulus
-from kicadspice.simulator import compatibility_json
-from kicadspice.web import events, projects, runs
-from kicadspice.web.cli_status import KicadCliMonitor
+from spiceanalyst import ui_actions
+from spiceanalyst.harness import netlistmod_ready, stimulus_functions_json
+from spiceanalyst.kicad import kicad_cli_info
+from spiceanalyst.preview import PreviewError, preview_stimulus
+from spiceanalyst.simulator import compatibility_json
+from spiceanalyst.web import events, projects, runs
+from spiceanalyst.web.cli_status import KicadCliMonitor
 
 STATIC_DIR = Path(__file__).parent / "static"
 KICAD_CLI_TTL = 60.0  # seconds between kicad-cli availability checks
 KICAD_CLI_GRACE = 1.0  # how long a status request waits for a check while nothing is known yet
-# A sweep's data files, as `kicadspice run --sweep` writes them, and their media types.
+# A sweep's data files, as `spiceanalyst run --sweep` writes them, and their media types.
 SWEEP_FILES = {"parquet": "application/vnd.apache.parquet", "sidecar": "application/json", "csv": "text/csv"}
 
 
@@ -52,7 +52,7 @@ class LocalOnlyMiddleware:
 
     Every request must name a loopback host (``ALLOWED_HOSTS``); a request that can change state and
     carries an ``Origin`` must come from the server's own origin, ``http://`` + its Host. Clients that
-    send no ``Origin`` (the launcher, ``kicadspice mcp``, curl) are not refused for it.
+    send no ``Origin`` (the launcher, ``spiceanalyst mcp``, curl) are not refused for it.
     """
 
     def __init__(self, app: Any) -> None:
@@ -65,13 +65,13 @@ class LocalOnlyMiddleware:
             problem = None
             if _host_name(host) not in ALLOWED_HOSTS:
                 problem = (
-                    f"This kicadspice server only answers requests for 127.0.0.1, localhost or [::1], "
+                    f"This spiceanalyst server only answers requests for 127.0.0.1, localhost or [::1], "
                     f"not {host or 'a request without a Host header'!r}."
                 )
             elif scope["method"] not in SAFE_METHODS:
                 origin = headers.get("origin")
                 if origin is not None and origin.strip().lower() != f"http://{host.strip().lower()}":
-                    problem = f"Requests from {origin!r} may not change anything on this kicadspice server."
+                    problem = f"Requests from {origin!r} may not change anything on this spiceanalyst server."
             if problem is not None:
                 await JSONResponse({"error": problem}, status_code=403)(scope, receive, send)
                 return
@@ -126,7 +126,7 @@ STREAM_POLL = 0.5  # how often a stream looks for shutdown and disconnects
 
 
 def _page_header(value: str | None) -> str | None:
-    """The page named by ``X-Kicadspice-Page``, or None when absent or malformed."""
+    """The page named by ``X-Spiceanalyst-Page``, or None when absent or malformed."""
     return value if events.valid_page_id(value) else None
 
 
@@ -278,7 +278,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
             hub.close()
             store.close()
 
-    app = FastAPI(title="kicadspice", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app = FastAPI(title="spiceanalyst", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
     app.state.runs = store
     app.state.kicad_cli = cli_monitor
     app.add_middleware(LocalOnlyMiddleware)
@@ -310,12 +310,12 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     @app.post("/api/shutdown")
     def shutdown(request: Request) -> Any:
-        given = request.headers.get("x-kicadspice-token", "")
+        given = request.headers.get("x-spiceanalyst-token", "")
         if not stop_token or not hmac.compare_digest(given.encode(), stop_token.encode()):
             return JSONResponse({"error": "A valid stop token is required."}, status_code=403)
         server = getattr(app.state, "server", None)
         if server is None:
-            return JSONResponse({"error": "This app is not running under `kicadspice serve`."}, status_code=409)
+            return JSONResponse({"error": "This app is not running under `spiceanalyst serve`."}, status_code=409)
         server.should_exit = True
         return {"status": "stopping"}
 
@@ -333,7 +333,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     @app.put("/api/projects/config", dependencies=[Depends(netlistmod_ready)])
     def put_config(
-        path: str, body: SaveBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")
+        path: str, body: SaveBody, page: str | None = Header(default=None, alias="X-Spiceanalyst-Page")
     ) -> dict[str, Any]:
         with hub.saving():
             saved = projects.save_project_config(root, path, body.config, body.version, body.overwrite)
@@ -369,7 +369,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         return projects.netlist_status_info(root, body.path, cli_monitor.status(), body.sheet)
 
     @app.post("/api/projects/run", dependencies=[Depends(netlistmod_ready)])
-    def run(body: RunBody, page: str | None = Header(default=None, alias="X-Kicadspice-Page")) -> dict[str, Any]:
+    def run(body: RunBody, page: str | None = Header(default=None, alias="X-Spiceanalyst-Page")) -> dict[str, Any]:
         response = projects.run_project_study(root, body.path, body.study_id, store, body.force, body.nominal)
         key = (projects.project_key(root, body.path), body.study_id)
         run_id = store.result_id(key)
@@ -458,7 +458,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
 
     @app.post("/api/ui/replies/{request_id}")
     async def ui_reply(request_id: str, request: Request,
-                       page: str | None = Header(default=None, alias="X-Kicadspice-Page")) -> dict[str, str]:
+                       page: str | None = Header(default=None, alias="X-Spiceanalyst-Page")) -> dict[str, str]:
         raw = await request.body()
         page_id = _page_header(page)
         try:
@@ -466,7 +466,7 @@ def create_app(root: Path, stop_token: str | None = None) -> FastAPI:
         except ValueError:
             body = None
         if page_id is None or not isinstance(body, dict) or not isinstance(body.get("status"), str):
-            raise projects.BadRequest("A reply needs the X-Kicadspice-Page header and a JSON body with a status.")
+            raise projects.BadRequest("A reply needs the X-Spiceanalyst-Page header and a JSON body with a status.")
         if body["status"] not in REPLY_STATUSES:
             raise projects.BadRequest(f"A reply's status must be one of {', '.join(REPLY_STATUSES)}.")
         if not hub.reply(request_id, page_id, body):

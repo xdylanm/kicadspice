@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from netlistmod import Dialect, Netlist
 
-from kicadspice.kicad import (
+from spiceanalyst.kicad import (
     CHECKING,
     TEMP_SUFFIX,
     VERSION_TIMEOUT,
@@ -398,7 +398,7 @@ class _Denied(PermissionError):
 
 def _held_netlist(monkeypatch, cause: str):
     """Make the final replace fail as it does for a netlist held open, with the description giving ``cause``."""
-    from kicadspice import oserrors
+    from spiceanalyst import oserrors
 
     def refuse(source, target):
         raise _Denied(13, "Access is denied", str(source), None, str(target))
@@ -489,7 +489,7 @@ def test_netlist_held_open_by_another_program(tmp_path, monkeypatch, capsys, pro
     import _winapi
     import json
 
-    from kicadspice.cli import main
+    from spiceanalyst.cli import main
 
     monkeypatch.setenv("KICAD_CLI", str(fake_kicad_cli(tmp_path)))
     target = _netlist(project)
