@@ -59,7 +59,7 @@ Each run SHALL add one `.options` line holding every option to the simulated cop
 - **THEN** validation fails with a message naming `simulator.options.reltol`, and no study runs
 
 ### Requirement: Runs are isolated from personal init files
-Every ngspice run that kicadspice starts SHALL read init settings only from the config's `simulator` object. This includes op, tran and ac studies from `kicadspice run` and the web UI, and the web UI's stimulus preview. A `.spiceinit` in the user's home directory, in a directory named by `SPICE_USERINIT_DIR`, or beside the project's schematic or netlist SHALL NOT affect the run.
+Every ngspice run that spiceanalyst starts SHALL read init settings only from the config's `simulator` object. This includes op, tran and ac studies from `spiceanalyst run` and the web UI, and the web UI's stimulus preview. A `.spiceinit` in the user's home directory, in a directory named by `SPICE_USERINIT_DIR`, or beside the project's schematic or netlist SHALL NOT affect the run.
 
 #### Scenario: Home init file ignored
 - **WHEN** `~/.spiceinit` sets `set ngbehavior=lt` and a config with no `simulator` object is run

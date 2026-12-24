@@ -90,7 +90,7 @@ A target that names a `ref`, `model` or `.param` that is absent from the netlist
 - **THEN** the command fails before running any study and the diagnostic names the study and the item
 
 #### Scenario: Invalid sweep rejected without --sweep
-- **WHEN** a study's sweep axis has `"step": 0` and the user runs `kicadspice run config.json` without `--sweep`
+- **WHEN** a study's sweep axis has `"step": 0` and the user runs `spiceanalyst run config.json` without `--sweep`
 - **THEN** the command fails before running any study with a diagnostic about the step
 
 #### Scenario: Duplicate column names rejected
@@ -114,18 +114,18 @@ A target that names a `ref`, `model` or `.param` that is absent from the netlist
 - **THEN** the config validates and the sweep runs
 
 ### Requirement: Running sweeps from the command line
-`kicadspice run` SHALL accept a `--sweep` flag. With `--sweep`, each selected study that has a `sweep` SHALL run once per point. Selected studies without a `sweep` SHALL run as they do without the flag. Without `--sweep`, a study's `sweep` SHALL be ignored when it runs: the study SHALL run once with its `parameters`, and its output SHALL be exactly what it would be if the study had no `sweep`.
+`spiceanalyst run` SHALL accept a `--sweep` flag. With `--sweep`, each selected study that has a `sweep` SHALL run once per point. Selected studies without a `sweep` SHALL run as they do without the flag. Without `--sweep`, a study's `sweep` SHALL be ignored when it runs: the study SHALL run once with its `parameters`, and its output SHALL be exactly what it would be if the study had no `sweep`.
 
 With `--sweep`, when any selected study has more than 100 points, the command SHALL fail before running any study, exit with a nonzero status, and write to standard error each such study's name and point count, together with the `--force-sweep` flag that allows them to run. With `--force-sweep` the sweep SHALL run whatever its size.
 
 The command SHALL accept `--jobs N`, a positive integer defaulting to 1: the most points of one study that run at the same time. The output SHALL be the same whatever `N` is. `--force-sweep` and `--jobs` SHALL have no effect without `--sweep`.
 
 #### Scenario: Sweep runs only with the flag
-- **WHEN** a study has a sweep of 11 points and the user runs `kicadspice run config.json`
+- **WHEN** a study has a sweep of 11 points and the user runs `spiceanalyst run config.json`
 - **THEN** the study runs once at its nominal parameters and writes no sweep files
 
 #### Scenario: Sweep with the flag
-- **WHEN** the same study is run with `kicadspice run --sweep config.json`
+- **WHEN** the same study is run with `spiceanalyst run --sweep config.json`
 - **THEN** 11 simulations run and the study's sweep files are written
 
 #### Scenario: Large sweep stopped

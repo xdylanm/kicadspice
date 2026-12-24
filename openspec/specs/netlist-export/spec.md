@@ -3,7 +3,7 @@
 Refresh a project's SPICE netlist from its KiCad schematic without opening the schematic editor, and report when the netlist is older than the schematic, so studies don't silently run on an outdated circuit.
 ## Requirements
 ### Requirement: Export a project's netlist with kicad-cli
-kicadspice SHALL export a project's SPICE netlist by running KiCad's command-line tool as `kicad-cli sch export netlist --format spice` on the project's schematic. It SHALL write the result to the netlist path that `kicadspice run` resolves for that schematic, namely `<name>.cir` in the `_spice` sub-folder of the schematic's directory, replacing any existing file. When the `_spice` folder does not exist, the export SHALL create it. The new netlist SHALL first be written to a temporary file in the `_spice` folder and then renamed over the target, so the target is either the complete previous netlist or the complete new one. When the export fails, the previous netlist SHALL be left unchanged, no temporary file SHALL remain (except as said below), and the error SHALL include kicad-cli's exit status and output. The schematic SHALL NOT be modified. An export SHALL be stopped after 60 seconds, together with the programs it started, also when kicad-cli is run through a wrapper script, and SHALL then promptly be reported as failed with an error that says it timed out. On Windows a stopped program can hold its files for a moment longer; the export SHALL wait up to 5 seconds for them before it removes its temporary files. A temporary file that a program still holds locked when it is to be removed SHALL be left in place, and SHALL NOT change the export's result or error. kicadspice SHALL NOT create any other file or folder in `_spice` (in particular no `.gitignore` and no `lib` folder), and SHALL NOT create a `.gitignore` anywhere in the project.
+spiceanalyst SHALL export a project's SPICE netlist by running KiCad's command-line tool as `kicad-cli sch export netlist --format spice` on the project's schematic. It SHALL write the result to the netlist path that `spiceanalyst run` resolves for that schematic, namely `<name>.cir` in the `_spice` sub-folder of the schematic's directory, replacing any existing file. When the `_spice` folder does not exist, the export SHALL create it. The new netlist SHALL first be written to a temporary file in the `_spice` folder and then renamed over the target, so the target is either the complete previous netlist or the complete new one. When the export fails, the previous netlist SHALL be left unchanged, no temporary file SHALL remain (except as said below), and the error SHALL include kicad-cli's exit status and output. The schematic SHALL NOT be modified. An export SHALL be stopped after 60 seconds, together with the programs it started, also when kicad-cli is run through a wrapper script, and SHALL then promptly be reported as failed with an error that says it timed out. On Windows a stopped program can hold its files for a moment longer; the export SHALL wait up to 5 seconds for them before it removes its temporary files. A temporary file that a program still holds locked when it is to be removed SHALL be left in place, and SHALL NOT change the export's result or error. spiceanalyst SHALL NOT create any other file or folder in `_spice` (in particular no `.gitignore` and no `lib` folder), and SHALL NOT create a `.gitignore` anywhere in the project.
 
 #### Scenario: Netlist exported
 - **WHEN** the netlist of `basic_R_divider.kicad_sch` is exported
@@ -29,16 +29,16 @@ kicadspice SHALL export a project's SPICE netlist by running KiCad's command-lin
 When the `KICAD_CLI` environment variable is set, kicad-cli SHALL be taken from it for every export, whatever its version (one that is too old fails the export, see "Minimum KiCad version"), and an export SHALL fail with a message naming `KICAD_CLI` when it is not an executable file.
 
 Otherwise kicad-cli SHALL be chosen for each export from the schematic being exported. The candidates SHALL be, in this order, each once:
-1. the executable named by the `KICADSPICE_KICAD_CLI` environment variable (set by the KiCad plugin), when it is an executable file; one that is not SHALL be ignored;
+1. the executable named by the `SPICEANALYST_KICAD_CLI` environment variable (set by the KiCad plugin), when it is an executable file; one that is not SHALL be ignored;
 2. `kicad-cli` on `PATH`;
 3. the kicad-cli of KiCad's standard install folders: on Windows `%ProgramFiles%\KiCad\<version>\bin\kicad-cli.exe` and `%LOCALAPPDATA%\Programs\KiCad\<version>\bin\kicad-cli.exe` for every `<version>` folder present; on macOS `/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli` and the same file in any other `/Applications/KiCad*/KiCad.app`. Linux SHALL have no standard install folders beyond `PATH`.
 
-The schematic's saved version SHALL be the newest `generator_version` of the files it exports, as in "Export of a schematic saved by a newer KiCad". When it is known, the export SHALL use the first of candidates 1 and 2 whose `kicad-cli version` is both that major.minor or later and 9.0 or later; else the first standard install that is new enough, taking them in order of their version folder from oldest to newest, so that the oldest new-enough install (the one of the saved major.minor when installed) is used and newer installs are not run; else the first candidate that is not known to be older than 9.0. When the saved version is unknown, the export SHALL use the first candidate that is not known to be older than 9.0, taking candidates 1 and 2 first and then the standard installs from the newest version folder to the oldest. A candidate whose version can't be read is not known to be older. When every candidate is older than 9.0, the first SHALL be chosen, and the export fails as "Minimum KiCad version" requires. A sheet export SHALL choose by the same rule from the files of the whole design. Two candidate paths that name the same file (including a Windows short 8.3 name and its long name) SHALL count as one. A `kicad-cli version` result SHALL be remembered per executable, by its resolved path, modification time and size, for as long as the kicadspice process runs; a version check that times out SHALL NOT be remembered.
+The schematic's saved version SHALL be the newest `generator_version` of the files it exports, as in "Export of a schematic saved by a newer KiCad". When it is known, the export SHALL use the first of candidates 1 and 2 whose `kicad-cli version` is both that major.minor or later and 9.0 or later; else the first standard install that is new enough, taking them in order of their version folder from oldest to newest, so that the oldest new-enough install (the one of the saved major.minor when installed) is used and newer installs are not run; else the first candidate that is not known to be older than 9.0. When the saved version is unknown, the export SHALL use the first candidate that is not known to be older than 9.0, taking candidates 1 and 2 first and then the standard installs from the newest version folder to the oldest. A candidate whose version can't be read is not known to be older. When every candidate is older than 9.0, the first SHALL be chosen, and the export fails as "Minimum KiCad version" requires. A sheet export SHALL choose by the same rule from the files of the whole design. Two candidate paths that name the same file (including a Windows short 8.3 name and its long name) SHALL count as one. A `kicad-cli version` result SHALL be remembered per executable, by its resolved path, modification time and size, for as long as the spiceanalyst process runs; a version check that times out SHALL NOT be remembered.
 
-When no candidate exists, an export SHALL fail with a message saying kicad-cli was not found on `PATH` or in KiCad's usual install folders and naming `KICAD_CLI`. kicadspice SHALL report whether kicad-cli is available and, when it is, its version as printed by `kicad-cli version`, for the kicad-cli chosen without a schematic; one older than 9.0 SHALL be reported as not available, with the reason an export would fail with. Simulation SHALL NOT require kicad-cli.
+When no candidate exists, an export SHALL fail with a message saying kicad-cli was not found on `PATH` or in KiCad's usual install folders and naming `KICAD_CLI`. spiceanalyst SHALL report whether kicad-cli is available and, when it is, its version as printed by `kicad-cli version`, for the kicad-cli chosen without a schematic; one older than 9.0 SHALL be reported as not available, with the reason an export would fail with. Simulation SHALL NOT require kicad-cli.
 
 #### Scenario: kicad-cli missing
-- **WHEN** `KICAD_CLI` and `KICADSPICE_KICAD_CLI` are unset, no `kicad-cli` is on `PATH`, no KiCad is in the standard install folders, and an export is requested
+- **WHEN** `KICAD_CLI` and `SPICEANALYST_KICAD_CLI` are unset, no `kicad-cli` is on `PATH`, no KiCad is in the standard install folders, and an export is requested
 - **THEN** the export fails with a message saying kicad-cli was not found and that `KICAD_CLI` can point to it, and no file is written
 
 #### Scenario: KICAD_CLI wins over PATH
@@ -54,15 +54,15 @@ When no candidate exists, an export SHALL fail with a message saying kicad-cli w
 - **THEN** the export runs KiCad 10.0's kicad-cli and succeeds
 
 #### Scenario: Plugin's kicad-cli preferred
-- **WHEN** `KICAD_CLI` is unset, `KICADSPICE_KICAD_CLI` names kicad-cli 10.0, kicad-cli 11.0 is on `PATH`, and a schematic saved by KiCad 10.0 is exported
-- **THEN** the export runs the executable named by `KICADSPICE_KICAD_CLI`
+- **WHEN** `KICAD_CLI` is unset, `SPICEANALYST_KICAD_CLI` names kicad-cli 10.0, kicad-cli 11.0 is on `PATH`, and a schematic saved by KiCad 10.0 is exported
+- **THEN** the export runs the executable named by `SPICEANALYST_KICAD_CLI`
 
 #### Scenario: Plugin's kicad-cli too old for another project
-- **WHEN** `KICAD_CLI` is unset, `KICADSPICE_KICAD_CLI` names kicad-cli 10.0, KiCad 11.0 is in a standard install folder, and a schematic saved by KiCad 11.0 is exported
+- **WHEN** `KICAD_CLI` is unset, `SPICEANALYST_KICAD_CLI` names kicad-cli 10.0, KiCad 11.0 is in a standard install folder, and a schematic saved by KiCad 11.0 is exported
 - **THEN** the export runs KiCad 11.0's kicad-cli
 
 #### Scenario: Installed but not on PATH
-- **WHEN** `KICAD_CLI` and `KICADSPICE_KICAD_CLI` are unset, no `kicad-cli` is on `PATH`, and KiCad 10.0 is in a standard install folder
+- **WHEN** `KICAD_CLI` and `SPICEANALYST_KICAD_CLI` are unset, no `kicad-cli` is on `PATH`, and KiCad 10.0 is in a standard install folder
 - **THEN** kicad-cli is reported available and an export runs KiCad 10.0's kicad-cli
 
 #### Scenario: Newer installs not run
@@ -78,7 +78,7 @@ When no candidate exists, an export SHALL fail with a message saying kicad-cli w
 - **THEN** the export runs KiCad 9.0's kicad-cli
 
 ### Requirement: Netlist out-of-date status
-kicadspice SHALL report the status of a project's netlist, or of the netlist of one of its sheets, as one of:
+spiceanalyst SHALL report the status of a project's netlist, or of the netlist of one of its sheets, as one of:
 - `missing`, when the netlist file does not exist;
 - `stale`, when one of the schematic files it was exported from was modified after the netlist was written;
 - `current` otherwise.
@@ -87,7 +87,7 @@ The netlist SHALL be the one in the `_spice` folder (see "Sheet netlist names");
 
 The schematic files of the whole design's netlist SHALL be the project's schematic and every sub-sheet file it references. The schematic files of a sheet's netlist SHALL be that sheet's file and every sub-sheet file it references. The root schematic SHALL NOT count, so saving a change elsewhere in the design does not mark the sheet's netlist stale.
 
-Sub-sheets SHALL be found by following each sheet's file reference from the referencing file's directory, recursively. A referenced sheet file that does not exist SHALL be ignored, and each file SHALL be read at most once even if it is referenced more than once or in a loop. kicadspice's temporary schematic copies SHALL never count.
+Sub-sheets SHALL be found by following each sheet's file reference from the referencing file's directory, recursively. A referenced sheet file that does not exist SHALL be ignored, and each file SHALL be read at most once even if it is referenced more than once or in a loop. spiceanalyst's temporary schematic copies SHALL never count.
 
 #### Scenario: Saving the schematic makes the netlist stale
 - **WHEN** a project's netlist is current and the schematic file is then saved
@@ -118,32 +118,32 @@ Sub-sheets SHALL be found by following each sheet's file reference from the refe
 - **THEN** the status of `/amp/`'s netlist is still `current`
 
 ### Requirement: Export from the command line
-`kicadspice export-netlist <schematic>` SHALL export that schematic's netlist into the `_spice` folder beside it (creating the folder when needed), print the path written, and exit with status 0. It SHALL accept `--sheet <hierarchical path>` to export the netlist of that sheet instead, to the name given by "Sheet netlist names". On failure it SHALL print the error to standard error and exit non-zero.
+`spiceanalyst export-netlist <schematic>` SHALL export that schematic's netlist into the `_spice` folder beside it (creating the folder when needed), print the path written, and exit with status 0. It SHALL accept `--sheet <hierarchical path>` to export the netlist of that sheet instead, to the name given by "Sheet netlist names". On failure it SHALL print the error to standard error and exit non-zero.
 
-`kicadspice run --export-netlist <config>` SHALL export, before running any study, every netlist the selected studies use: the whole design's netlist for studies without a hierarchical path, and each sheet's netlist for studies with one. Each distinct netlist SHALL be exported once, creating the `_spice` folder when needed. When any of these exports fails, it SHALL print the error, run no study, and exit non-zero. Without the flag, `kicadspice run` SHALL behave as before.
+`spiceanalyst run --export-netlist <config>` SHALL export, before running any study, every netlist the selected studies use: the whole design's netlist for studies without a hierarchical path, and each sheet's netlist for studies with one. Each distinct netlist SHALL be exported once, creating the `_spice` folder when needed. When any of these exports fails, it SHALL print the error, run no study, and exit non-zero. Without the flag, `spiceanalyst run` SHALL behave as before.
 
 #### Scenario: Export command
-- **WHEN** the user runs `kicadspice export-netlist basic_R_divider.kicad_sch` with kicad-cli available
+- **WHEN** the user runs `spiceanalyst export-netlist basic_R_divider.kicad_sch` with kicad-cli available
 - **THEN** `_spice/basic_R_divider.cir` is written, its path is printed, and the exit status is 0
 
 #### Scenario: Export a sheet from the command line
-- **WHEN** the user runs `kicadspice export-netlist hier.kicad_sch --sheet /amp/bias/`
+- **WHEN** the user runs `spiceanalyst export-netlist hier.kicad_sch --sheet /amp/bias/`
 - **THEN** `_spice/hier.amp.bias.cir` is written in `hier.kicad_sch`'s directory, its path is printed, and the exit status is 0
 
 #### Scenario: Run refreshes the netlist first
-- **WHEN** the schematic was edited after the netlist was exported, and the user runs `kicadspice run --export-netlist study.json`
+- **WHEN** the schematic was edited after the netlist was exported, and the user runs `spiceanalyst run --export-netlist study.json`
 - **THEN** the netlist is exported first and the studies run on the new netlist
 
 #### Scenario: Run exports into a new _spice folder
-- **WHEN** the project's directory has no `_spice` folder and the user runs `kicadspice run --export-netlist study.json`
+- **WHEN** the project's directory has no `_spice` folder and the user runs `spiceanalyst run --export-netlist study.json`
 - **THEN** `_spice` is created, the netlist is exported into it, and the studies run on it
 
 #### Scenario: Run exports each sheet once
-- **WHEN** a config has two studies on `/amp/` and one on the whole design, and the user runs `kicadspice run --export-netlist` on it
+- **WHEN** a config has two studies on `/amp/` and one on the whole design, and the user runs `spiceanalyst run --export-netlist` on it
 - **THEN** `_spice/hier.cir` and `_spice/hier.amp.cir` are each exported once before any study runs
 
 #### Scenario: Run stops on a failed export
-- **WHEN** `kicadspice run --export-netlist study.json` is used and kicad-cli is not found
+- **WHEN** `spiceanalyst run --export-netlist study.json` is used and kicad-cli is not found
 - **THEN** the error is printed, no study runs, and the exit status is non-zero
 
 ### Requirement: Hierarchical paths
@@ -174,9 +174,9 @@ Each placement of a sheet SHALL have its own hierarchical path, even when severa
 - **THEN** `/ch1/` and `/ch2/` are different hierarchical paths, and each resolves to its own placement
 
 ### Requirement: Export a sheet's netlist
-kicadspice SHALL export the netlist of the sheet at a hierarchical path of a project as if that sheet were the root schematic, as KiCad's "current sheet as root" export is meant to do. The exported netlist SHALL contain exactly the components placed in that sheet and in the sheets below it. Each component SHALL have the reference it has in the whole design at that placement. Two pins SHALL be on the same net in the sheet's netlist if and only if they are on the same net in the whole design's netlist, once connections made outside the sheet are left out. No net SHALL be named `_NO_NET_`. A pin that is connected inside the sheet SHALL NOT be reported as unconnected. A net named by a label in the sheet SHALL keep that label's name, now relative to the sheet (`/DUT_OUT`, not `/dut/DUT_OUT`). A hierarchical label on the exported sheet SHALL also name its net this way. Global labels and power nets SHALL keep their names.
+spiceanalyst SHALL export the netlist of the sheet at a hierarchical path of a project as if that sheet were the root schematic, as KiCad's "current sheet as root" export is meant to do. The exported netlist SHALL contain exactly the components placed in that sheet and in the sheets below it. Each component SHALL have the reference it has in the whole design at that placement. Two pins SHALL be on the same net in the sheet's netlist if and only if they are on the same net in the whole design's netlist, once connections made outside the sheet are left out. No net SHALL be named `_NO_NET_`. A pin that is connected inside the sheet SHALL NOT be reported as unconnected. A net named by a label in the sheet SHALL keep that label's name, now relative to the sheet (`/DUT_OUT`, not `/dut/DUT_OUT`). A hierarchical label on the exported sheet SHALL also name its net this way. Global labels and power nets SHALL keep their names.
 
-The export SHALL be produced by `kicad-cli sch export netlist --format spice` from temporary copies of the schematic files. kicadspice SHALL NOT edit the netlist that KiCad writes. The user's schematic and project files SHALL NOT be modified. Every temporary file SHALL be removed when the export ends, whether it succeeds or fails. The one exception is a temporary file that a program still holds locked, as "Export a project's netlist with kicad-cli" says. The netlist SHALL be written by the same rules as a whole-design export: a complete replacement, the previous netlist left in place on failure, and the error including kicad-cli's exit status and output. The export SHALL use the project settings of the project's `.kicad_pro` when one exists, and SHALL resolve paths that are relative to the project, such as `${KIPRJMOD}` in `Sim.Library`, the same as an export of the whole design.
+The export SHALL be produced by `kicad-cli sch export netlist --format spice` from temporary copies of the schematic files. spiceanalyst SHALL NOT edit the netlist that KiCad writes. The user's schematic and project files SHALL NOT be modified. Every temporary file SHALL be removed when the export ends, whether it succeeds or fails. The one exception is a temporary file that a program still holds locked, as "Export a project's netlist with kicad-cli" says. The netlist SHALL be written by the same rules as a whole-design export: a complete replacement, the previous netlist left in place on failure, and the error including kicad-cli's exit status and output. The export SHALL use the project settings of the project's `.kicad_pro` when one exists, and SHALL resolve paths that are relative to the project, such as `${KIPRJMOD}` in `Sim.Library`, the same as an export of the whole design.
 
 A sheet SHALL be exported this way at any depth, including sheets that place further sheets. Each placement of a sheet file SHALL export with that placement's references.
 
@@ -211,7 +211,7 @@ Exporting the root (no hierarchical path) SHALL be the whole-design export, unch
 - **THEN** the export fails with the resolution message, kicad-cli is not run, and no file is written
 
 ### Requirement: Sheet netlist names
-Every netlist of a project SHALL live in the `_spice` sub-folder of the directory of the project's schematic (the root schematic, the same directory as its `.kicad_pro`). The whole design's netlist SHALL be `_spice/<root>.cir`. The netlist of the sheet at a hierarchical path SHALL be `_spice/` followed by the root schematic's base name, then each sheet name of the hierarchical path preceded by a `.`, then `.cir`. In each sheet name, every character other than an ASCII letter, a digit, `-` and `_` SHALL be replaced by `_`. kicadspice SHALL NOT read or write a project's netlist at any other location; in particular a netlist beside the schematic SHALL NOT be used.
+Every netlist of a project SHALL live in the `_spice` sub-folder of the directory of the project's schematic (the root schematic, the same directory as its `.kicad_pro`). The whole design's netlist SHALL be `_spice/<root>.cir`. The netlist of the sheet at a hierarchical path SHALL be `_spice/` followed by the root schematic's base name, then each sheet name of the hierarchical path preceded by a `.`, then `.cir`. In each sheet name, every character other than an ASCII letter, a digit, `-` and `_` SHALL be replaced by `_`. spiceanalyst SHALL NOT read or write a project's netlist at any other location; in particular a netlist beside the schematic SHALL NOT be used.
 
 #### Scenario: Whole design
 - **WHEN** the netlist of the whole design of `slew.kicad_sch` is named
@@ -230,7 +230,7 @@ Every netlist of a project SHALL live in the `_spice` sub-folder of the director
 - **THEN** it is `_spice/hier.Input_stage.cir`
 
 ### Requirement: Exporting a sub-sheet file as the project
-When the schematic being exported as a whole design is itself a sheet file of some other root schematic, kicadspice SHALL export it as that sheet, as in "Export a sheet's netlist". A file counts as a sheet file when its symbols' instance data names no hierarchical path starting at the file itself. Its placement SHALL be taken from that instance data, without reading the root schematic. When the instance data shows the file placed exactly once, the export SHALL use that placement. When it shows more than one placement, the export SHALL fail without running kicad-cli. The message SHALL say the sheet is placed more than once, and tell the user to open the root schematic and set the study's hierarchical path. A schematic whose instance data starts at the file itself, or that has no symbols, SHALL be exported as it is. The netlist SHALL be named after the exported file, in the `_spice` folder of that file's directory, as for any project schematic.
+When the schematic being exported as a whole design is itself a sheet file of some other root schematic, spiceanalyst SHALL export it as that sheet, as in "Export a sheet's netlist". A file counts as a sheet file when its symbols' instance data names no hierarchical path starting at the file itself. Its placement SHALL be taken from that instance data, without reading the root schematic. When the instance data shows the file placed exactly once, the export SHALL use that placement. When it shows more than one placement, the export SHALL fail without running kicad-cli. The message SHALL say the sheet is placed more than once, and tell the user to open the root schematic and set the study's hierarchical path. A schematic whose instance data starts at the file itself, or that has no symbols, SHALL be exported as it is. The netlist SHALL be named after the exported file, in the `_spice` folder of that file's directory, as for any project schematic.
 
 #### Scenario: Sub-sheet file placed once
 - **WHEN** `dut.kicad_sch`, placed once as `/dut/` in `slew.kicad_sch`, is exported on its own
@@ -252,7 +252,7 @@ Exporting a sheet, and exporting a sub-sheet file as the project, SHALL require 
 - **THEN** the export fails, naming the file and saying to save it in KiCad 9 or later, and no file is written
 
 ### Requirement: Netlists from before the _spice folder
-A netlist of the same name beside the project's schematic (`<root>.cir` or `<root>.<sheet names>.cir`, where netlists were kept before the `_spice` folder) SHALL never be read, simulated, moved, modified or deleted by kicadspice. When the `_spice` netlist that an operation needs is missing and that old netlist exists, every message that reports the netlist as missing (the `kicadspice run` error, the web UI's netlist status and its netlist-unavailable notice) SHALL name the old file and say that netlists now live in the `_spice` folder, and that the user should export the netlist again or move the old file into `_spice`. When no old netlist exists, the message SHALL NOT mention one.
+A netlist of the same name beside the project's schematic (`<root>.cir` or `<root>.<sheet names>.cir`, where netlists were kept before the `_spice` folder) SHALL never be read, simulated, moved, modified or deleted by spiceanalyst. When the `_spice` netlist that an operation needs is missing and that old netlist exists, every message that reports the netlist as missing (the `spiceanalyst run` error, the web UI's netlist status and its netlist-unavailable notice) SHALL name the old file and say that netlists now live in the `_spice` folder, and that the user should export the netlist again or move the old file into `_spice`. When no old netlist exists, the message SHALL NOT mention one.
 
 #### Scenario: Old netlist named in the missing message
 - **WHEN** `basic_R_divider.cir` exists beside the schematic, `_spice/basic_R_divider.cir` does not, and the netlist is reported missing
@@ -298,20 +298,20 @@ When an export fails, and the schematic files it exports were saved by a newer K
 - **THEN** the netlist is written as usual, and no error is reported
 
 ### Requirement: Netlist write errors name the netlist and cause
-When a netlist export cannot write one of its files, it SHALL fail with a `NetlistExportError` whose message is one line that names the file the user knows (the netlist, the `_spice` folder, or the schematic or project file being copied) and the likely cause, and the message SHALL NOT name kicadspice's temporary files. The causes SHALL be told apart as the `cli-node-voltage` capability's "Output folder and file errors name the path and cause" requires for output files, except that a netlist open in another program SHALL be reported as open in another program without the "(such as Excel)" example, with a hint to close it there and run again.
+When a netlist export cannot write one of its files, it SHALL fail with a `NetlistExportError` whose message is one line that names the file the user knows (the netlist, the `_spice` folder, or the schematic or project file being copied) and the likely cause, and the message SHALL NOT name spiceanalyst's temporary files. The causes SHALL be told apart as the `cli-node-voltage` capability's "Output folder and file errors name the path and cause" requires for output files, except that a netlist open in another program SHALL be reported as open in another program without the "(such as Excel)" example, with a hint to close it there and run again.
 
 - When the netlist cannot be replaced (the rename of the temporary file over it fails), the message SHALL name the netlist. On Windows, a netlist that another program holds open without sharing SHALL be reported as open in another program; a read-only netlist SHALL be reported as read-only; a folder where the netlist goes SHALL be reported as a folder.
 - When the `_spice` folder cannot be created, the message SHALL name the folder, as for an output folder.
 - When a temporary file cannot be created (the netlist's temporary file in `_spice`, or a sheet export's temporary copy of a schematic or project file), the message SHALL name the netlist or the copied file and the folder the temporary file was to go in.
 
-This SHALL apply to whole-design and sheet exports alike. The error SHALL reach the user as any other export failure does: `kicadspice export-netlist` SHALL print it to standard error and exit non-zero; `kicadspice run --export-netlist` SHALL print it, run no study and exit non-zero; the web UI's export endpoint SHALL return it as the error; and the MCP server's `export_netlist` tool SHALL fail with it. No traceback SHALL be printed. As for any failed export, the previous netlist SHALL be left unchanged and no temporary file SHALL remain.
+This SHALL apply to whole-design and sheet exports alike. The error SHALL reach the user as any other export failure does: `spiceanalyst export-netlist` SHALL print it to standard error and exit non-zero; `spiceanalyst run --export-netlist` SHALL print it, run no study and exit non-zero; the web UI's export endpoint SHALL return it as the error; and the MCP server's `export_netlist` tool SHALL fail with it. No traceback SHALL be printed. As for any failed export, the previous netlist SHALL be left unchanged and no temporary file SHALL remain.
 
 #### Scenario: Netlist open in another program
-- **WHEN** `_spice/opa.cir` is held open without sharing by another program on Windows, and the user runs `kicadspice run --export-netlist study.json`
-- **THEN** stderr has one line saying the netlist export failed and naming `_spice/opa.cir`, saying it is open in another program and to close it there and run again, no study runs, the exit status is non-zero, the netlist is unchanged, and no `.kicadspice-tmp` file is left in `_spice`
+- **WHEN** `_spice/opa.cir` is held open without sharing by another program on Windows, and the user runs `spiceanalyst run --export-netlist study.json`
+- **THEN** stderr has one line saying the netlist export failed and naming `_spice/opa.cir`, saying it is open in another program and to close it there and run again, no study runs, the exit status is non-zero, the netlist is unchanged, and no `.spiceanalyst-tmp` file is left in `_spice`
 
 #### Scenario: Netlist that cannot be replaced from export-netlist
-- **WHEN** the user runs `kicadspice export-netlist opa.kicad_sch` and the netlist cannot be replaced
+- **WHEN** the user runs `spiceanalyst export-netlist opa.kicad_sch` and the netlist cannot be replaced
 - **THEN** stderr has one line naming `_spice/opa.cir` and the cause, not the temporary file, and the exit status is non-zero
 
 #### Scenario: A file in the way of the _spice folder
@@ -338,7 +338,7 @@ A netlist export SHALL fail when the kicad-cli chosen for it is older than KiCad
 - **THEN** the export fails with the same error, naming the path in `KICAD_CLI`
 
 #### Scenario: Run with a too-old kicad-cli
-- **WHEN** the user runs `kicadspice run --export-netlist study.json` with a kicad-cli older than 9.0
+- **WHEN** the user runs `spiceanalyst run --export-netlist study.json` with a kicad-cli older than 9.0
 - **THEN** stderr has the error, no study runs and the exit status is non-zero
 
 #### Scenario: Version can't be read

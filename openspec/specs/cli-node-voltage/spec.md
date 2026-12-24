@@ -8,23 +8,23 @@ Allow command-line users to obtain a named node's DC operating-point voltage fro
 The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study configuration file as a positional argument. The configuration SHALL declare a `project` (the project name, which names the root schematic; see "Project name in a configuration") and a `studies` list where each study has a unique `id`, a `name`, a `type`, and a `probes` object with optional `voltage` (net names) and `current` (current probe entries) lists, or, in the older form, a list of net names read as voltage probes (see the `current-probing` capability). Study names need not be unique. A diagnostic about one study's content SHALL name the study by its `name`, even when another study has the same name, and SHALL NOT name it by its `id`; a diagnostic about duplicate ids names the id. A study MAY carry a `description`; the command SHALL accept it whatever its value and SHALL NOT use it. A study's `type` SHALL be `"op"`, `"tran"` or `"ac"`. A study whose `type` is `"tran"` SHALL additionally declare an `analysis` object with transient timing parameters. A study whose `type` is `"ac"` SHALL additionally declare an `analysis` object with `variation`, `points`, `fstart` and `fstop` (see "AC analysis value validation"). The command SHALL accept an optional `--study <name>` flag; when given, every study whose `name` equals `<name>` exactly SHALL run, in configuration order. The command SHALL accept an optional `--study-id <id>` flag; when given, only the study whose `id` equals `<id>` SHALL run. `--study` and `--study-id` SHALL NOT be given together. When neither is given, every study in the configuration SHALL run. The command SHALL accept an optional `--output-dir <dir>` flag naming the directory where study output artifacts (such as transient waveform and AC response CSV files) are written; when omitted, output artifacts SHALL be written to the default output directory, `_spice/data/` in the directory of the schematic the configuration's `project` resolves to, which the command SHALL create (with `_spice/`) when it does not exist. The default output directory SHALL be created only when the command reaches the point of running studies, not when it fails before running any. `--output-dir` SHALL override the default; the directory it names SHALL be created when missing, as before, and no `_spice` folder SHALL be created for it.
 
 #### Scenario: Run every study in a configuration
-- **WHEN** a user runs `kicadspice run config.json` with a configuration containing one or more studies
+- **WHEN** a user runs `spiceanalyst run config.json` with a configuration containing one or more studies
 - **THEN** the command runs each study and reports each study's outcome
 
 #### Scenario: Run studies selected by name
-- **WHEN** a user runs `kicadspice run --study "Operating point" config.json` and exactly one study is named `Operating point`
+- **WHEN** a user runs `spiceanalyst run --study "Operating point" config.json` and exactly one study is named `Operating point`
 - **THEN** the command runs only that study and reports its outcome
 
 #### Scenario: Name shared by several studies
-- **WHEN** a user runs `kicadspice run --study Check config.json` and two studies are named `Check`
+- **WHEN** a user runs `spiceanalyst run --study Check config.json` and two studies are named `Check`
 - **THEN** the command runs both studies, in configuration order, and reports each outcome
 
 #### Scenario: Run a single selected study
-- **WHEN** a user runs `kicadspice run --study-id k7q2m9xd config.json` and a study has `id` `k7q2m9xd`
+- **WHEN** a user runs `spiceanalyst run --study-id k7q2m9xd config.json` and a study has `id` `k7q2m9xd`
 - **THEN** the command runs only that study and reports its outcome
 
 #### Scenario: --study and --study-id together
-- **WHEN** a user runs `kicadspice run --study Check --study-id k7q2m9xd config.json`
+- **WHEN** a user runs `spiceanalyst run --study Check --study-id k7q2m9xd config.json`
 - **THEN** the command fails before running any study, exits with a nonzero status and reports on standard error that the two flags cannot be used together
 
 #### Scenario: Description is ignored
@@ -44,7 +44,7 @@ The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study config
 - **THEN** the command fails before running any study and identifies the unsupported type on standard error
 
 #### Scenario: Output defaults to the project's _spice/data folder
-- **WHEN** a user runs `kicadspice run config.json`, `config.json` names `"project": "basic_R_divider.kicad_sch"`, and a `"tran"` study succeeds
+- **WHEN** a user runs `spiceanalyst run config.json`, `config.json` names `"project": "basic_R_divider.kicad_sch"`, and a `"tran"` study succeeds
 - **THEN** its CSV files are written to `_spice/data/` in the schematic's directory, which is created if missing
 
 #### Scenario: Config in another folder
@@ -52,7 +52,7 @@ The CLI SHALL provide a `run` subcommand that accepts a strict-JSON study config
 - **THEN** its CSV files are written to `board/_spice/data/`, beside that project's netlists, and no `_spice` folder is created in `studies/`
 
 #### Scenario: --output-dir overrides the default
-- **WHEN** a user runs `kicadspice run --output-dir out config.json`
+- **WHEN** a user runs `spiceanalyst run --output-dir out config.json`
 - **THEN** output is written to `out/` and no `_spice/data/` folder is created
 
 #### Scenario: Output folder for a project name
@@ -129,11 +129,11 @@ Each requested study SHALL run and report independently of the others: a failure
 The command SHALL fail before running any study, exit with a nonzero status, and write an actionable diagnostic to standard error when: the configuration file cannot be parsed as JSON; a required field (`project`, `studies`, a study's `id`, `type`, or `probes`) is missing; a `"tran"` study is missing its `analysis` object or the `analysis` object is missing `tstep` or `tstop`; an `"ac"` study is missing its `analysis` object or the `analysis` object is missing `variation`, `points`, `fstart` or `fstop`; two studies share the same `id`; the `project`'s netlist cannot be resolved; a `--study` value does not match any study's `name`; a `--study-id` value does not match any study's `id`; a study's `type` is unsupported; a study's `probes` is neither a list of non-empty strings nor an object whose only keys are `voltage` and `current`, each a list of non-empty strings; or a study's `parameters` entry is not an object, has more than one of `ref`, `model` and `param`, has none of a non-empty string `ref`, a non-empty string `model` and a non-empty string `param`, has none of `value`, `params`, `dc` and `ac` (in any case), has a `value` or `dc` (in any case) that is not a non-empty string, has an `ac` (in any case) that is neither a non-empty string nor an object with a non-empty string `mag`, an optional non-empty string `phase` and no other key, has a `params` that is not a non-empty object of non-empty string names to non-empty string settings, has a `model` together with a `value`, `dc` or `ac` (in any case) or without `params`, or has a `param` together with `params`, `dc` or `ac` (in any case) or without a `value` that is a non-empty string. Validation of `parameters` SHALL be structural only and SHALL NOT check element types, whether a model or `.param` exists, parameter names or setting values.
 
 #### Scenario: Unknown --study name
-- **WHEN** a user runs `kicadspice run --study <name> config.json` and no study in the configuration has that `name`
+- **WHEN** a user runs `spiceanalyst run --study <name> config.json` and no study in the configuration has that `name`
 - **THEN** the command fails before running any study and identifies the unmatched name on standard error
 
 #### Scenario: Unknown --study id
-- **WHEN** a user runs `kicadspice run --study-id <id> config.json` and no study in the configuration has that `id`
+- **WHEN** a user runs `spiceanalyst run --study-id <id> config.json` and no study in the configuration has that `id`
 - **THEN** the command fails before running any study and identifies the unmatched id on standard error
 
 #### Scenario: Duplicate study ids
@@ -236,11 +236,11 @@ By default, the command SHALL write one grouped, human-readable section per exec
 - **THEN** standard output has a section headed `== Bode (ac) ==` that reports the CSV file path written for `/out`
 
 #### Scenario: JSON output for an ac study
-- **WHEN** `kicadspice run --json config.json` runs a successful `"ac"` study with probe `/out`
+- **WHEN** `spiceanalyst run --json config.json` runs a successful `"ac"` study with probe `/out`
 - **THEN** that study's entry has `status` `ok` and `probes.voltage["/out"]` equal to the written CSV file path
 
 #### Scenario: JSON output for mixed outcomes
-- **WHEN** `kicadspice run --json config.json` runs a configuration where one study succeeds and another fails
+- **WHEN** `spiceanalyst run --json config.json` runs a configuration where one study succeeds and another fails
 - **THEN** standard output is a single JSON document with one entry per study, each with its `id` and `name`, the successful study's entry containing a `probes` object with `voltage` and `current` maps, and the failed study's entry containing an `error` message
 
 ### Requirement: Transient analysis waveform CSV output
@@ -268,19 +268,19 @@ When two or more probes of the studies executed in one command would get the sam
 - **THEN** the command writes `t1_tran__out.csv`
 
 #### Scenario: Same name and probe in two studies
-- **WHEN** `kicadspice run config.json` runs two `"tran"` studies named `Check`, with `id`s `a1` and `b2`, that both probe `/out`
+- **WHEN** `spiceanalyst run config.json` runs two `"tran"` studies named `Check`, with `id`s `a1` and `b2`, that both probe `/out`
 - **THEN** the command writes `check_tran__out_a1.csv` and `check_tran__out_b2.csv`, and neither overwrites the other
 
 #### Scenario: No suffix without a clash
-- **WHEN** `kicadspice run --study-id a1 config.json` runs only the first of those two studies
+- **WHEN** `spiceanalyst run --study-id a1 config.json` runs only the first of those two studies
 - **THEN** the command writes `check_tran__out.csv`
 
 #### Scenario: Output directory defaults to _spice/data
-- **WHEN** a user runs `kicadspice run config.json` without `--output-dir`, `config.json` and its `project` schematic are in the same directory, and a `"tran"` study succeeds
+- **WHEN** a user runs `spiceanalyst run config.json` without `--output-dir`, `config.json` and its `project` schematic are in the same directory, and a `"tran"` study succeeds
 - **THEN** the command writes that study's CSV files into `_spice/data/` in that directory, creating it if needed, and writes no CSV file beside `config.json`
 
 #### Scenario: Output directory overridden by --output-dir
-- **WHEN** a user runs `kicadspice run --output-dir <dir> config.json` and a `"tran"` study succeeds
+- **WHEN** a user runs `spiceanalyst run --output-dir <dir> config.json` and a `"tran"` study succeeds
 - **THEN** the command writes that study's CSV files into `<dir>`
 
 #### Scenario: Probed node absent from transient results
@@ -482,7 +482,7 @@ For a `"tran"` study, each of `analysis.tstep`, `analysis.tstop` and, when prese
 - **THEN** the command fails before running any study and names the study and `analysis.uic` on standard error
 
 ### Requirement: Relative library paths resolve against the netlist directory
-Every op, tran and ac study run, from `kicadspice run` and from the web UI, SHALL resolve a relative path in the netlist's `.include` or `.lib` statements against the directory that contains the resolved netlist, which is the project's `_spice` folder. This SHALL hold whether or not the study declares harness `sources`. Absolute paths SHALL resolve unchanged. The run's working files SHALL NOT be written into the netlist's directory (the study's output files in the default output directory `_spice/data/` are not working files). kicadspice SHALL NOT create a `lib` folder or copy library files.
+Every op, tran and ac study run, from `spiceanalyst run` and from the web UI, SHALL resolve a relative path in the netlist's `.include` or `.lib` statements against the directory that contains the resolved netlist, which is the project's `_spice` folder. This SHALL hold whether or not the study declares harness `sources`. Absolute paths SHALL resolve unchanged. The run's working files SHALL NOT be written into the netlist's directory (the study's output files in the default output directory `_spice/data/` are not working files). spiceanalyst SHALL NOT create a `lib` folder or copy library files.
 
 When the simulator can't find an included or library file, the study SHALL fail with an error outcome that names each missing file and the directory relative paths were resolved against. The error SHALL say how to fix it: put the file in that directory or its `lib/` sub-folder (for example `_spice/lib/`) and reference it relative to the netlist's directory (for example `lib/<file>`), or reference it by an absolute path or KiCad path variable in the schematic's `Sim.Library` field and re-export the netlist. The simulator's own output SHALL also be included.
 
@@ -548,7 +548,7 @@ A current probe in an `"ac"` study SHALL be a branch current: a voltage source (
 - **THEN** the command reports an error outcome for that study, writes no CSV file for it, and other requested studies still run
 
 #### Scenario: Shares the clash rule with tran files
-- **WHEN** `kicadspice run config.json` runs two `"ac"` studies named `Bode`, with `id`s `a1` and `b2`, that both probe `/out`
+- **WHEN** `spiceanalyst run config.json` runs two `"ac"` studies named `Bode`, with `id`s `a1` and `b2`, that both probe `/out`
 - **THEN** the command writes `bode_ac__out_a1.csv` and `bode_ac__out_b2.csv`
 
 ### Requirement: AC analysis value validation
@@ -611,15 +611,15 @@ A configuration's `project` SHALL name the project's root schematic in one of th
 
 The two extensions SHALL be recognized only in lower case, as KiCad writes them. Any other value, including one that contains a `.`, SHALL be read as a project name: `.kicad_sch` SHALL be appended to the whole value, and no part of it SHALL be replaced. No value SHALL be rejected for its extension. A `project` that is not a string, or is empty or only whitespace, SHALL fail configuration validation, before running any study, with a diagnostic naming the `project` field.
 
-When the value is a project name or a `.kicad_pro` path and its schematic does not exist, every operation that resolves the project SHALL fail with a diagnostic that names the expected schematic and the `project` value. Those operations are running studies, exporting netlists before a run, choosing the default output folder, and the web UI's netlist status and export. The diagnostic SHALL be given before kicad-cli runs, and `kicadspice run` SHALL fail before running any study. A legacy `.kicad_sch` value SHALL behave as it did before: no new check of the schematic's existence SHALL be made for it. A configuration SHALL NOT be rewritten to another form when it is loaded or saved.
+When the value is a project name or a `.kicad_pro` path and its schematic does not exist, every operation that resolves the project SHALL fail with a diagnostic that names the expected schematic and the `project` value. Those operations are running studies, exporting netlists before a run, choosing the default output folder, and the web UI's netlist status and export. The diagnostic SHALL be given before kicad-cli runs, and `spiceanalyst run` SHALL fail before running any study. A legacy `.kicad_sch` value SHALL behave as it did before: no new check of the schematic's existence SHALL be made for it. A configuration SHALL NOT be rewritten to another form when it is loaded or saved.
 
 #### Scenario: Project name
 - **WHEN** a configuration in `boards/clk/` names `"project": "clk_pulse"` and `boards/clk/clk_pulse.kicad_sch` exists
-- **THEN** the project's schematic is `boards/clk/clk_pulse.kicad_sch`, its netlist is `boards/clk/_spice/clk_pulse.cir`, and `kicadspice run --export-netlist` exports that netlist from that schematic
+- **THEN** the project's schematic is `boards/clk/clk_pulse.kicad_sch`, its netlist is `boards/clk/_spice/clk_pulse.cir`, and `spiceanalyst run --export-netlist` exports that netlist from that schematic
 
 #### Scenario: .kicad_pro path
 - **WHEN** a configuration names `"project": "clk_pulse.kicad_pro"` and `clk_pulse.kicad_sch` exists beside it
-- **THEN** the project's schematic is `clk_pulse.kicad_sch`, and `kicadspice run --export-netlist` exports the netlist without kicad-cli's "Failed to load schematic"
+- **THEN** the project's schematic is `clk_pulse.kicad_sch`, and `spiceanalyst run --export-netlist` exports the netlist without kicad-cli's "Failed to load schematic"
 
 #### Scenario: Legacy .kicad_sch path
 - **WHEN** a configuration names `"project": "clk_pulse.kicad_sch"`
@@ -631,11 +631,11 @@ When the value is a project name or a `.kicad_pro` path and its schematic does n
 
 #### Scenario: Other extension
 - **WHEN** a configuration names `"project": "amp.json"` and `amp.json.kicad_sch` does not exist
-- **THEN** `kicadspice run` fails before running any study, naming `amp.json.kicad_sch` as the missing schematic
+- **THEN** `spiceanalyst run` fails before running any study, naming `amp.json.kicad_sch` as the missing schematic
 
 #### Scenario: Schematic missing for a project name
 - **WHEN** a configuration names `"project": "clk_pulse"` or `"project": "clk_pulse.kicad_pro"` and `clk_pulse.kicad_sch` does not exist
-- **THEN** `kicadspice run` (with or without `--export-netlist`) fails before running any study and before kicad-cli runs, and the diagnostic names `clk_pulse.kicad_sch` and the `project` value
+- **THEN** `spiceanalyst run` (with or without `--export-netlist`) fails before running any study and before kicad-cli runs, and the diagnostic names `clk_pulse.kicad_sch` and the `project` value
 
 #### Scenario: Empty project
 - **WHEN** a configuration names `"project": ""`, `"project": "  "` or `"project": 5`
@@ -665,12 +665,12 @@ The command SHALL read a configuration file as UTF-8 on every platform, whatever
 - **THEN** the command fails before running any study and reports on standard error that the config file is not UTF-8 text
 
 ### Requirement: Output folder and file errors name the path and cause
-When `kicadspice run` cannot create the effective output directory, it SHALL print one line to stderr that names the directory and the likely cause, SHALL exit with status 1, SHALL run no study, and SHALL NOT print a traceback. The cause SHALL say, where it can be told from the error: that the drive or a parent folder does not exist; that the path is too long; that a file is in the way of a folder (naming that file); that the name is not a valid Windows path (and, when the name contains a `"`, that a backslash just before a closing quote passes the quote as part of the path, so the trailing backslash should be left off); or that permission is denied.
+When `spiceanalyst run` cannot create the effective output directory, it SHALL print one line to stderr that names the directory and the likely cause, SHALL exit with status 1, SHALL run no study, and SHALL NOT print a traceback. The cause SHALL say, where it can be told from the error: that the drive or a parent folder does not exist; that the path is too long; that a file is in the way of a folder (naming that file); that the name is not a valid Windows path (and, when the name contains a `"`, that a backslash just before a closing quote passes the quote as part of the path, so the trailing backslash should be left off); or that permission is denied.
 
-When a study cannot write one of its output files (a probe CSV, or a sweep's Parquet, CSV or sidecar file), that study SHALL fail with an error that names the file and the likely cause, SHALL NOT print a traceback, and the other selected studies SHALL still run. A folder where the output file goes SHALL be reported as a folder. On Windows, a file that another program holds open without sharing (as Excel does) SHALL be reported as open in another program (such as Excel), with a hint to close it there and run again; a file whose writing is refused by its permissions SHALL be reported as permission denied; when kicadspice cannot tell which of the two it is, it SHALL say the file is probably open in another program. A read-only file SHALL be reported as read-only. A write that fails part way through a sweep SHALL fail that study in the same way.
+When a study cannot write one of its output files (a probe CSV, or a sweep's Parquet, CSV or sidecar file), that study SHALL fail with an error that names the file and the likely cause, SHALL NOT print a traceback, and the other selected studies SHALL still run. A folder where the output file goes SHALL be reported as a folder. On Windows, a file that another program holds open without sharing (as Excel does) SHALL be reported as open in another program (such as Excel), with a hint to close it there and run again; a file whose writing is refused by its permissions SHALL be reported as permission denied; when spiceanalyst cannot tell which of the two it is, it SHALL say the file is probably open in another program. A read-only file SHALL be reported as read-only. A write that fails part way through a sweep SHALL fail that study in the same way.
 
 #### Scenario: Output folder on a drive that does not exist
-- **WHEN** a user runs `kicadspice run --output-dir Q:\x config.json` on Windows and drive `Q:` does not exist
+- **WHEN** a user runs `spiceanalyst run --output-dir Q:\x config.json` on Windows and drive `Q:` does not exist
 - **THEN** stderr has one line naming `Q:\x` and saying `Q:\` does not exist, the exit status is 1, no study runs, and no traceback is printed
 
 #### Scenario: Quote in the output folder name
@@ -690,19 +690,19 @@ When a study cannot write one of its output files (a probe CSV, or a sweep's Par
 - **THEN** that study's error names the CSV file and says permission is denied
 
 ### Requirement: ngspice working folder too long on Windows
-When ngspice cannot be started on Windows because its working directory (the directory of the resolved netlist, the project's `_spice` folder) is longer than Windows allows for a program's working folder (258 characters), the study SHALL fail with an error that names the folder, gives its length and the limit, says the project path is too long for ngspice on Windows, and says to move the project to a shorter path. This SHALL apply to every op, tran and ac study run, from `kicadspice run` and from the web UI, and the error SHALL reach the web UI and the MCP server as the study's error. Relative `.include` and `.lib` paths SHALL still resolve against the netlist's directory (see "Relative library paths resolve against the netlist directory").
+When ngspice cannot be started on Windows because its working directory (the directory of the resolved netlist, the project's `_spice` folder) is longer than Windows allows for a program's working folder (258 characters), the study SHALL fail with an error that names the folder, gives its length and the limit, says the project path is too long for ngspice on Windows, and says to move the project to a shorter path. This SHALL apply to every op, tran and ac study run, from `spiceanalyst run` and from the web UI, and the error SHALL reach the web UI and the MCP server as the study's error. Relative `.include` and `.lib` paths SHALL still resolve against the netlist's directory (see "Relative library paths resolve against the netlist directory").
 
 #### Scenario: Project folder at 279 characters
 - **WHEN** a study runs on Windows for a project whose `_spice` folder path is longer than 258 characters
 - **THEN** the study's error says the project path is too long for ngspice on Windows, names the `_spice` folder with its length and the 258-character limit, and says to move the project to a shorter path, instead of "[WinError 267] The directory name is invalid"
 
 ### Requirement: Minimum ngspice version
-When `kicadspice run` runs studies with an ngspice older than 47, it SHALL print one warning line to standard error, naming the version found, the executable's path and the 47 minimum, and SHALL run the studies as usual. The warning SHALL be printed once per command, before the studies run, however many studies and sweep points there are, and SHALL NOT change the results on standard output (including `--json`) or the exit status. The version SHALL be read from the `** ngspice-<version>` line that `ngspice -v` prints, whatever its exit status, and remembered per executable, by its path, modification time and size, for as long as the kicadspice process runs. When the version can't be read (`ngspice -v` can't be run, does not answer within 10 seconds or prints no such line), there SHALL be no warning and the studies SHALL run as usual. A check that doesn't answer in time SHALL be stopped together with the programs it started, also when ngspice is run through a wrapper script. On Windows, where `ngspice.exe` is a GUI program that opens a window and doesn't answer `-v`, the version SHALL be read from an `ngspice_con.exe` in the same folder; when there is none, `ngspice.exe` SHALL NOT be run for its version, which then can't be read.
+When `spiceanalyst run` runs studies with an ngspice older than 47, it SHALL print one warning line to standard error, naming the version found, the executable's path and the 47 minimum, and SHALL run the studies as usual. The warning SHALL be printed once per command, before the studies run, however many studies and sweep points there are, and SHALL NOT change the results on standard output (including `--json`) or the exit status. The version SHALL be read from the `** ngspice-<version>` line that `ngspice -v` prints, whatever its exit status, and remembered per executable, by its path, modification time and size, for as long as the spiceanalyst process runs. When the version can't be read (`ngspice -v` can't be run, does not answer within 10 seconds or prints no such line), there SHALL be no warning and the studies SHALL run as usual. A check that doesn't answer in time SHALL be stopped together with the programs it started, also when ngspice is run through a wrapper script. On Windows, where `ngspice.exe` is a GUI program that opens a window and doesn't answer `-v`, the version SHALL be read from an `ngspice_con.exe` in the same folder; when there is none, `ngspice.exe` SHALL NOT be run for its version, which then can't be read.
 
 When ngspice can't be found, the error SHALL name 47 as the minimum version.
 
 #### Scenario: Old ngspice, study succeeds
-- **WHEN** ngspice is version 44 and `kicadspice run --json study.json` runs a study that works with it
+- **WHEN** ngspice is version 44 and `spiceanalyst run --json study.json` runs a study that works with it
 - **THEN** stderr has one warning naming 44 and 47, standard output is the same JSON document as without the warning, and the exit status is 0
 
 #### Scenario: Old ngspice, study fails
@@ -737,6 +737,6 @@ An ngspice run of a study, or of one point of a sweep, SHALL be stopped after 30
 - **THEN** both are stopped, and the study fails with an error saying that ngspice timed out after 300 s
 
 #### Scenario: Interrupted from the keyboard
-- **WHEN** the user presses Ctrl+C while `kicadspice run` waits for ngspice, running one simulation at a time
+- **WHEN** the user presses Ctrl+C while `spiceanalyst run` waits for ngspice, running one simulation at a time
 - **THEN** ngspice and the programs it started are stopped and the command ends, without waiting for the simulation to finish; on Linux and macOS, where Ctrl+C reaches those programs too, one that ignores it can keep running when the wrapper script that started it has already ended
 

@@ -1,38 +1,38 @@
 # mcp-server Specification
 
 ## Purpose
-Lets an agent drive kicadspice over the Model Context Protocol: read projects and netlists, change studies, export netlists, run studies and inspect their results, all through the running `kicadspice serve` for a project root, so that whatever the agent saves or runs is what the web UI shows.
+Lets an agent drive spiceanalyst over the Model Context Protocol: read projects and netlists, change studies, export netlists, run studies and inspect their results, all through the running `spiceanalyst serve` for a project root, so that whatever the agent saves or runs is what the web UI shows.
 ## Requirements
 ### Requirement: Start the MCP server for a path
-The CLI SHALL provide an `mcp` subcommand taking an optional `PATH`, which defaults to the current directory. It SHALL resolve `PATH` to a server root and an optional default project exactly as `kicadspice ui` resolves its `PATH`: a `.kicad_pro` or `.kicad_sch` file gives its folder as the root and its schematic as the default project; a folder is the root, and its single `.kicad_pro` with a matching schematic, when there is exactly one, is the default project.
+The CLI SHALL provide an `mcp` subcommand taking an optional `PATH`, which defaults to the current directory. It SHALL resolve `PATH` to a server root and an optional default project exactly as `spiceanalyst ui` resolves its `PATH`: a `.kicad_pro` or `.kicad_sch` file gives its folder as the root and its schematic as the default project; a folder is the root, and its single `.kicad_pro` with a matching schematic, when there is exactly one, is the default project.
 
 The command SHALL then serve the Model Context Protocol over standard input and standard output until the client closes the connection, and exit with status 0. Standard output SHALL carry protocol messages only; diagnostics SHALL go to standard error.
 
-When `PATH` cannot be resolved (it does not exist, is a file other than a `.kicad_pro` or `.kicad_sch`, or the project's schematic does not exist), the command SHALL print the same diagnostic as `kicadspice ui` on standard error and exit with a nonzero status without serving.
+When `PATH` cannot be resolved (it does not exist, is a file other than a `.kicad_pro` or `.kicad_sch`, or the project's schematic does not exist), the command SHALL print the same diagnostic as `spiceanalyst ui` on standard error and exit with a nonzero status without serving.
 
 #### Scenario: Start in a project folder
-- **WHEN** an MCP client launches `kicadspice mcp` in a folder holding `amp.kicad_pro` and `amp.kicad_sch`
+- **WHEN** an MCP client launches `spiceanalyst mcp` in a folder holding `amp.kicad_pro` and `amp.kicad_sch`
 - **THEN** the command completes the MCP handshake on standard input and output, lists its tools, and treats `amp.kicad_sch` as the default project
 
 #### Scenario: Path does not exist
-- **WHEN** a client launches `kicadspice mcp missing/`
+- **WHEN** a client launches `spiceanalyst mcp missing/`
 - **THEN** the command exits with a nonzero status, names the path on standard error, writes nothing to standard output and starts no web server
 
 ### Requirement: Use the live server for the root
-The MCP server SHALL perform every tool through the HTTP API of the `kicadspice serve` process for its root, and SHALL NOT run simulations, read or write config files, or validate configs itself. Before calling the API it SHALL find the live server for the root through the launcher's server registry; when none is live, it SHALL start one detached, as `kicadspice ui --no-browser` does, and that server SHALL keep running after the MCP server exits. It SHALL NOT open a browser.
+The MCP server SHALL perform every tool through the HTTP API of the `spiceanalyst serve` process for its root, and SHALL NOT run simulations, read or write config files, or validate configs itself. Before calling the API it SHALL find the live server for the root through the launcher's server registry; when none is live, it SHALL start one detached, as `spiceanalyst ui --no-browser` does, and that server SHALL keep running after the MCP server exits. It SHALL NOT open a browser.
 
 When the server stops answering during a session, the next tool call SHALL find or start a live server again. When no server can be started, the tool SHALL fail with the launcher's message, which names the server's log file.
 
 #### Scenario: Reuse the UI's server
-- **WHEN** the user has `kicadspice ui` open for a root and an agent connected through `kicadspice mcp` for the same root calls a tool
+- **WHEN** the user has `spiceanalyst ui` open for a root and an agent connected through `spiceanalyst mcp` for the same root calls a tool
 - **THEN** the call is served by that same server, and no second server is started
 
 #### Scenario: Start a server when none runs
 - **WHEN** no server is running for the root and an agent calls `list_projects`
-- **THEN** a detached server is started for the root and recorded in the registry, the call returns the projects, and `kicadspice ui --list` lists the server
+- **THEN** a detached server is started for the root and recorded in the registry, the call returns the projects, and `spiceanalyst ui --list` lists the server
 
 #### Scenario: Server stopped mid-session
-- **WHEN** the root's server is stopped with `kicadspice ui --stop` and the agent then calls `get_config`
+- **WHEN** the root's server is stopped with `spiceanalyst ui --stop` and the agent then calls `get_config`
 - **THEN** a server is started again and the call returns the config
 
 ### Requirement: Identify projects
@@ -41,7 +41,7 @@ Every tool that works on a project SHALL take an optional `project`: the root-re
 `list_projects` SHALL return the root, the default project (or none), and each project's `path`, `has_config` and `has_netlist`, as `GET /api/projects` reports them.
 
 #### Scenario: Default project
-- **WHEN** `kicadspice mcp` was started for `amp.kicad_pro` and the agent calls `get_config` without `project`
+- **WHEN** `spiceanalyst mcp` was started for `amp.kicad_pro` and the agent calls `get_config` without `project`
 - **THEN** the config of `amp.kicad_sch` is returned
 
 #### Scenario: Several projects and none named
@@ -178,9 +178,9 @@ A run's result summary SHALL NOT contain raw samples. It SHALL contain the proje
 For a `tran` or `ac` run or a sweep that has data, the summary SHALL give the absolute path of the data file and its columns:
 - a `tran` run SHALL be written as one CSV, `time` then one column per probe (a current as `I(<entry>)`);
 - an `ac` run SHALL be written as one CSV, `frequency` then `<probe>_re` and `<probe>_im` per probe;
-- a sweep SHALL be saved as the files `kicadspice run --sweep` writes: `<stem>.parquet` and `<stem>.sweep.json`, and `<stem>.csv` for an `op` sweep.
+- a sweep SHALL be saved as the files `spiceanalyst run --sweep` writes: `<stem>.parquet` and `<stem>.sweep.json`, and `<stem>.csv` for an `op` sweep.
 
-The files SHALL be written in the project's `_spice/data/` folder (beside the schematic, created when missing), where `kicadspice run` writes its output, and a single run's CSV SHALL be named `<stem>_<id>.csv` with `<stem>` = `<kebab-name>_<type>` of the study as it ran and `<id>` the study's id (made file-safe), so two studies with one name keep separate files. A later run of the same study SHALL replace them. When the run's data is no longer held by the server when the file is written, the summary SHALL say it was replaced by a newer run, and when the server has no file for another reason, that no data file was written, instead of failing.
+The files SHALL be written in the project's `_spice/data/` folder (beside the schematic, created when missing), where `spiceanalyst run` writes its output, and a single run's CSV SHALL be named `<stem>_<id>.csv` with `<stem>` = `<kebab-name>_<type>` of the study as it ran and `<id>` the study's id (made file-safe), so two studies with one name keep separate files. A later run of the same study SHALL replace them. When the run's data is no longer held by the server when the file is written, the summary SHALL say it was replaced by a newer run, and when the server has no file for another reason, that no data file was written, instead of failing.
 
 #### Scenario: Transient summary
 - **WHEN** a `tran` study named "Step response" probing `/out` and `Q1:c` finishes with 412 points from 0 to 2 ms
@@ -359,7 +359,7 @@ When the web server refuses a project's config because it resolves outside the r
 - **THEN** the summary has no data file and a note saying it could not be saved because the folder resolves outside the root, and nothing is written in the outside folder
 
 ### Requirement: Unsaved data file names the path and cause
-When the MCP server cannot save a run's or sweep's data file in the project's `_spice/data/` folder because of a file system error, the summary's note SHALL name the file or folder and the likely cause, in the same terms as `kicadspice run` (see the `cli-node-voltage` capability's "Output folder and file errors name the path and cause"), and the run SHALL still be reported with its results.
+When the MCP server cannot save a run's or sweep's data file in the project's `_spice/data/` folder because of a file system error, the summary's note SHALL name the file or folder and the likely cause, in the same terms as `spiceanalyst run` (see the `cli-node-voltage` capability's "Output folder and file errors name the path and cause"), and the run SHALL still be reported with its results.
 
 #### Scenario: Data file open in another program
 - **WHEN** an agent's `tran` run finishes on Windows and its data file in `_spice/data/` is open in a program that locks it

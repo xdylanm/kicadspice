@@ -1,6 +1,6 @@
 ## Purpose
 
-The user documentation that a new user needs: a usage guide with a fixed structure (contents, overview, installation, quick start, configuration reference, web UI, agent interface), installation instructions for Linux and Windows, the supported versions stated consistently, a README that briefly says what kicadspice is and that it is in beta and lists the docs, and design and developer documents kept apart from the user guide.
+The user documentation that a new user needs: a usage guide with a fixed structure (contents, overview, installation, quick start, configuration reference, web UI, agent interface), installation instructions for Linux and Windows, the supported versions stated consistently, a README that briefly says what spiceanalyst is and that it is in beta and lists the docs, and design and developer documents kept apart from the user guide.
 
 ## Requirements
 
@@ -38,37 +38,37 @@ Every link from one of `README.md`, `docs/usage.md`, `docs/api.md`, `docs/design
 
 ### Requirement: Overview and boundaries
 
-The Overview SHALL describe each way to run kicadspice:
-- `kicadspice run` from the command line or a script;
-- the web UI through `kicadspice serve` and `kicadspice ui`;
+The Overview SHALL describe each way to run spiceanalyst:
+- `spiceanalyst run` from the command line or a script;
+- the web UI through `spiceanalyst serve` and `spiceanalyst ui`;
 - the KiCad plugin;
-- an agent through `kicadspice mcp`.
+- an agent through `spiceanalyst mcp`.
 
 It SHALL also state the current boundaries:
-- single runs and parameter sweeps are supported, but yield analysis, optimization and reduced-order model training must be built on top of kicadspice, outside it;
-- the plots cover common traces for single runs and sweeps, and more complex visualizations are built from the exported data, outside kicadspice.
+- single runs and parameter sweeps are supported, but yield analysis, optimization and reduced-order model training must be built on top of spiceanalyst, outside it;
+- the plots cover common traces for single runs and sweeps, and more complex visualizations are built from the exported data, outside spiceanalyst.
 
 #### Scenario: A user wants a Monte Carlo yield analysis
-- **WHEN** a reader checks whether kicadspice does yield analysis
-- **THEN** the Overview says it doesn't, and that it is composed outside kicadspice from runs and sweeps
+- **WHEN** a reader checks whether spiceanalyst does yield analysis
+- **THEN** the Overview says it doesn't, and that it is composed outside spiceanalyst from runs and sweeps
 
 ### Requirement: Installation per platform
 
 The Installation section SHALL give, for Linux and for Windows:
 - the requirements: Python 3.13 or later, ngspice 47 or later, and KiCad 9 or later for `kicad-cli`;
-- how to install kicadspice as a command;
-- how to install ngspice 47 and make kicadspice find it. On Windows this means the official build, with `ngspice_con` on `PATH` or `NGSPICE_EXE` set to `ngspice_con.exe`, because the Windows `ngspice.exe` is a GUI program;
-- how kicadspice finds `kicad-cli` (`KICAD_CLI`, else one chosen per project from the plugin's KiCad, `PATH` and KiCad's standard install folders), including where KiCad installs it on Windows. It SHALL also say that each KiCad version reads its own path variables;
+- how to install spiceanalyst as a command;
+- how to install ngspice 47 and make spiceanalyst find it. On Windows this means the official build, with `ngspice_con` on `PATH` or `NGSPICE_EXE` set to `ngspice_con.exe`, because the Windows `ngspice.exe` is a GUI program;
+- how spiceanalyst finds `kicad-cli` (`KICAD_CLI`, else one chosen per project from the plugin's KiCad, `PATH` and KiCad's standard install folders), including where KiCad installs it on Windows. It SHALL also say that each KiCad version reads its own path variables;
 - how to install the KiCad plugin;
 - the project layout and the recommended `.gitignore` lines.
 
 #### Scenario: A Windows user installs ngspice
 - **WHEN** a Windows user follows the ngspice instructions
-- **THEN** they download the official ngspice 47 build, put its `Spice64\bin` folder on `PATH` (or set `NGSPICE_EXE` to `ngspice_con.exe`), and `kicadspice` runs studies without opening an ngspice window
+- **THEN** they download the official ngspice 47 build, put its `Spice64\bin` folder on `PATH` (or set `NGSPICE_EXE` to `ngspice_con.exe`), and `spiceanalyst` runs studies without opening an ngspice window
 
 #### Scenario: Minimum KiCad version
 - **WHEN** a reader looks for the supported KiCad versions
-- **THEN** the guide says KiCad 9 or later, and no user-facing text in the guide, the READMEs or kicadspice's messages names an older minimum
+- **THEN** the guide says KiCad 9 or later, and no user-facing text in the guide, the READMEs or spiceanalyst's messages names an older minimum
 
 ### Requirement: Quick start
 
@@ -76,18 +76,18 @@ The Quick start SHALL take a new user from a KiCad project to results using only
 1. export the netlist;
 2. create a config;
 3. run an `op`, a `tran` and an `ac` study and a sweep in the web UI;
-4. run the same config with `kicadspice run`.
+4. run the same config with `spiceanalyst run`.
 
 It SHALL use example projects that the user can get from the repository and that need no external model library, and link to the reference sections for each step.
 
 #### Scenario: Following the quick start
-- **WHEN** a new user with kicadspice, ngspice and KiCad installed follows the quick start on the example project
-- **THEN** they see op values, a transient waveform, a Bode plot and a sweep in the web UI, and the same studies' results from `kicadspice run`
+- **WHEN** a new user with spiceanalyst, ngspice and KiCad installed follows the quick start on the example project
+- **THEN** they see op values, a transient waveform, a Bode plot and a sweep in the web UI, and the same studies' results from `spiceanalyst run`
 
 ### Requirement: README for new users
 
 `README.md`, which is also the PyPI project description, SHALL be a brief overview containing:
-- what kicadspice does, drawn from the design principles and the guide's Overview;
+- what spiceanalyst does, drawn from the design principles and the guide's Overview;
 - a beta notice saying what is stable, that the configuration format may still change before 1.0, and where to report issues (the GitHub issue tracker);
 - the install command;
 - a list of the project's documents: the usage guide (with its Installation, Quick start and Overview sections), the API reference, the design principles, the developer guide and the changelog.
@@ -96,7 +96,7 @@ It SHALL NOT hold the design principles or the development notes themselves. Its
 
 #### Scenario: A user reads the PyPI page
 - **WHEN** a user opens the project's PyPI page
-- **THEN** they see what kicadspice is, that it is a beta whose config format may change, how to install it, where to report issues, and links to the docs that open on GitHub
+- **THEN** they see what spiceanalyst is, that it is a beta whose config format may change, how to install it, where to report issues, and links to the docs that open on GitHub
 
 ### Requirement: Design and developer documents
 

@@ -6,7 +6,7 @@ Lets an agent do in the web UI what the user does there for viewing and running:
 ## Requirements
 
 ### Requirement: Action catalogue
-kicadspice SHALL ship one action catalogue, a JSON file in the package that the page and the MCP server both read. Each entry SHALL have:
+spiceanalyst SHALL ship one action catalogue, a JSON file in the package that the page and the MCP server both read. Each entry SHALL have:
 - `name`: a unique snake_case name;
 - `target`: `workspace` (no study or tile addressed), `study` (a study id is required) or `tile` (a tile id is required);
 - `tile_kind` (optional): the tile kind the action applies to (`waveform` or `values`);
@@ -101,7 +101,7 @@ A page record that shows the project but has no open stream (a tab hidden for mo
 - **THEN** nothing is queued and the answer lists the page as `refused`, saying it is in a background tab
 
 ### Requirement: Applying an action in the page
-A page that receives an `action` event SHALL carry it out through the same code its own controls use, and SHALL reply with `POST /api/ui/replies/<id>`, naming itself with the `X-Kicadspice-Page` header, with a body `{"status", "message", "tile"}`. `status` SHALL be:
+A page that receives an `action` event SHALL carry it out through the same code its own controls use, and SHALL reply with `POST /api/ui/replies/<id>`, naming itself with the `X-Spiceanalyst-Page` header, with a body `{"status", "message", "tile"}`. `status` SHALL be:
 - `applied`: done (also when the page already showed the requested state, with a message saying so);
 - `not_found`: the page does not show the project, or the study, tile, or probe does not exist there; the message SHALL say which;
 - `refused`: the action cannot be done now or there (see the actions' rules below); the message SHALL say why;
