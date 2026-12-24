@@ -11,15 +11,14 @@
 - [x] 2.2 Add a test that `KICADSPICE_*` variables are ignored, and verify it passes
 - [x] 2.3 Set the version to 0.2.0 and add `keywords` naming KiCad, ngspice and SPICE to `pyproject.toml`; verify `scripts/check_dist.py` passes and extend it to fail when the wheel has a `kicadspice` command or package
 
-## 3. Final kicadspice release
+## 3. The former PyPI project
 
-- [x] 3.1 Add `compat/kicadspice/` (0.1.1, no dependencies, README, one module and the command); verify a test runs it with and without arguments and checks the message and exit status 1
-- [x] 3.2 Build it, run `twine check`, and install the wheel in a fresh environment; verify `kicadspice ui x` prints the message, and that the `spiceanalyst` sdist does not contain `compat/`
+- [x] 3.1 Hold no package for `kicadspice` in the repository; verify there is no `compat/` folder and nothing refers to one
 
 ## 4. Documentation and specs
 
 - [x] 4.1 Add the 0.2.0 changelog entry (Unreleased) and an "Upgrading from kicadspice" section in `docs/usage.md`; verify they cover every step in the "Upgrade notes" requirement
-- [x] 4.2 Update "Releasing" in `docs/developers.md` with the new publisher settings and the one-time upload of `kicadspice` 0.1.1; verify its commands against `scripts/release.py`
+- [x] 4.2 Update "Releasing" in `docs/developers.md` with the new publisher settings; verify its commands against `scripts/release.py`
 - [x] 4.3 Sweep the name in `openspec/specs/`, headings and purposes included, as its own commit; verify `openspec validate --all --strict` reports nothing new (two specs already had a placeholder Purpose) and no old name remains except where a delta puts it
 
 ## 5. Integration
@@ -34,4 +33,4 @@
 - [ ] 6.1 Merge, rename the GitHub repository and update its description; verify an old link redirects and `git fetch` works with the updated remote
 - [ ] 6.2 Check PyPI's trusted publisher (already set up) names repository `spiceanalyst`, add TestPyPI's, and run a rehearsal; verify `spiceanalyst 0.2.0.devN` installs from TestPyPI
 - [ ] 6.3 Date the changelog entry and tag `v0.2.0`; verify a clean `uv tool install spiceanalyst` works
-- [ ] 6.4 Upload `kicadspice` 0.1.1; verify `uv tool upgrade kicadspice` leads to the rename message
+- [ ] 6.4 Archive `kicadspice` on PyPI; verify its page shows it as archived
