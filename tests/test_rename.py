@@ -11,6 +11,7 @@ from spiceanalyst import kicad, launcher
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPAT = ROOT / "compat" / "kicadspice"
+needs_compat = pytest.mark.skipif(not COMPAT.is_dir(), reason="the sdist does not hold compat/")
 
 
 def test_former_cache_variable_is_ignored(tmp_path):
@@ -32,6 +33,7 @@ def test_former_kicad_cli_hint_is_ignored(tmp_path, monkeypatch):
         kicad.find_kicad_cli()
 
 
+@needs_compat
 @pytest.mark.parametrize("arguments", [[], ["run", "config.json"], ["ui", "amp.kicad_pro"], ["--version"]])
 def test_last_kicadspice_release_only_explains_the_rename(arguments, tmp_path):
     result = subprocess.run([sys.executable, str(COMPAT / "kicadspice.py"), *arguments], cwd=tmp_path, capture_output=True, text=True, timeout=30)
@@ -39,6 +41,7 @@ def test_last_kicadspice_release_only_explains_the_rename(arguments, tmp_path):
     assert "uv tool install spiceanalyst" in result.stderr and "#upgrading-from-kicadspice" in result.stderr
 
 
+@needs_compat
 def test_last_kicadspice_release_metadata():
     project = tomllib.loads((COMPAT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert (project["name"], project["version"]) == ("kicadspice", "0.1.1")
