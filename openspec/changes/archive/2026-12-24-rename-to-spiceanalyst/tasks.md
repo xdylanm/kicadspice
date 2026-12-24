@@ -26,11 +26,11 @@
 - [x] 5.1 Start the web UI and verify the title, the page's own requests (renamed headers), a study run, and a saved layout after a reload
 - [x] 5.2 Install the plugin in KiCad 9, 10 and 11 and verify the button opens the UI in each
 - [x] 5.3 Connect an agent to `spiceanalyst mcp` and verify it lists projects and runs a study
-- [ ] 5.4 Open the pull request and verify CI passes on Linux and Windows
+- [x] 5.4 Open the pull request and verify CI passes on Linux and Windows
 
 ## 6. Release (maintainer)
 
-- [ ] 6.1 Merge, rename the GitHub repository and update its description; verify an old link redirects and `git fetch` works with the updated remote
-- [ ] 6.2 Check PyPI's trusted publisher (already set up) names repository `spiceanalyst`, add TestPyPI's, and run a rehearsal; verify `spiceanalyst 0.2.0.devN` installs from TestPyPI
+- [x] 6.1 Merge, rename the GitHub repository and update its description; verify an old link redirects and `git fetch` works with the updated remote
+- [x] 6.2 Check PyPI's trusted publisher (already set up) names repository `spiceanalyst`, add TestPyPI's, and run a rehearsal; verify `spiceanalyst 0.2.0.devN` installs from TestPyPI
 - [ ] 6.3 Date the changelog entry and tag `v0.2.0`; verify a clean `uv tool install spiceanalyst` works
 - [ ] 6.4 Archive `kicadspice` on PyPI; verify its page shows it as archived

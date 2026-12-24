@@ -4,7 +4,7 @@ All notable changes to spiceanalyst (called kicadspice in 0.1.0) are listed here
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-24
 
 The project is now called **spiceanalyst**; it was kicadspice. Nothing else changes: the config format, the `_spice/` folder and the simulation results are the same.
 
