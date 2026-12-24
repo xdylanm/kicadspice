@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["README.md", "compat/kicadspice/README.md", "CONTRIBUTING.md", "docs/usage.md", "docs/api.md", "docs/design.md",
+DOCS = ["README.md", "CONTRIBUTING.md", "docs/usage.md", "docs/api.md", "docs/design.md",
         "docs/developers.md", "kicad_plugin/README.md"]
 GITHUB = "https://github.com/xdylanm/spiceanalyst/blob/main/"
 

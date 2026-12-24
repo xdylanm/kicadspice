@@ -119,13 +119,3 @@ pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url ht
 * *PyPI refuses the upload* (trusted publisher not set up or the environment name differs): fix the setup and re-run the failed job.
 
 A published version can be yanked on PyPI but its number can never be used again, so a mistake after the upload needs a new version.
-
-### The last kicadspice release
-
-The project was called kicadspice until 0.2.0. `compat/kicadspice/` is a last release under that name, 0.1.1: a `kicadspice` command that only says what to install instead. Upload it once, by hand, after `spiceanalyst` 0.2.0 is on PyPI:
-
-```bash
-python -m build --outdir dist/kicadspice compat/kicadspice
-twine check --strict dist/kicadspice/*
-twine upload dist/kicadspice/*        # asks for a PyPI token for the kicadspice project
-```

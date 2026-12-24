@@ -52,7 +52,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "src" / "spiceanalyst" / "web" / "static"
 VENDOR = STATIC / "vendor"
-FORBIDDEN_SDIST_PREFIXES = (".claude/", ".venv/", "openspec/", ".git/", ".github/", "compat/")
+FORBIDDEN_SDIST_PREFIXES = (".claude/", ".venv/", "openspec/", ".git/", ".github/")
 SERVE_TIMEOUT = 60  # seconds to wait for the server to answer
 
 

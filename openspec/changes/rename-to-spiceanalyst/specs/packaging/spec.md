@@ -26,18 +26,6 @@ The distribution, its import package and its command SHALL be named `spiceanalys
 - **WHEN** `KICADSPICE_CACHE_DIR` is set and `SPICEANALYST_CACHE_DIR` is not
 - **THEN** the default `spiceanalyst` cache folder is used
 
-### Requirement: Final release under the former name
-
-The repository SHALL hold the source of a final `kicadspice` release, version `0.1.1`, with no dependencies. Its `kicadspice` command SHALL, whatever its arguments, print to standard error that the project is now `spiceanalyst`, how to install it, and where the upgrade notes are, then exit with status 1. Its package description SHALL say the same. It SHALL NOT be part of the `spiceanalyst` distribution.
-
-#### Scenario: Former command after an upgrade
-- **WHEN** a user upgrades `kicadspice` to 0.1.1 and runs `kicadspice run config.json`
-- **THEN** nothing is simulated, standard error names `spiceanalyst` and how to install it, and the exit status is 1
-
-#### Scenario: Former KiCad plugin
-- **WHEN** a user with the 0.1.0 plugin and `kicadspice` 0.1.1 clicks the plugin's button
-- **THEN** the plugin's error dialog shows the rename message
-
 ### Requirement: Upgrade notes
 
 The 0.2.0 changelog entry and the usage guide SHALL tell a user of `kicadspice` 0.1.0 how to switch: stop a running server, replace the package, replace the KiCad plugin folder, rename environment variables, register the MCP server again, and change a config's `$schema` line to the new URL. They SHALL say that saved browser layouts are not carried over.
