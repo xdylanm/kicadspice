@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spiceanalyst import cli
+from spiceanalyst import __version__, cli
 from spiceanalyst.cli import main
 from spiceanalyst.rawfile import RawReadError
 from tests.support import ATTENUVERTER_SOURCES, CLK_RAILS, library_path, localized_project, needs_sim, shell_exe
@@ -947,7 +947,7 @@ def test_version_flag(capsys):
 
     captured = capsys.readouterr()
     assert error.value.code == 0
-    assert captured.out == "spiceanalyst 0.1.0\n"
+    assert captured.out == f"spiceanalyst {__version__}\n"
 
 # --- netlist editor / simulator failure scenarios ---
 
