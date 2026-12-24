@@ -1,20 +1,20 @@
 ## Purpose
 
-What a built kicadspice distribution contains and declares (its version, metadata, license, third-party notices and changelog), and the CI check that a built wheel installs and runs outside the repository, so a release to PyPI works for a new user.
+What a built spiceanalyst distribution contains and declares (its version, metadata, license, third-party notices and changelog), and the CI check that a built wheel installs and runs outside the repository, so a release to PyPI works for a new user.
 
 ## Requirements
 
 ### Requirement: One package version
 
-The package version SHALL be defined in exactly one place in the source. The built distribution's version, the installed package metadata, and the output of `kicadspice --version` SHALL all report that version. The first release's version SHALL be `0.1.0`.
+The package version SHALL be defined in exactly one place in the source. The built distribution's version, the installed package metadata, and the output of `spiceanalyst --version` SHALL all report that version. The first release's version SHALL be `0.1.0`.
 
 #### Scenario: Version reported by the CLI
-- **WHEN** a user runs `kicadspice --version` from an installed wheel
-- **THEN** it prints `kicadspice 0.1.0`, the same version as the wheel's file name and `importlib.metadata.version("kicadspice")`
+- **WHEN** a user runs `spiceanalyst --version` from an installed wheel
+- **THEN** it prints `spiceanalyst 0.1.0`, the same version as the wheel's file name and `importlib.metadata.version("spiceanalyst")`
 
 #### Scenario: Version changed in the source
 - **WHEN** a maintainer changes the version in its one place and rebuilds
-- **THEN** the wheel, the metadata and `kicadspice --version` all report the new version, with no other file edited
+- **THEN** the wheel, the metadata and `spiceanalyst --version` all report the new version, with no other file edited
 
 ### Requirement: Package metadata
 
@@ -22,7 +22,7 @@ The distribution metadata SHALL declare:
 - the license as the SPDX expression `MIT`, with the repository's `LICENSE` file (MIT, copyright 2026 xdylanm) included as a license file;
 - the author as `xdylanm`, with no email address;
 - project URLs for the homepage, source, issue tracker, documentation and changelog, all on the project's GitHub repository;
-- a description of what kicadspice does, the supported Python versions, and a beta development status.
+- a description of what spiceanalyst does, the supported Python versions, and a beta development status.
 
 #### Scenario: Metadata of a built wheel
 - **WHEN** the wheel's metadata is read
@@ -65,8 +65,8 @@ The repository SHALL keep a `CHANGELOG.md` in the Keep a Changelog format, newes
 CI SHALL build the sdist and wheel for every pull request to `main` and every push to `main`, and SHALL fail when any of the following goes wrong:
 - `twine check` fails;
 - the wheel lacks a static UI file, vendored asset or license file;
-- the wheel, installed into a fresh virtual environment with no access to the repository's source, fails to run `kicadspice --version` with the expected version;
-- `kicadspice serve`, started from that environment, fails to return the UI page and a vendored asset.
+- the wheel, installed into a fresh virtual environment with no access to the repository's source, fails to run `spiceanalyst --version` with the expected version;
+- `spiceanalyst serve`, started from that environment, fails to return the UI page and a vendored asset.
 
 The same check SHALL be runnable locally by one command.
 
@@ -75,7 +75,7 @@ The same check SHALL be runnable locally by one command.
 - **THEN** the CI package check fails and names the missing file
 
 #### Scenario: The installed wheel serves the UI
-- **WHEN** the CI package check installs the wheel into a fresh environment and starts `kicadspice serve`
+- **WHEN** the CI package check installs the wheel into a fresh environment and starts `spiceanalyst serve`
 - **THEN** the page and a vendored asset are served, and the check passes
 
 ### Requirement: Release from a tag

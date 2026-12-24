@@ -1,6 +1,6 @@
 ## Purpose
 
-Let users create or load a simulation project, edit its `op` and `tran` studies, run them, and read the probed values and plot, measure and export the transient waveforms from a browser, served by a local `kicadspice` process.
+Let users create or load a simulation project, edit its `op` and `tran` studies, run them, and read the probed values and plot, measure and export the transient waveforms from a browser, served by a local `spiceanalyst` process.
 ## Requirements
 ### Requirement: Local web server
 The CLI SHALL provide a `serve` subcommand taking a required `--root <dir>` and an optional `--port <n>`. It SHALL start a web server that serves the browser UI and its API, listening on the loopback interface (`127.0.0.1`) only. There SHALL be no option to bind another interface. The command SHALL fail with a diagnostic on standard error and a nonzero exit status when `--root` is not an existing directory.
@@ -10,11 +10,11 @@ The server SHALL record itself in the server registry while it runs (see the `ui
 A shutdown, by the stop token or by Ctrl+C, SHALL complete within 5 seconds even while pages hold open live update streams: the server SHALL end those streams rather than wait for the pages to close them.
 
 #### Scenario: Server starts on loopback
-- **WHEN** a user runs `kicadspice serve --root <dir>` with an existing directory
+- **WHEN** a user runs `spiceanalyst serve --root <dir>` with an existing directory
 - **THEN** the UI is reachable at `http://127.0.0.1:<port>/` and the command reports that URL
 
 #### Scenario: Missing root
-- **WHEN** a user runs `kicadspice serve --root <dir>` and `<dir>` does not exist
+- **WHEN** a user runs `spiceanalyst serve --root <dir>` and `<dir>` does not exist
 - **THEN** the command exits with a nonzero status and names the directory on standard error
 
 #### Scenario: Shutdown with the token
@@ -26,7 +26,7 @@ A shutdown, by the stop token or by Ctrl+C, SHALL complete within 5 seconds even
 - **THEN** the server rejects the request and keeps serving
 
 #### Scenario: Shutdown with open pages
-- **WHEN** two browser pages are open on the server and the user runs `kicadspice ui --stop`
+- **WHEN** two browser pages are open on the server and the user runs `spiceanalyst ui --stop`
 - **THEN** the server process exits within 5 seconds and its registry record is gone
 
 ### Requirement: Root confinement
@@ -41,7 +41,7 @@ Every file the server reads or writes on behalf of the UI SHALL lie inside the `
 - **THEN** no file is created or changed under the root
 
 ### Requirement: Project listing
-The server SHALL list as a project each `.kicad_sch` file under the root that has a sibling `<name>.kicad_pro` (the root schematic of a KiCad project) or a sibling `<name>.json` config, giving its root-relative path and, for each, whether a sibling `<name>.json` config exists and whether its netlist `_spice/<name>.cir` exists (see the `netlist-export` capability's sheet netlist names). A `<name>.cir` beside the schematic SHALL NOT count as a netlist. A `.kicad_sch` file inside a `_spice` folder SHALL NOT be listed. A `.kicad_sch` with neither sibling, such as a sub-sheet file or a KiCad autosave copy, SHALL NOT be listed. A `.kicad_pro` without a sibling `<name>.kicad_sch` SHALL NOT be listed. kicadspice's own temporary schematic copies, made while a sheet is exported, SHALL NOT be listed. Leaving a schematic out of the listing SHALL NOT stop the other project operations from accepting its path.
+The server SHALL list as a project each `.kicad_sch` file under the root that has a sibling `<name>.kicad_pro` (the root schematic of a KiCad project) or a sibling `<name>.json` config, giving its root-relative path and, for each, whether a sibling `<name>.json` config exists and whether its netlist `_spice/<name>.cir` exists (see the `netlist-export` capability's sheet netlist names). A `<name>.cir` beside the schematic SHALL NOT count as a netlist. A `.kicad_sch` file inside a `_spice` folder SHALL NOT be listed. A `.kicad_sch` with neither sibling, such as a sub-sheet file or a KiCad autosave copy, SHALL NOT be listed. A `.kicad_pro` without a sibling `<name>.kicad_sch` SHALL NOT be listed. spiceanalyst's own temporary schematic copies, made while a sheet is exported, SHALL NOT be listed. Leaving a schematic out of the listing SHALL NOT stop the other project operations from accepting its path.
 
 #### Scenario: Schematic with config and netlist
 - **WHEN** the root contains `basic_R_divider/basic_R_divider.kicad_sch`, `.kicad_pro`, `.json` and `_spice/basic_R_divider.cir`
@@ -84,11 +84,11 @@ The server SHALL list as a project each `.kicad_sch` file under the root that ha
 - **THEN** the listing marks it as having no netlist
 
 ### Requirement: Create a project config
-The server SHALL create a project config by writing `<name>.json` beside an existing `<name>.kicad_sch`. The new file SHALL begin with `"$schema"`, the URL of kicadspice's schema for the current config format, and `"format_version"`, the current format (see the `config-schema` capability), in that order. It SHALL name the project by its name, the schematic's file name without `.kicad_sch`, as `project` (see the `cli-node-voltage` capability's "Project name in a configuration") and SHALL contain one `op` study with id `op`, name `Operating point` and no probes, written as `"probes": {"voltage": [], "current": []}`, so the file passes the same validation as the CLI. When the project's netlist resolves and can be read, that study SHALL also have `parameters` holding one `{"param": <name>, "value": <value>}` entry per top-level `.param` definition the netlist information gives, in the same order, with the same spelling and value text. When the netlist has no top-level `.param`, is absent, or cannot be read, the study SHALL have no `parameters`, and creating the config SHALL still succeed. The server SHALL NOT overwrite an existing config and SHALL report an error when the schematic does not exist.
+The server SHALL create a project config by writing `<name>.json` beside an existing `<name>.kicad_sch`. The new file SHALL begin with `"$schema"`, the URL of spiceanalyst's schema for the current config format, and `"format_version"`, the current format (see the `config-schema` capability), in that order. It SHALL name the project by its name, the schematic's file name without `.kicad_sch`, as `project` (see the `cli-node-voltage` capability's "Project name in a configuration") and SHALL contain one `op` study with id `op`, name `Operating point` and no probes, written as `"probes": {"voltage": [], "current": []}`, so the file passes the same validation as the CLI. When the project's netlist resolves and can be read, that study SHALL also have `parameters` holding one `{"param": <name>, "value": <value>}` entry per top-level `.param` definition the netlist information gives, in the same order, with the same spelling and value text. When the netlist has no top-level `.param`, is absent, or cannot be read, the study SHALL have no `parameters`, and creating the config SHALL still succeed. The server SHALL NOT overwrite an existing config and SHALL report an error when the schematic does not exist.
 
 #### Scenario: Create beside a schematic
 - **WHEN** a user creates a project for `a/b.kicad_sch` and `a/b.json` does not exist
-- **THEN** `a/b.json` is written starting with `$schema` and `"format_version": 1`, with `project` `b` and a single `op` study, and `kicadspice run a/b.json` accepts it
+- **THEN** `a/b.json` is written starting with `$schema` and `"format_version": 1`, with `project` `b` and a single `op` study, and `spiceanalyst run a/b.json` accepts it
 
 #### Scenario: Config already exists
 - **WHEN** a user creates a project for a schematic whose `<name>.json` already exists
@@ -96,16 +96,16 @@ The server SHALL create a project config by writing `<name>.json` beside an exis
 
 #### Scenario: Starter study gets the netlist's .param entries
 - **WHEN** a user creates a project for the `param_divider` schematic and its config does not exist
-- **THEN** the starter `op` study has `parameters` `[{"param": "n", "value": "2"}, {"param": "m", "value": "2"}, {"param": "R_base", "value": "10k"}]`, and `kicadspice run` accepts the config
+- **THEN** the starter `op` study has `parameters` `[{"param": "n", "value": "2"}, {"param": "m", "value": "2"}, {"param": "R_base", "value": "10k"}]`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Starter study without .param entries
 - **WHEN** a user creates a project for a schematic whose netlist has no top-level `.param`, or has no netlist
 - **THEN** the config is written with a starter `op` study that has no `parameters`
 
 ### Requirement: Load and save a project config
-The server SHALL return a project's config as parsed JSON together with its version: an opaque identifier of the file's content. Two different contents SHALL get different versions, however close together they were written; writing the same bytes again (a save that changes nothing, a touch, or an outside edit that restores the content) SHALL keep the version. A load's version SHALL never be newer than the config it returns, and a save's response SHALL give the version of the content that save wrote. A save SHALL validate the supplied config with the same rules as `kicadspice run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis`, `sources` and `sweep`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A save SHALL write `format_version` as the current format, whether the supplied config has one or not. A save SHALL keep a supplied `$schema` as it is, except that one that is kicadspice's schema URL for another format SHALL be replaced by the current format's URL; a save SHALL NOT add a `$schema` to a config that has none. A load of a config that kicadspice refuses for its `format_version` (see the `config-schema` capability) SHALL fail with that message and SHALL NOT change the file. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's current version differs from the version supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
+The server SHALL return a project's config as parsed JSON together with its version: an opaque identifier of the file's content. Two different contents SHALL get different versions, however close together they were written; writing the same bytes again (a save that changes nothing, a touch, or an outside edit that restores the content) SHALL keep the version. A load's version SHALL never be newer than the config it returns, and a save's response SHALL give the version of the content that save wrote. A save SHALL validate the supplied config with the same rules as `spiceanalyst run` and, when valid, replace the file's contents with the supplied config, preserving every field the UI did not edit (such as `description`, non-`op` studies, `analysis`, `sources` and `sweep`). When the loaded config has a study whose `probes` is in the older list form, the server SHALL return that study's `probes` as `{"voltage": <the list>, "current": []}`. The UI SHALL NOT mark that as an unsaved edit, and the file SHALL NOT be rewritten until the user next saves, which then writes every study's `probes` in the object form. A save SHALL write `format_version` as the current format, whether the supplied config has one or not. A save SHALL keep a supplied `$schema` as it is, except that one that is spiceanalyst's schema URL for another format SHALL be replaced by the current format's URL; a save SHALL NOT add a `$schema` to a config that has none. A load of a config that spiceanalyst refuses for its `format_version` (see the `config-schema` capability) SHALL fail with that message and SHALL NOT change the file. A config that fails validation SHALL NOT be written, and the response SHALL carry the validation message. A save SHALL be refused when the file's current version differs from the version supplied with it, leaving the file unchanged and letting the user choose to reload or to overwrite explicitly.
 
-A save request MAY name the page that sends it with the `X-Kicadspice-Page` header. A successful save's response SHALL be `{"version", "unsaved_pages"}`, where `unsaved_pages` is the number of open pages, other than the saving page, that show the saved project, had unsaved edits, and were sent a `config` event for this save (see "Detecting config changes"); it SHALL be `0` when there are none. Those pages keep their edits and show the "changed on disk" banner (see "Following config changes in the page").
+A save request MAY name the page that sends it with the `X-Spiceanalyst-Page` header. A successful save's response SHALL be `{"version", "unsaved_pages"}`, where `unsaved_pages` is the number of open pages, other than the saving page, that show the saved project, had unsaved edits, and were sent a `config` event for this save (see "Detecting config changes"); it SHALL be `0` when there are none. Those pages keep their edits and show the "changed on disk" banner (see "Following config changes in the page").
 
 #### Scenario: Round-trip preserves unedited content
 - **WHEN** a config containing a `tran` study, `sources` and a `description` is loaded, an `op` study is renamed in the UI, and the config is saved
@@ -121,7 +121,7 @@ A save request MAY name the page that sends it with the `X-Kicadspice-Page` head
 
 #### Scenario: Old probes list migrated on save
 - **WHEN** a config whose studies have `"probes": ["/Vout"]` is loaded, the file is not changed by loading, and the user renames a study and saves
-- **THEN** the written file has `"probes": {"voltage": ["/Vout"], "current": []}` for each such study, and `kicadspice run` accepts it
+- **THEN** the written file has `"probes": {"voltage": ["/Vout"], "current": []}` for each such study, and `spiceanalyst run` accepts it
 
 #### Scenario: Invalid config is not written
 - **WHEN** a save supplies two studies with the same `id`
@@ -152,7 +152,7 @@ A save request MAY name the page that sends it with the `X-Kicadspice-Page` head
 - **THEN** the response's `unsaved_pages` is 0
 
 #### Scenario: Saving page not counted
-- **WHEN** page `p1`, the only page showing `a.kicad_sch`, saves with its page id in `X-Kicadspice-Page`
+- **WHEN** page `p1`, the only page showing `a.kicad_sch`, saves with its page id in `X-Spiceanalyst-Page`
 - **THEN** the response's `unsaved_pages` is 0
 
 #### Scenario: Save writes the format version
@@ -160,15 +160,15 @@ A save request MAY name the page that sends it with the `X-Kicadspice-Page` head
 - **THEN** the written file has `"format_version": 1` and no `$schema`
 
 #### Scenario: Save keeps a schema reference
-- **WHEN** a config whose `$schema` is a URL that is not kicadspice's is loaded and saved
+- **WHEN** a config whose `$schema` is a URL that is not spiceanalyst's is loaded and saved
 - **THEN** the written file has the same `$schema`
 
 #### Scenario: Load of a newer format refused
 - **WHEN** the UI loads a project whose config has `"format_version": 2`
-- **THEN** the load fails with a message saying to update kicadspice, and the file is unchanged
+- **THEN** the load fails with a message saying to update spiceanalyst, and the file is unchanged
 
 ### Requirement: Netlist introspection for pickers
-For a project whose netlist resolves (by the same convention as `kicadspice run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the branch-current entries: the current probe entries whose element is a branch, as the `cli-node-voltage` capability's AC current rule defines it (a voltage source, an inductor, or an E or H source), in the same order and spelling as the current probe entries, so that they are a subset of them. Harness sources are not in the netlist and SHALL NOT be listed; the UI SHALL treat a study's harness sources (as `V<name>`) as branch currents too. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. It SHALL also return each component's value as written on its element line (the `10k` of `R1 a b 10k`, a brace expression keeping its braces), keyed by designator, for the components that have one; components without a value on their line (for example sources, diodes and subcircuit instances) SHALL be left out. The netlist SHALL be the project's `_spice` netlist; a netlist beside the schematic SHALL NOT be read. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request. When it is absent and an old netlist of the same name exists beside the schematic, the reason SHALL name that file and say netlists now live in `_spice/` (export again or move it), as the `netlist-export` capability's "Netlists from before the _spice folder" requires.
+For a project whose netlist resolves (by the same convention as `spiceanalyst run`), the server SHALL return the netlist's net names, its component designators, its models (each `.model` defined at the top level of the netlist, by name as written, with the names of the parameters written on its card, in card order), and its current probe entries: the designator of each element that can be probed for current, and, for a transistor, one entry per terminal (for example `Q1:c`, `Q1:b`, `Q1:e`), as defined by the `current-probing` capability. It SHALL also return the branch-current entries: the current probe entries whose element is a branch, as the `cli-node-voltage` capability's AC current rule defines it (a voltage source, an inductor, or an E or H source), in the same order and spelling as the current probe entries, so that they are a subset of them. Harness sources are not in the netlist and SHALL NOT be listed; the UI SHALL treat a study's harness sources (as `V<name>`) as branch currents too. It SHALL also return the parameter values as written in the netlist: for each component that has named parameters on its element line (for example `XRV1 … POT_OJ R=100k POS=0.2`), those parameters, and for each model it lists, the parameters on its card, each as name to setting text in card order. A setting SHALL be returned exactly as written, without reinterpreting it (`100k` stays `100k`, `0.5u` stays `0.5u`), and a brace expression SHALL keep its braces (`{2*rr}`). A parameter written more than once on the same element or model SHALL be returned once, with its first spelling and its first setting. Components without named parameters SHALL be left out of the values. It SHALL also return the netlist's top-level `.param` definitions, each as name, spelled as written, to value text, in netlist order. The value SHALL be the one that takes effect (the last assignment when a name is assigned more than once, matched case-insensitively), returned as written by the same rule as parameter settings (a brace expression keeps its braces). `.param` definitions inside subcircuits or in included libraries SHALL be left out. A netlist without top-level `.param` definitions SHALL return none. It SHALL also return each component's value as written on its element line (the `10k` of `R1 a b 10k`, a brace expression keeping its braces), keyed by designator, for the components that have one; components without a value on their line (for example sources, diodes and subcircuit instances) SHALL be left out. The netlist SHALL be the project's `_spice` netlist; a netlist beside the schematic SHALL NOT be read. When the netlist is absent or cannot be read, the response SHALL say it is unavailable (with the reason) rather than fail the request. When it is absent and an old netlist of the same name exists beside the schematic, the reason SHALL name that file and say netlists now live in `_spice/` (export again or move it), as the `netlist-export` capability's "Netlists from before the _spice folder" requires.
 
 #### Scenario: Nets and components listed
 - **WHEN** the UI requests the netlist information for `basic_R_divider`
@@ -247,7 +247,7 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 
 #### Scenario: Add an op study
 - **WHEN** the user adds a study of type `op`, gives it a name and probe `/Vout`, then saves
-- **THEN** the config on disk contains that study with `type` `op` and an `id` of 8 characters from `0`–`9` and `a`–`z`, and `kicadspice run` accepts the config
+- **THEN** the config on disk contains that study with `type` `op` and an `id` of 8 characters from `0`–`9` and `a`–`z`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Generated id avoids existing ids
 - **WHEN** the user adds several studies to a config whose studies already have ids `op`, `tran` and `k7q2m9xd`
@@ -287,11 +287,11 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 
 #### Scenario: Add a current probe
 - **WHEN** the user enters `R1` in the blank row of the **Current** table of study `op`, whose probes are `{"voltage": ["/Vout"]}`, and saves
-- **THEN** the config on disk has `"probes": {"voltage": ["/Vout"], "current": ["R1"]}` for `op`, and `kicadspice run` accepts the config
+- **THEN** the config on disk has `"probes": {"voltage": ["/Vout"], "current": ["R1"]}` for `op`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Add a tran study
 - **WHEN** the user adds a study of type `tran`, adds probe `/Vout`, and saves
-- **THEN** the config on disk contains that study with `type` `tran`, probe `/Vout` and `analysis` `{"tstep": "1u", "tstop": "1m"}`, and `kicadspice run` accepts the config
+- **THEN** the config on disk contains that study with `type` `tran`, probe `/Vout` and `analysis` `{"tstep": "1u", "tstop": "1m"}`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Edit parameters
 - **WHEN** the user enters `R1` in the parameter grid's add row, adds the setting `[value]` = `47k` and saves
@@ -355,7 +355,7 @@ Each study list entry SHALL show the study's name and a badge with its type, for
 
 #### Scenario: Add an ac study
 - **WHEN** the user adds a study of type `ac`, adds probe `/out`, and saves
-- **THEN** the config on disk contains that study with `type` `ac`, probe `/out` and `analysis` `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`, and `kicadspice run` accepts the config
+- **THEN** the config on disk contains that study with `type` `ac`, probe `/out` and `analysis` `{"variation": "dec", "points": 20, "fstart": "10", "fstop": "1Meg"}`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Ac study is editable and runnable
 - **WHEN** the config contains an `ac` study and the user selects it
@@ -372,7 +372,7 @@ The model picker and the name pickers SHALL accept any text, and SHALL offer no 
 
 #### Scenario: Add a model parameter
 - **WHEN** on a study of `attenuverters` the user picks `__RV1` (labelled as a model) in the parameter grid's add row, changes its `position` setting to `0.2` and saves
-- **THEN** the study's `parameters` in the file contains a model entry for `__RV1` whose `params` include `"position": "0.2"`, and `kicadspice run` accepts the config
+- **THEN** the study's `parameters` in the file contains a model entry for `__RV1` whose `params` include `"position": "0.2"`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Model and parameter suggestions
 - **WHEN** a study of `attenuverters` already has a model entry for `__RV2`, and the user opens the target picker of another model entry, chooses `__RV1`, removes its `r` setting, and opens the name picker of its "+ param" line
@@ -397,7 +397,7 @@ A parameter the entry already has, with its name matched case-insensitively, SHA
 
 #### Scenario: Component params autopopulated
 - **WHEN** on a study of `clk_pulse` the user picks `XRV1` in the parameter grid's add row and saves
-- **THEN** the study's `parameters` in the file contains `{"ref": "XRV1", "params": {"R": "100k", "POS": "0.2"}}`, and `kicadspice run` accepts the config
+- **THEN** the study's `parameters` in the file contains `{"ref": "XRV1", "params": {"R": "100k", "POS": "0.2"}}`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Model params autopopulated
 - **WHEN** on a study of `attenuverters` the user picks `__RV1` in the parameter grid's add row and saves
@@ -484,7 +484,7 @@ When the user adds a study, of any type, while the netlist is available, the new
 
 #### Scenario: Add a .param entry
 - **WHEN** on a study of `param_divider` the user picks `n` (labelled as a `.param`) in the parameter grid's add row, changes the filled-in value `2` to `3` and saves
-- **THEN** the study's `parameters` in the file contains `{"param": "n", "value": "3"}`, and `kicadspice run` accepts the config
+- **THEN** the study's `parameters` in the file contains `{"param": "n", "value": "3"}`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Name suggestions
 - **WHEN** a study of `param_divider` already has a `.param` entry for `n`, and the user opens the name picker of another `.param` entry, or the add row's picker
@@ -517,7 +517,7 @@ When the user adds a study, of any type, while the netlist is available, the new
 ### Requirement: Run studies
 The UI SHALL let the user run one study, run the sweep of one study, run all selected studies, or run all runnable (`op`, `tran` and `ac`) studies. Before running, the UI SHALL save any unsaved edits so that each run uses the saved config. Studies SHALL run one at a time, in order, and the UI SHALL show each study's status (idle, running, ok, error) as it changes.
 
-**Execution.** Each run SHALL use the same execution as `kicadspice run --study <id>`, except that:
+**Execution.** Each run SHALL use the same execution as `spiceanalyst run --study <id>`, except that:
 - a `tran` or `ac` run SHALL write no CSV files and SHALL return a run summary instead (see "Tran run resource" and "AC run resource");
 - a study's Run action SHALL run it once with its `parameters`, whether or not it has a sweep, as it does from the command line without `--sweep`;
 - a study with at least one enabled sweep axis SHALL also offer a Run sweep action, which SHALL run its sweep in the background (see "Sweep run resource").
@@ -622,7 +622,7 @@ For a study of type `op`, `tran` or `ac`, the UI SHALL let the user add, edit an
 
 #### Scenario: Add rails to an op study
 - **WHEN** the user adds three sources named `p12`, `n12` and `p5` to an `op` study, with positive nets `/VBUS_+12`, `/VBUS_-12` and `+5V`, negative net `GND` and `DC` `12`, `-12` and `5`, and saves
-- **THEN** the study's `sources` in the file contains three `V` entries with those names, `nets` and `DC` values, and `kicadspice run` accepts the config
+- **THEN** the study's `sources` in the file contains three `V` entries with those names, `nets` and `DC` values, and `spiceanalyst run` accepts the config
 
 #### Scenario: SPICE value accepted
 - **WHEN** the user enters `450m` as a source's DC and saves
@@ -1031,7 +1031,7 @@ For a study of type `tran`, the config panel's **Analysis** section SHALL show, 
 
 #### Scenario: Edit timing with SPICE values
 - **WHEN** the user sets a `tran` study's `tstep` to `10u` and `tstop` to `5m` and saves
-- **THEN** the study's `analysis` in the file contains `"tstep": "10u"` and `"tstop": "5m"`, and `kicadspice run` accepts the config
+- **THEN** the study's `analysis` in the file contains `"tstep": "10u"` and `"tstop": "5m"`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Untouched numbers stay numbers
 - **WHEN** a loaded `tran` study has `"analysis": {"tstep": 1e-6, "tstop": 0.02}` and the user edits only `tstop` to `10m`
@@ -1462,7 +1462,7 @@ The editor SHALL follow the setDc rule for values:
 - a value the user did not edit SHALL be saved exactly as loaded, so a number stays a number;
 - an edited value SHALL be saved as the text entered.
 
-Choosing `None` with the checkbox cleared SHALL remove `compatibility`. Removing the last option SHALL remove `options`. When neither remains, the `simulator` key SHALL be removed. An untouched config SHALL be saved with its `simulator` content exactly as loaded. Settings SHALL be validated on save with the same rules as `kicadspice run`, and a rejected save SHALL show the validation message. Because runs use the saved config, a run started after a settings edit SHALL save first and use the new settings. Results shown from earlier runs SHALL be left as they are.
+Choosing `None` with the checkbox cleared SHALL remove `compatibility`. Removing the last option SHALL remove `options`. When neither remains, the `simulator` key SHALL be removed. An untouched config SHALL be saved with its `simulator` content exactly as loaded. Settings SHALL be validated on save with the same rules as `spiceanalyst run`, and a rejected save SHALL show the validation message. Because runs use the saved config, a run started after a settings edit SHALL save first and use the new settings. Results shown from earlier runs SHALL be left as they are.
 
 The editor SHALL fit the studies panel's 160 px minimum width without horizontal scrolling; its fields MAY stack or wrap to fit. It SHALL include a short note that the settings apply to every study, and that `.spiceinit` files on the machine are not read.
 
@@ -2281,7 +2281,7 @@ For a study of type `ac`, the config panel's **Analysis** section SHALL show, be
 
 #### Scenario: Edit the sweep
 - **WHEN** the user sets an `ac` study's variation to Octave, `points` to `12`, `fstart` to `100` and `fstop` to `10Meg` and saves
-- **THEN** the study's `analysis` in the file is `{"variation": "oct", "points": 12, "fstart": "100", "fstop": "10Meg"}`, and `kicadspice run` accepts the config
+- **THEN** the study's `analysis` in the file is `{"variation": "oct", "points": 12, "fstart": "100", "fstop": "10Meg"}`, and `spiceanalyst run` accepts the config
 
 #### Scenario: Points label follows the variation
 - **WHEN** an `ac` study's variation is changed from Decade to Linear
@@ -3012,7 +3012,7 @@ When the study's probes or test harness sources name nets that are not in the ne
 - **THEN** the Sheet field shows that 1 probe or source net is not in this sheet's netlist, and the probes are unchanged
 
 ### Requirement: Pickers follow the study's sheet
-The netlist introspection, out-of-date status and export endpoints SHALL accept an optional hierarchical path. With one, they SHALL work on that sheet's netlist. Without one, they SHALL work on the whole design's netlist, as before. The UI SHALL pass the selected study's `sheet`, including its unsaved value, so that the net, component, current, model and parameter pickers, the parameter autopopulation, the reset to netlist values, and the test harness source warnings all use the netlist of the selected study's sheet. When the selected study's sheet changes, the UI SHALL reload the netlist information for the new sheet. Running a study SHALL use the study's sheet netlist, as `kicadspice run --study-id` would.
+The netlist introspection, out-of-date status and export endpoints SHALL accept an optional hierarchical path. With one, they SHALL work on that sheet's netlist. Without one, they SHALL work on the whole design's netlist, as before. The UI SHALL pass the selected study's `sheet`, including its unsaved value, so that the net, component, current, model and parameter pickers, the parameter autopopulation, the reset to netlist values, and the test harness source warnings all use the netlist of the selected study's sheet. When the selected study's sheet changes, the UI SHALL reload the netlist information for the new sheet. Running a study SHALL use the study's sheet netlist, as `spiceanalyst run --study-id` would.
 
 #### Scenario: Pickers show the sheet's nets
 - **WHEN** a study with `"sheet": "/amp/"` is selected and `hier.amp.cir` exists
@@ -3202,7 +3202,7 @@ A sweep target that matches no setting line of the parameter grid SHALL be shown
 - **THEN** the grid gains `E R5 [value] = 10k` with axis cell `1`, and the target is no longer highlighted
 
 ### Requirement: Sweep run resource
-When the UI runs the sweep of a study that has at least one enabled sweep axis, the server SHALL run the study's sweep in the background with the same execution as `kicadspice run --study <id> --sweep`: one point at a time, in point order, with a failing point not stopping later points. Each run SHALL use the saved config as it was when the run started; saving the config during the run SHALL NOT change it.
+When the UI runs the sweep of a study that has at least one enabled sweep axis, the server SHALL run the study's sweep in the background with the same execution as `spiceanalyst run --study <id> --sweep`: one point at a time, in point order, with a failing point not stopping later points. Each run SHALL use the saved config as it was when the run started; saving the config during the run SHALL NOT change it.
 
 **Starting.**
 - A run request SHALL run the study's sweep unless it sets `nominal` to true; a `nominal` request SHALL run the study once with its `parameters`, as for a study without a sweep.
@@ -3624,11 +3624,11 @@ A swept study's values tile SHALL offer a download menu once its run has ended w
 - **Sidecar**: the `.sweep.json` file;
 - **CSV**: for an `op` study only.
 
-Each file SHALL have the content and name `kicadspice run --sweep` gives it for that study (`<stem>.parquet`, `<stem>.sweep.json`, `<stem>.csv`). For a cancelled run, the files SHALL hold only the points that ran. The files SHALL be kept with the run and discarded with it.
+Each file SHALL have the content and name `spiceanalyst run --sweep` gives it for that study (`<stem>.parquet`, `<stem>.sweep.json`, `<stem>.csv`). For a cancelled run, the files SHALL hold only the points that ran. The files SHALL be kept with the run and discarded with it.
 
 #### Scenario: Download a sweep's Parquet file
 - **WHEN** a finished `tran` sweep of study `Step` is downloaded as Parquet
-- **THEN** the browser saves `step_tran.parquet` with the same columns and rows `kicadspice run --sweep` would write for that study
+- **THEN** the browser saves `step_tran.parquet` with the same columns and rows `spiceanalyst run --sweep` would write for that study
 
 #### Scenario: Cancelled run's files
 - **WHEN** a 9-point sweep cancelled after 4 points is downloaded as Sidecar
@@ -4041,7 +4041,7 @@ The copy SHALL NOT take the original's result, run status, sweep progress or che
 
 #### Scenario: Saved copy runs
 - **WHEN** the user copies an `op` study and saves
-- **THEN** the config on disk holds both studies with different ids, and `kicadspice run` accepts it
+- **THEN** the config on disk holds both studies with different ids, and `spiceanalyst run` accepts it
 
 ### Requirement: Changing a study's analysis type
 For a study of type `op`, `tran` or `ac`, the first row of the Analysis section SHALL be a **Type** select offering `op`, `tran` and `ac`, showing the study's type. The select SHALL be disabled while the study is running or its sweep is running.
@@ -4338,7 +4338,7 @@ The web server SHALL answer a request only when its `Host` header names a loopba
 
 A request whose method is not `GET`, `HEAD` or `OPTIONS` and that carries an `Origin` header SHALL be accepted only when that origin is the server's own: `http://` followed by the request's `Host`, matched without regard to case. Any other origin, including `null`, SHALL be rejected with status 403 and SHALL have no effect. A request without an `Origin` header SHALL NOT be rejected for its origin.
 
-The browser UI served by the server, `kicadspice ui`, `POST /api/shutdown` with the stop token, and `kicadspice mcp` SHALL keep working.
+The browser UI served by the server, `spiceanalyst ui`, `POST /api/shutdown` with the stop token, and `spiceanalyst mcp` SHALL keep working.
 
 #### Scenario: Loopback hosts are answered
 - **WHEN** a client requests `GET /api/info` with `Host` `127.0.0.1:8000`, `localhost:8000` or `[::1]:8000`
@@ -4361,7 +4361,7 @@ The browser UI served by the server, `kicadspice ui`, `POST /api/shutdown` with 
 - **THEN** the save is accepted
 
 #### Scenario: Local tools without an origin are accepted
-- **WHEN** `kicadspice ui --stop` posts to `/api/shutdown` with the stop token, or `kicadspice mcp` saves a config, with `Host` `127.0.0.1:<port>` and no `Origin`
+- **WHEN** `spiceanalyst ui --stop` posts to `/api/shutdown` with the stop token, or `spiceanalyst mcp` saves a config, with `Host` `127.0.0.1:<port>` and no `Origin`
 - **THEN** the request is accepted
 
 #### Scenario: Cross-site reads are not blocked by origin
@@ -4377,7 +4377,7 @@ The stream SHALL carry these events, each with a JSON object as its data:
 - `result`, when a study of the project the page shows has a new latest result: `{"project", "study", "run_id", "origin"}`;
 - `action`, a UI action for the page to carry out (see the `ui-actions` capability): `{"id", "project", "action", "study", "tile", "params"}`;
 - `state`, a request for the page to report what it shows (see the `ui-actions` capability): `{"id"}`.
-- `stopped`, sent last when the server is shutting down normally (stopped with Ctrl+C, a terminate signal, `kicadspice ui --stop` or the KiCad plugin): `{}`.
+- `stopped`, sent last when the server is shutting down normally (stopped with Ctrl+C, a terminate signal, `spiceanalyst ui --stop` or the KiCad plugin): `{}`.
 
 `project` SHALL be the project's root-relative schematic path, in the form the project listing gives it. `version` SHALL be the config's new version (the identifier of its content), as a load would return it, or `null` when the config file no longer exists. `study` SHALL be the study id, and `run_id` the identifier of the new result in the latest results (see "Latest results resource"). `origin` SHALL be the page id of the page whose save or run caused the event, or `null` when the change did not come from a page (the MCP server, another process). An `action` or `state` event's `id` SHALL be the request id the page replies to; in an `action` event `study` and `tile` SHALL be `null` when the action does not address one, and `params` SHALL be an object.
 
@@ -4406,7 +4406,7 @@ The server SHALL send a comment line at least every 15 seconds while the stream 
 - **THEN** the stream's first event is `hello` and the next is that `action` event
 
 #### Scenario: Stopped event on shutdown
-- **WHEN** a page's stream is open and the server is stopped with `kicadspice ui --stop`
+- **WHEN** a page's stream is open and the server is stopped with `spiceanalyst ui --stop`
 - **THEN** the page receives a `stopped` event and then the stream ends
 
 ### Requirement: Page state reporting
@@ -4479,7 +4479,7 @@ The server SHALL check only the configs of projects that open pages show, and SH
 - **THEN** `p1` receives a `config` event with `version` `null`
 
 ### Requirement: Result events
-When a run through the server keeps a new latest result for a study (see "Latest results resource"), including the start of a sweep, the server SHALL send a `result` event naming the project, the study and the result's `run_id` to every page whose record shows that project, except the page that started the run. A run request SHALL name the page that sent it with the `X-Kicadspice-Page` header; a run without it (such as one from the MCP server) SHALL be sent to every page showing the project. A result that is not kept, because a newer run of the study has replaced it, SHALL NOT be sent.
+When a run through the server keeps a new latest result for a study (see "Latest results resource"), including the start of a sweep, the server SHALL send a `result` event naming the project, the study and the result's `run_id` to every page whose record shows that project, except the page that started the run. A run request SHALL name the page that sent it with the `X-Spiceanalyst-Page` header; a run without it (such as one from the MCP server) SHALL be sent to every page showing the project. A result that is not kept, because a newer run of the study has replaced it, SHALL NOT be sent.
 
 #### Scenario: Result from the MCP server
 - **WHEN** page `p1` shows `a.kicad_sch` and a client with no page id runs its study `s`
@@ -4547,14 +4547,14 @@ When the browser tab has been hidden for 30 seconds, the page SHALL close its st
 - **THEN** the page reloads the config (or shows the banner if it has unsaved edits) and shows the new result
 
 ### Requirement: Server stopped and connection lost notices
-When the page receives a `stopped` event, it SHALL stop reconnecting and SHALL show a banner saying that the kicadspice server has stopped and the tab can be closed. The banner SHALL say that saved study configs are kept in the project, and that run results shown in the page are not kept by the server, so studies run again after a restart. When the page has unsaved edits, the banner SHALL instead say that they could not be saved and will be lost when the tab is closed. The banner SHALL say how to start the UI again (`kicadspice ui <project>` or the KiCad plugin button).
+When the page receives a `stopped` event, it SHALL stop reconnecting and SHALL show a banner saying that the spiceanalyst server has stopped and the tab can be closed. The banner SHALL say that saved study configs are kept in the project, and that run results shown in the page are not kept by the server, so studies run again after a restart. When the page has unsaved edits, the banner SHALL instead say that they could not be saved and will be lost when the tab is closed. The banner SHALL say how to start the UI again (`spiceanalyst ui <project>` or the KiCad plugin button).
 
-When the page's stream breaks without a `stopped` event and has not reopened within 5 seconds, or a request to the server fails because the server can't be reached, the page SHALL show a banner saying that the connection to the kicadspice server was lost, that the page keeps trying to reconnect, and that if the server is no longer running it can be started again with `kicadspice ui <project>` or the KiCad plugin button. The browser's own network error text (such as "NetworkError when attempting to fetch resource" or "Failed to fetch") SHALL NOT be shown in its place. While the server can't be reached, actions that need it (save, run, export) SHALL show the same explanation when they fail. When the stream opens again on the same server root, the banner SHALL be removed and the page SHALL re-check as described in "Reconnecting the live update stream".
+When the page's stream breaks without a `stopped` event and has not reopened within 5 seconds, or a request to the server fails because the server can't be reached, the page SHALL show a banner saying that the connection to the spiceanalyst server was lost, that the page keeps trying to reconnect, and that if the server is no longer running it can be started again with `spiceanalyst ui <project>` or the KiCad plugin button. The browser's own network error text (such as "NetworkError when attempting to fetch resource" or "Failed to fetch") SHALL NOT be shown in its place. While the server can't be reached, actions that need it (save, run, export) SHALL show the same explanation when they fail. When the stream opens again on the same server root, the banner SHALL be removed and the page SHALL re-check as described in "Reconnecting the live update stream".
 
-When the stream reopens but the server now serves a different root (another kicadspice server started on the same port), the page SHALL NOT report the project as missing from disk. It SHALL stop reconnecting and show a banner saying that this address now serves a different folder, naming it, and that the page should be reloaded to use that server.
+When the stream reopens but the server now serves a different root (another spiceanalyst server started on the same port), the page SHALL NOT report the project as missing from disk. It SHALL stop reconnecting and show a banner saying that this address now serves a different folder, naming it, and that the page should be reloaded to use that server.
 
 #### Scenario: Server stopped intentionally
-- **WHEN** the page shows a project with no unsaved edits and the user stops the server with `kicadspice ui --stop`
+- **WHEN** the page shows a project with no unsaved edits and the user stops the server with `spiceanalyst ui --stop`
 - **THEN** the page shows that the server has stopped and the tab can be closed, that saved configs are kept and run results are not, and it stops trying to reconnect
 
 #### Scenario: Stopped with unsaved edits
@@ -4579,7 +4579,7 @@ When the stream reopens but the server now serves a different root (another kica
 
 ### Requirement: Derived project files stay inside the root
 The server SHALL use a project file that it finds from the schematic's path — the `<name>.json` config, the `_spice` netlist of the whole design or of a sheet, the old netlist beside the schematic, and the netlist export's target — only when that path resolves inside the root, following symbolic links (including a link whose target does not exist, and a linked `_spice` folder). A symbolic link that resolves inside the root SHALL work as the file it points to: a save SHALL write the file the link points to and leave the link in place. For a path that resolves outside the root, the server SHALL NOT read the file's content, SHALL NOT write through it or into a folder it leads to, and:
-- the error SHALL name the file (root-relative), say it resolves outside the project root through a symbolic link, and say what to do: replace the link with a real file or folder, or start kicadspice with a root that contains its target;
+- the error SHALL name the file (root-relative), say it resolves outside the project root through a symbolic link, and say what to do: replace the link with a real file or folder, or start spiceanalyst with a root that contains its target;
 - loading, saving or running the project's config SHALL fail with that error; it SHALL NOT be reported as a missing config, and the file's content SHALL NOT appear in the response;
 - the project listing SHALL report such a config as present (`has_config` true), as it does a config that fails to load, so that the UI shows the load error instead of offering to create a config; a link inside the root whose target does not exist SHALL still count as no config;
 - creating the project's config SHALL fail with that error and write nothing;
@@ -4589,11 +4589,11 @@ The server SHALL use a project file that it finds from the schematic's path — 
 - an old netlist beside the schematic that resolves outside the root SHALL NOT be reported;
 - the config's version SHALL NOT be computed from such a file, so no `config` event carries it.
 
-A config whose `project` names a schematic outside the root SHALL likewise be refused, before any file outside the root is looked at, when the server resolves its netlist, with an error saying it is outside the project root and to start kicadspice with a root that contains it. The netlist export's temporary file SHALL have a name that cannot be predicted, so a symbolic link planted in the `_spice` folder is never written through.
+A config whose `project` names a schematic outside the root SHALL likewise be refused, before any file outside the root is looked at, when the server resolves its netlist, with an error saying it is outside the project root and to start spiceanalyst with a root that contains it. The netlist export's temporary file SHALL have a name that cannot be predicted, so a symbolic link planted in the `_spice` folder is never written through.
 
 #### Scenario: Config symlinked outside the root
 - **WHEN** `amp/amp.json` is a symbolic link to a JSON file outside the root and a client loads the config of `amp/amp.kicad_sch`
-- **THEN** the request fails with an error saying `amp/amp.json` resolves outside the project root and to replace the link or start kicadspice with a root that contains its target, the response holds none of the file's content, and the status is not the missing-config one
+- **THEN** the request fails with an error saying `amp/amp.json` resolves outside the project root and to replace the link or start spiceanalyst with a root that contains its target, the response holds none of the file's content, and the status is not the missing-config one
 
 #### Scenario: Outside config listed as present
 - **WHEN** `amp/amp.json` is a symbolic link to a file outside the root and the user opens the project `amp/amp.kicad_sch` in the UI
@@ -4608,7 +4608,7 @@ A config whose `project` names a schematic outside the root SHALL likewise be re
 - **THEN** the listing marks the project as having no netlist, netlist information says it is unavailable because the netlist resolves outside the project root, netlist status and export fail with that error, and nothing is written outside the root
 
 #### Scenario: Planted link at the export's temporary name
-- **WHEN** `amp/_spice/.amp.cir.kicadspice-tmp` is a symbolic link to a file outside the root and the netlist is exported
+- **WHEN** `amp/_spice/.amp.cir.spiceanalyst-tmp` is a symbolic link to a file outside the root and the netlist is exported
 - **THEN** the export succeeds, the file outside the root is unchanged, and `amp/_spice/amp.cir` is a regular file holding the new netlist
 
 #### Scenario: Symlink inside the root keeps working
