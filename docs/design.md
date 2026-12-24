@@ -1,6 +1,6 @@
 # Design principles
 
-These principles guide the design of kicadspice. They were the "Principles" section of the README.
+These principles guide the design of spiceanalyst. They were the "Principles" section of the README.
 
 * KiCad manages the symbol libraries with associated models
     * models can be maintained in a separate folder/repo; paths should be portable and use KiCad project variables
@@ -22,6 +22,6 @@ These principles guide the design of kicadspice. They were the "Principles" sect
     * takes the nominal netlist as input (Netlist.load)
     * manages pre-processing of the netlist to update simulation configuration, parameter substitution, etc.
     * adequate consistency checks are required (e.g. all devices have models, ground is correctly set to net 0, etc.)
-* Waveforms are plotted in the browser UI (`kicadspice serve`), using uPlot (vendored)
+* Waveforms are plotted in the browser UI (`spiceanalyst serve`), using uPlot (vendored)
     * the server keeps each run's full-resolution data and sends only what a plot can show (min/max per pixel column), so long runs stay responsive
     * supersedes the standard wave-view plotter

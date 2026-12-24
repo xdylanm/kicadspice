@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in kicadspice doesn't work as described.
+description: Something in spiceanalyst doesn't work as described.
 labels: ["bug"]
 body:
   - type: markdown
@@ -38,14 +38,14 @@ body:
   - type: dropdown
     id: interface
     attributes:
-      label: How you ran kicadspice
+      label: How you ran spiceanalyst
       multiple: true
       options:
-        - kicadspice run
-        - kicadspice export-netlist
-        - Web UI (kicadspice serve or kicadspice ui)
+        - spiceanalyst run
+        - spiceanalyst export-netlist
+        - Web UI (spiceanalyst serve or spiceanalyst ui)
         - KiCad plugin button
-        - Agent (kicadspice mcp)
+        - Agent (spiceanalyst mcp)
         - Other
     validations:
       required: true
@@ -69,10 +69,10 @@ body:
       placeholder: e.g. Ubuntu 24.04, Windows 11 24H2
 
   - type: input
-    id: kicadspice-version
+    id: spiceanalyst-version
     attributes:
-      label: kicadspice version
-      description: The output of `kicadspice --version`.
+      label: spiceanalyst version
+      description: The output of `spiceanalyst --version`.
     validations:
       required: true
 
@@ -80,7 +80,7 @@ body:
     id: kicad-version
     attributes:
       label: KiCad version
-      description: The output of `kicad-cli version` for the kicad-cli kicadspice uses (`KICAD_CLI`, if you set it).
+      description: The output of `kicad-cli version` for the kicad-cli spiceanalyst uses (`KICAD_CLI`, if you set it).
     validations:
       required: true
 
@@ -96,12 +96,12 @@ body:
     id: python-version
     attributes:
       label: Python version
-      description: The output of `python --version` for the Python kicadspice runs in.
+      description: The output of `python --version` for the Python spiceanalyst runs in.
 
   - type: textarea
     id: logs
     attributes:
       label: Logs or output
       description: |
-        Terminal output, the browser console, or a log file. The KiCad plugin writes `kicadspice-plugin.log`, and a background server writes `<cache>/logs/server-<id>.log`; the usage guide says where to find them.
+        Terminal output, the browser console, or a log file. The KiCad plugin writes `spiceanalyst-plugin.log`, and a background server writes `<cache>/logs/server-<id>.log`; the usage guide says where to find them.
       render: text

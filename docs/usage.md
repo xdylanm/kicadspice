@@ -1,11 +1,12 @@
-# kicadspice user guide
+# spiceanalyst user guide
 
 ## Contents
 
 * [Overview](#overview)
 * [Installation](#installation)
   * [Requirements](#requirements)
-  * [Installing kicadspice](#installing-kicadspice)
+  * [Installing spiceanalyst](#installing-spiceanalyst)
+  * [Upgrading from kicadspice](#upgrading-from-kicadspice)
   * [ngspice](#ngspice)
   * [kicad-cli](#kicad-cli)
   * [KiCad plugin](#kicad-plugin)
@@ -23,8 +24,8 @@
   * [Test Harness Sources](#test-harness-sources)
   * [Other operations](#other-operations)
 * [Web UI](#web-ui)
-  * [Starting the web UI with `kicadspice serve`](#starting-the-web-ui-with-kicadspice-serve)
-  * [Opening the UI for a project (`kicadspice ui`)](#opening-the-ui-for-a-project-kicadspice-ui)
+  * [Starting the web UI with `spiceanalyst serve`](#starting-the-web-ui-with-spiceanalyst-serve)
+  * [Opening the UI for a project (`spiceanalyst ui`)](#opening-the-ui-for-a-project-spiceanalyst-ui)
   * [Launcher troubleshooting](#launcher-troubleshooting)
   * [Workflow](#workflow)
   * [Traces and plotting](#traces-and-plotting)
@@ -33,46 +34,65 @@
 
 ## Overview
 
-kicadspice simulates KiCad schematics with ngspice. It reads the SPICE netlist that KiCad exports, keeps what to simulate (the *studies*) in a JSON config beside the schematic, and never changes the schematic. A study is an operating point (`op`), a transient analysis (`tran`) or an AC analysis (`ac`), with the nets and currents to probe and, if you want, parameters to override and sweep.
+spiceanalyst simulates KiCad schematics with ngspice. It reads the SPICE netlist that KiCad exports, keeps what to simulate (the *studies*) in a JSON config beside the schematic, and never changes the schematic. A study is an operating point (`op`), a transient analysis (`tran`) or an AC analysis (`ac`), with the nets and currents to probe and, if you want, parameters to override and sweep.
 
 There are four ways to run it, all on the same config:
 
-* **Command line.** `kicadspice run study.json` runs the studies, prints values and writes waveforms to CSV files. Use it in scripts and batch runs (see [Study Configuration and Batch Execution](#study-configuration-and-batch-execution)).
-* **Web UI.** `kicadspice serve` or `kicadspice ui` opens a browser UI to edit studies, run them and plot the results (see [Web UI](#web-ui)).
+* **Command line.** `spiceanalyst run study.json` runs the studies, prints values and writes waveforms to CSV files. Use it in scripts and batch runs (see [Study Configuration and Batch Execution](#study-configuration-and-batch-execution)).
+* **Web UI.** `spiceanalyst serve` or `spiceanalyst ui` opens a browser UI to edit studies, run them and plot the results (see [Web UI](#web-ui)).
 * **KiCad plugin.** A button in KiCad that opens the web UI on the open project (see [KiCad plugin](#kicad-plugin)).
-* **An agent.** `kicadspice mcp` lets an AI agent list, edit and run studies and read the results (see [Agentic Interface (MCP)](#agentic-interface-mcp)).
+* **An agent.** `spiceanalyst mcp` lets an AI agent list, edit and run studies and read the results (see [Agentic Interface (MCP)](#agentic-interface-mcp)).
 
-What kicadspice does not do:
+What spiceanalyst does not do:
 
-* It supports single runs and parameter sweeps. Yield analysis (Monte Carlo and the like), optimization and training reduced-order models must be built on top of it, outside kicadspice, from runs and sweeps.
-* Its plots cover the common traces of single runs and sweeps. More complex visualizations are built outside kicadspice, from the exported data (CSV and Parquet files, or the [HTTP API](api.md)).
+* It supports single runs and parameter sweeps. Yield analysis (Monte Carlo and the like), optimization and training reduced-order models must be built on top of it, outside spiceanalyst, from runs and sweeps.
+* Its plots cover the common traces of single runs and sweeps. More complex visualizations are built outside spiceanalyst, from the exported data (CSV and Parquet files, or the [HTTP API](api.md)).
 
 ## Installation
 
 ### Requirements
 
 * Python 3.13 or later.
-* ngspice 47 or later, the version kicadspice is tested with. With an older one, studies still run, but `kicadspice run`, the web UI and the MCP server warn about it.
+* ngspice 47 or later, the version spiceanalyst is tested with. With an older one, studies still run, but `spiceanalyst run`, the web UI and the MCP server warn about it.
 * KiCad 9 or later, for `kicad-cli`, which exports the netlist without opening the
   schematic editor (see [Exporting the Netlist](#exporting-the-netlist)). An export with
   an older one fails and says so. Simulating
   needs only ngspice: if you export the netlist from the schematic editor yourself,
   you don't need `kicad-cli`.
 
-### Installing kicadspice
+### Installing spiceanalyst
 
 ```bash
-uv tool install kicadspice       # recommended: installs the kicadspice command
-pipx install kicadspice          # or with pipx
-pip install kicadspice           # or into a virtual environment you have activated
-kicadspice --version
+uv tool install spiceanalyst       # recommended: installs the spiceanalyst command
+pipx install spiceanalyst          # or with pipx
+pip install spiceanalyst           # or into a virtual environment you have activated
+spiceanalyst --version
 ```
 
 `uv` fetches a suitable Python when yours is older than 3.13.
 
+### Upgrading from kicadspice
+
+spiceanalyst 0.2.0 is kicadspice 0.1.0 under a new name. Your configs and `_spice/` folders work as they are.
+
+1. Stop its servers, then replace the package:
+
+   ```bash
+   kicadspice ui --stop --all        # while kicadspice 0.1.0 is still installed
+   uv tool uninstall kicadspice
+   uv tool install spiceanalyst
+   ```
+
+2. In KiCad's plugins folder, delete the old plugin's folder and copy in the new one (see [KiCad plugin](#kicad-plugin)).
+3. Rename the environment variables you set: `KICADSPICE_EXE`, `KICADSPICE_KICAD_CLI` and `KICADSPICE_CACHE_DIR` now start with `SPICEANALYST_`.
+4. Register the MCP server again (see [Agentic Interface (MCP)](#agentic-interface-mcp)) and remove the old entry: `claude mcp remove kicadspice`.
+5. If a config has a `$schema` line, change it to the URL under [Config schema](#config-schema), so that your editor finds the schema. The config runs either way.
+
+Panel sizes and plot layouts saved in the browser are not carried over.
+
 ### ngspice
 
-kicadspice runs `ngspice` in batch mode. It uses the one named by `NGSPICE_EXE`, else the first one on `PATH`. Check the version with `ngspice -v`.
+spiceanalyst runs `ngspice` in batch mode. It uses the one named by `NGSPICE_EXE`, else the first one on `PATH`. Check the version with `ngspice -v`.
 
 **Linux.** Many distributions ship an older ngspice than 47. Build the release from source (a C compiler and `make` are enough; this is what the project's CI does):
 
@@ -86,28 +106,28 @@ export PATH="$HOME/ngspice/bin:$PATH"       # or: export NGSPICE_EXE="$HOME/ngsp
 
 **Windows.** Download `ngspice-47_64.7z` from the ngspice files on SourceForge (`ng-spice-rework/47`) and extract it, for example with 7-Zip, to `C:\ngspice`. Then do one of these:
 
-* add `C:\ngspice\Spice64\bin` to your `PATH` (search for "environment variables" in Windows settings). kicadspice looks for `ngspice_con` before `ngspice`;
+* add `C:\ngspice\Spice64\bin` to your `PATH` (search for "environment variables" in Windows settings). spiceanalyst looks for `ngspice_con` before `ngspice`;
 * or set `NGSPICE_EXE` to `C:\ngspice\Spice64\bin\ngspice_con.exe`.
 
 Use the console build, `ngspice_con.exe`: the Windows `ngspice.exe` is a GUI program that opens a window on every run. Open a new terminal and check with `ngspice_con -v`.
 
 ### kicad-cli
 
-kicadspice runs `kicad-cli` only to export netlists. When `KICAD_CLI` is set, it always uses that one. Otherwise it chooses one per project: the kicad-cli of the KiCad that started the plugin, `kicad-cli` on `PATH`, or one in KiCad's standard install folders, preferring one at least as new as the KiCad that saved the schematic (see "Which kicad-cli" under [Exporting the Netlist](#exporting-the-netlist)). Check one with `kicad-cli version`.
+spiceanalyst runs `kicad-cli` only to export netlists. When `KICAD_CLI` is set, it always uses that one. Otherwise it chooses one per project: the kicad-cli of the KiCad that started the plugin, `kicad-cli` on `PATH`, or one in KiCad's standard install folders, preferring one at least as new as the KiCad that saved the schematic (see "Which kicad-cli" under [Exporting the Netlist](#exporting-the-netlist)). Check one with `kicad-cli version`.
 
 * **Linux.** Install KiCad 9 or later; the `kicad-cli` command is then on `PATH`. A package from your distribution may be older than 9; on Ubuntu, KiCad's own PPA (`ppa:kicad/kicad-10.0-releases`) has current releases. For an AppImage, see [Exporting the Netlist](#exporting-the-netlist).
-* **Windows.** The KiCad installer doesn't put `kicad-cli` on `PATH`, but kicadspice finds it in KiCad's standard install folders: `<KiCad folder>\bin\kicad-cli.exe`, with `C:\Program Files\KiCad\<version>\bin` for an install for all users and `%LOCALAPPDATA%\Programs\KiCad\<version>\bin` for an install for the current user only. For KiCad installed elsewhere, or to always use one version, set `KICAD_CLI` to that file, for example `C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`.
+* **Windows.** The KiCad installer doesn't put `kicad-cli` on `PATH`, but spiceanalyst finds it in KiCad's standard install folders: `<KiCad folder>\bin\kicad-cli.exe`, with `C:\Program Files\KiCad\<version>\bin` for an install for all users and `%LOCALAPPDATA%\Programs\KiCad\<version>\bin` for an install for the current user only. For KiCad installed elsewhere, or to always use one version, set `KICAD_CLI` to that file, for example `C:\Program Files\KiCad\10.0\bin\kicad-cli.exe`.
 * **Path variables.** Each KiCad version keeps its own path variables (Preferences > Configure Paths), and `kicad-cli` reads those of its own version. A variable that a model library's path uses must be defined in the KiCad version whose `kicad-cli` you use.
 
 
 ### KiCad plugin
 
 The `kicad_plugin/` folder in this repository is a KiCad 9+ plugin that adds an
-**Open in kicadspice** button to KiCad's toolbar. It asks KiCad for the
+**Open in spiceanalyst** button to KiCad's toolbar. It asks KiCad for the
 project of the open board (or, failing that, the open schematic) and runs
-`kicadspice ui <project>.kicad_pro`, so the UI opens on that project. It does
-not contain kicadspice: install kicadspice as a command first (for example with
-`uv tool install` or `pipx install`) and check that `kicadspice ui --help` works
+`spiceanalyst ui <project>.kicad_pro`, so the UI opens on that project. It does
+not contain spiceanalyst: install spiceanalyst as a command first (for example with
+`uv tool install` or `pipx install`) and check that `spiceanalyst ui --help` works
 in a terminal.
 
 The button is in the PCB editor, so open the board even when you only work on
@@ -116,13 +136,13 @@ the schematic. On KiCad 11 it can be added to the schematic editor too (step 4).
 To install it by hand:
 
 1. Copy `kicad_plugin/` into your KiCad version's plugins folder under any name,
-   for example `kicadspice`:
+   for example `spiceanalyst`:
 
    | KiCad | Linux plugins folder                            | Windows plugins folder                                   | Button in                                   |
    |-------|-------------------------------------------------|----------------------------------------------------------|---------------------------------------------|
-   | 9.0   | `~/.local/share/kicad/9.0/plugins/kicadspice/`  | `%USERPROFILE%\Documents\KiCad\9.0\plugins\kicadspice\`  | PCB editor                                  |
-   | 10.0  | `~/.local/share/kicad/10.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\10.0\plugins\kicadspice\` | PCB editor                                  |
-   | 11.0  | `~/.local/share/kicad/11.0/plugins/kicadspice/` | `%USERPROFILE%\Documents\KiCad\11.0\plugins\kicadspice\` | PCB editor; schematic editor too (step 4)   |
+   | 9.0   | `~/.local/share/kicad/9.0/plugins/spiceanalyst/`  | `%USERPROFILE%\Documents\KiCad\9.0\plugins\spiceanalyst\`  | PCB editor                                  |
+   | 10.0  | `~/.local/share/kicad/10.0/plugins/spiceanalyst/` | `%USERPROFILE%\Documents\KiCad\10.0\plugins\spiceanalyst\` | PCB editor                                  |
+   | 11.0  | `~/.local/share/kicad/11.0/plugins/spiceanalyst/` | `%USERPROFILE%\Documents\KiCad\11.0\plugins\spiceanalyst\` | PCB editor; schematic editor too (step 4)   |
 
    (Tools > External Plugins > Open Plugin Directory opens the folder for the
    older kind of plugin, `scripting/plugins`; this plugin does not go there.)
@@ -146,34 +166,34 @@ To install it by hand:
 
 KiCad started from a desktop menu often has a shorter `PATH` than your terminal
 (on Linux it usually lacks `~/.local/bin`). The plugin therefore looks for
-kicadspice in this order:
+spiceanalyst in this order:
 
-1. the `KICADSPICE_EXE` environment variable, if set (the full path of the
+1. the `SPICEANALYST_EXE` environment variable, if set (the full path of the
    executable);
-2. `kicadspice` on `PATH`;
+2. `spiceanalyst` on `PATH`;
 3. the usual user install folders: `~/.local/bin` on Linux;
    `%USERPROFILE%\.local\bin`, `%APPDATA%\Python\Python313\Scripts` and
    `%LOCALAPPDATA%\Programs\Python\Python313\Scripts` on Windows.
 
 The plugin also asks KiCad where its own kicad-cli is and passes that to
-kicadspice as `KICADSPICE_KICAD_CLI`. It is a preference, not an override like
+spiceanalyst as `SPICEANALYST_KICAD_CLI`. It is a preference, not an override like
 `KICAD_CLI`: a project saved by a newer KiCad is still exported with a newer
 kicad-cli when one is installed (see "Which kicad-cli" under [Exporting the Netlist](#exporting-the-netlist)). A
-kicadspice server that is already running for the project's folder keeps the
+spiceanalyst server that is already running for the project's folder keeps the
 environment it was started with, so it doesn't see a later KiCad's hint; it
 still chooses kicad-cli for each project from `PATH` and the install folders.
 Older KiCad or kicad-python versions that can't report it are handled as before.
 
 When something goes wrong, the plugin shows an error dialog saying what
 happened. On Linux it uses wxPython, which KiCad's packages install, or else
-`zenity`. The full message is also written to `kicadspice-plugin.log` in the
+`zenity`. The full message is also written to `spiceanalyst-plugin.log` in the
 system temp folder (`/tmp` on Linux, `%TEMP%` on Windows), which the dialog
 names. The log records every run, successful or not (time, KiCad version,
 whether the project came from the board or the schematic, its path, the
 kicad-cli that KiCad reported and the launcher's output), and keeps only the
 most recent ~64 KB. The messages are:
 
-* **kicadspice not found.** Install it, or set `KICADSPICE_EXE` where KiCad can
+* **spiceanalyst not found.** Install it, or set `SPICEANALYST_EXE` where KiCad can
   see it (a user environment variable on Windows; on Linux, for example, in
   `~/.profile`, then log in again) and restart KiCad.
 * **KiCad API not reachable.** Turn on **Enable KiCad API** (step 2) in this
@@ -181,10 +201,10 @@ most recent ~64 KB. The messages are:
 * **No board or schematic open** or **No project folder.** Open the project's
   board in the PCB editor (in KiCad 11 with step 4, the board or the schematic)
   from its KiCad project. A file opened on its own has no project folder; run
-  `kicadspice ui path/to/project.kicad_pro` instead.
-* **kicadspice could not open the project.** The dialog shows the launcher's
-  error, the same one `kicadspice ui` prints in a terminal.
-* **kicadspice could not open a browser.** The UI is running; the dialog shows
+  `spiceanalyst ui path/to/project.kicad_pro` instead.
+* **spiceanalyst could not open the project.** The dialog shows the launcher's
+  error, the same one `spiceanalyst ui` prints in a terminal.
+* **spiceanalyst could not open a browser.** The UI is running; the dialog shows
   the launcher's output with the URL to open yourself.
 * **Clicking the button does nothing.** Check the log: it gains an entry for
   every run, so a click with no new entry means KiCad did not start the plugin.
@@ -198,21 +218,21 @@ most recent ~64 KB. The messages are:
 
 ### Project layout
 
-Everything kicadspice generates goes in one `_spice/` folder beside the schematic,
+Everything spiceanalyst generates goes in one `_spice/` folder beside the schematic,
 so only the config sits next to the `.kicad_pro`:
 
 ```
 my-project/
     my-project.kicad_pro
     my-project.kicad_sch
-    my-project.json          # kicadspice config (edited by the web UI)
+    my-project.json          # spiceanalyst config (edited by the web UI)
     _spice/
         my-project.cir       # exported netlist (and my-project.<sheet>.cir)
-        data/                # `kicadspice run` output: CSV, Parquet
+        data/                # `spiceanalyst run` output: CSV, Parquet
         lib/                 # optional: your libraries, referenced as lib/x.lib
 ```
 
-kicadspice creates `_spice/` when it exports a netlist and `_spice/data/` when it
+spiceanalyst creates `_spice/` when it exports a netlist and `_spice/data/` when it
 runs studies. It never creates `_spice/lib/` or a `.gitignore`. Web UI results
 stay in the server's scratch folder, not in `_spice/`.
 
@@ -232,7 +252,7 @@ Configure Paths), for example `SPICE_MODELS` set to `~/spice-models`, used as
 `${SPICE_MODELS}/opamp.lib` in a symbol's `Sim.Library` field. (`~/spice-models`
 is only an example. Don't call the variable `SPICE_LIB_DIR`: ngspice reads that
 environment variable for its own files.) The **Export netlist** button and
-`kicadspice export-netlist` use `kicad-cli`, which expands these variables from
+`spiceanalyst export-netlist` use `kicad-cli`, which expands these variables from
 your KiCad settings just as the schematic editor does (checked with KiCad 9.0.9),
 so the exported `.include` is an absolute path.
 
@@ -249,21 +269,21 @@ netlist and saying it is open in another program; close it there and run again.
 The previous netlist is kept and no temporary file is left.
 
 **Netlists from older versions** were written beside the schematic
-(`my-project.cir`). kicadspice no longer reads them: it reports the netlist as
+(`my-project.cir`). spiceanalyst no longer reads them: it reports the netlist as
 missing, names the old file and says to export again or move it into `_spice/`.
-Old files are never changed or deleted. `kicadspice run` used to write its CSV
+Old files are never changed or deleted. `spiceanalyst run` used to write its CSV
 files beside the config; pass `--output-dir` with the config's folder to get that back.
 
 ## Quick start
 
-This takes two example projects from the repository from schematic to results: `bjt_inverter` (an NPN transistor inverter driven by a pulse source) for `op`, `tran` and a sweep, and `rc_lowpass` (an RC low-pass filter) for `ac`. Neither needs a model library. You need kicadspice, ngspice and kicad-cli installed (see [Installation](#installation)).
+This takes two example projects from the repository from schematic to results: `bjt_inverter` (an NPN transistor inverter driven by a pulse source) for `op`, `tran` and a sweep, and `rc_lowpass` (an RC low-pass filter) for `ac`. Neither needs a model library. You need spiceanalyst, ngspice and kicad-cli installed (see [Installation](#installation)).
 
 **1. Get the examples.** Copy the two folders out of a clone or a downloaded archive of the repository, and delete the config that comes with `bjt_inverter`, so you can create it yourself:
 
 ```bash
-git clone https://github.com/xdylanm/kicadspice
+git clone https://github.com/xdylanm/spiceanalyst
 mkdir quickstart
-cp -r kicadspice/tests/assets/bjt_inverter kicadspice/tests/assets/rc_lowpass quickstart/
+cp -r spiceanalyst/tests/assets/bjt_inverter spiceanalyst/tests/assets/rc_lowpass quickstart/
 rm quickstart/bjt_inverter/bjt_inverter.json
 ```
 
@@ -272,10 +292,10 @@ rm quickstart/bjt_inverter/bjt_inverter.json
 **2. Start the UI.**
 
 ```bash
-kicadspice serve --root quickstart
+spiceanalyst serve --root quickstart
 ```
 
-Open `http://127.0.0.1:8000/` in a browser. It lists both projects. (`kicadspice ui quickstart/bjt_inverter/bjt_inverter.kicad_pro` or the [KiCad plugin](#kicad-plugin) opens a project directly.)
+Open `http://127.0.0.1:8000/` in a browser. It lists both projects. (`spiceanalyst ui quickstart/bjt_inverter/bjt_inverter.kicad_pro` or the [KiCad plugin](#kicad-plugin) opens a project directly.)
 
 **3. Export the netlist and create the config.** Pick `bjt_inverter`, click **Create config** (it writes `bjt_inverter.json` with one `op` study) and click **Export netlist**. The copy already has a netlist in `_spice/`; the export replaces it with one made by your `kicad-cli`. See [Pick a project](#pick-a-project) and [Export netlist](#export-netlist).
 
@@ -287,13 +307,13 @@ Open `http://127.0.0.1:8000/` in a browser. It lists both projects. (`kicadspice
 
 **7. An `ac` study.** Go back to the project list and pick `rc_lowpass`. Run its `Bode` study: the plot shows the filter's gain, flat at 0 dB at low frequency, 3 dB down near 1 kHz and falling to about -60 dB at 1 MHz. Its source is a test harness source with an AC value (see [Test Harness Sources](#test-harness-sources)). See [AC Analysis Studies](#ac-analysis-studies).
 
-**8. The same from the command line.** Running saves the config, so the files you just made work with `kicadspice run`. From the folder that holds the projects:
+**8. The same from the command line.** Running saves the config, so the files you just made work with `spiceanalyst run`. From the folder that holds the projects:
 
 ```bash
 cd quickstart
-kicadspice run bjt_inverter/bjt_inverter.json
-kicadspice run --sweep bjt_inverter/bjt_inverter.json
-kicadspice run --sweep rc_lowpass/rc_lowpass_sweep.json
+spiceanalyst run bjt_inverter/bjt_inverter.json
+spiceanalyst run --sweep bjt_inverter/bjt_inverter.json
+spiceanalyst run --sweep rc_lowpass/rc_lowpass_sweep.json
 ```
 
 ```text
@@ -311,23 +331,23 @@ Results for `tran` and `ac` studies are CSV files in `_spice/data/`; a sweep als
 
 ### General structure
 
-`kicadspice run` runs simulation studies defined in a structured JSON
+`spiceanalyst run` runs simulation studies defined in a structured JSON
 configuration and reports each study's results:
 
 ```bash
-kicadspice run study.json
-kicadspice run --study "DC analysis" study.json   # run every study with this name
-kicadspice run --study-id dc study.json            # run only the study with this id
-kicadspice run --json study.json       # write results as JSON instead of text
-kicadspice run --output-dir out study.json   # write tran CSV output to out/ (default: _spice/data/)
-kicadspice run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
+spiceanalyst run study.json
+spiceanalyst run --study "DC analysis" study.json   # run every study with this name
+spiceanalyst run --study-id dc study.json            # run only the study with this id
+spiceanalyst run --json study.json       # write results as JSON instead of text
+spiceanalyst run --output-dir out study.json   # write tran CSV output to out/ (default: _spice/data/)
+spiceanalyst run --sweep study.json      # run each study's sweep (see Parameter Sweeps)
 ```
 
 A configuration declares a `project` (the project name) and one or more
 `studies`.
 
 Configs are read as UTF-8 on every platform; a UTF-8 byte order mark is
-ignored, and a file in another encoding is rejected. Text files kicadspice
+ignored, and a file in another encoding is rejected. Text files spiceanalyst
 writes itself (configs saved by the UI, sweep sidecars, the test harness
 netlist) are UTF-8 with LF line endings, so they are identical on Windows and
 Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
@@ -335,7 +355,7 @@ Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
 
 ```json
 {
-    "$schema": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
+    "$schema": "https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v1.schema.json",
     "format_version": 1,
     "project": "basic_R_divider",
     "studies": [
@@ -352,7 +372,7 @@ Linux. CSV files are UTF-8 with the usual `\r\n` row endings. The netlists in
 
 `format_version` is the config format (currently `1`). Leave it out and the config
 is read as format 1. A config of a newer format is refused with a message to update
-kicadspice, and kicadspice always writes its own format when it saves a config (see
+spiceanalyst, and spiceanalyst always writes its own format when it saves a config (see
 [Config schema](#config-schema)).
 
 `--study` matches the `name` exactly and runs every study with that name, in
@@ -380,7 +400,7 @@ does not prevent others from running. The command exits with a nonzero status
 if any requested study failed.
 
 ```text
-$ kicadspice run study.json
+$ spiceanalyst run study.json
 == DC analysis (op) ==
 /Vout: 2.5 V
 I(R1): 0.00025 A
@@ -394,13 +414,13 @@ With `--json`, a study's `probes` nest by kind, like the config:
 
 ### Config schema
 
-`kicadspice schema` prints the JSON Schema of the config format. An editor that reads it
+`spiceanalyst schema` prints the JSON Schema of the config format. An editor that reads it
 checks the config as you type and offers completions. Point the config at it with a
 `$schema` line (the web UI's Create config adds one); VS Code then needs nothing else:
 
 ```json
 {
-    "$schema": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
+    "$schema": "https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v1.schema.json",
     "format_version": 1,
     "project": "amp",
     "studies": []
@@ -408,11 +428,11 @@ checks the config as you type and offers completions. Point the config at it wit
 ```
 
 ```bash
-kicadspice schema > config.schema.json   # a copy for tools that need a local file
+spiceanalyst schema > config.schema.json   # a copy for tools that need a local file
 ```
 
-kicadspice does not use `$schema`, and a save keeps the one you wrote (it never adds
-one; when it is kicadspice's own URL for another format, it is updated). It refuses keys it does not
+spiceanalyst does not use `$schema`, and a save keeps the one you wrote (it never adds
+one; when it is spiceanalyst's own URL for another format, it is updated). It refuses keys it does not
 know, so a typo does not silently drop a setting:
 
 ```text
@@ -420,9 +440,9 @@ Study 'Step' has an unknown key 'analysys'; did you mean 'analysis'?
 ```
 
 The schema checks structure only (required fields, types, known keys). Whether a SPICE value
-parses, frequency order, sweep rules and netlist lookups are checked by kicadspice when it runs.
+parses, frequency order, sweep rules and netlist lookups are checked by spiceanalyst when it runs.
 `description` is free text at the top level and on a study. To keep your own data with a config,
-put the kicadspice config inside your own file.
+put the spiceanalyst config inside your own file.
 
 ### Simulator Settings
 
@@ -467,9 +487,9 @@ no value (`klu`). The example above adds
 `.options reltol=1e-4 method=gear itl1=500 klu`. This line comes after any
 `.options` already in the KiCad netlist, so a setting here wins over the same
 setting there. ngspice reports an option name it does not know in its own
-output; kicadspice does not check names against ngspice's list.
+output; spiceanalyst does not check names against ngspice's list.
 
-**Init files are not read.** Every run kicadspice starts writes its own
+**Init files are not read.** Every run spiceanalyst starts writes its own
 `.spiceinit` (holding only the compatibility mode, if any) beside the simulated
 netlist, and ngspice reads only that one. A personal `~/.spiceinit`, one in
 `SPICE_USERINIT_DIR`, or one beside the schematic no longer affects results.
@@ -545,7 +565,7 @@ directory, which is created if needed. Use `--output-dir <dir>` to write them
 elsewhere instead (that directory is created, and no `_spice/data/` is):
 
 ```bash
-kicadspice run --output-dir ./results study.json
+spiceanalyst run --output-dir ./results study.json
 ```
 
 If the output folder can't be created, `run` prints one line naming it and the
@@ -687,7 +707,7 @@ the potentiometer `XRV1` in `clk_pulse.cir` (in `_spice/`):
 ```
 
 `value` is applied first, then each `params` item in the order listed. Which
-elements accept a value, params, or both is up to netlistmod; kicadspice does
+elements accept a value, params, or both is up to netlistmod; spiceanalyst does
 no checking of its own. If netlistmod refuses a setting (while editing) or
 ngspice fails to run it, that study reports an error naming the `ref` and
 parameter with the underlying reason, and other studies still run.
@@ -787,9 +807,9 @@ written as one table, with the swept values as columns. Sweeps run only with
 `sweep`, but the `sweep` is still validated.
 
 ```bash
-kicadspice run --sweep study.json              # sweep every selected study that has a sweep
-kicadspice run --sweep --jobs 4 study.json     # run up to 4 points at once
-kicadspice run --sweep --force-sweep study.json  # allow sweeps of more than 100 points
+spiceanalyst run --sweep study.json              # sweep every selected study that has a sweep
+spiceanalyst run --sweep --jobs 4 study.json     # run up to 4 points at once
+spiceanalyst run --sweep --force-sweep study.json  # allow sweeps of more than 100 points
 ```
 
 ```json
@@ -955,7 +975,7 @@ for r1, curve in tran.groupby("R1"):
 A 1-D `op` sweep prints a table. Any other sweep lists its points:
 
 ```text
-$ kicadspice run --sweep --study-id wiper sweep.json
+$ spiceanalyst run --sweep --study-id wiper sweep.json
 == RV1 wiper sweep (op, sweep: 11 points) ==
 __RV1.position  /YA
 0               0.999993 V
@@ -978,7 +998,7 @@ and `results`, each `{"point", "values", "status", "error"?}`.
 
 Stimulus that is not part of the schematic (e.g. a signal generator on an
 input) is declared per study as `sources`. The circuit netlist is never
-changed; kicadspice generates a harness netlist next to its private copy of
+changed; spiceanalyst generates a harness netlist next to its private copy of
 the circuit, which `.include`s the circuit, declares the sources, and runs
 the study's analysis:
 
@@ -1061,30 +1081,30 @@ A malformed source is a config-level failure; an unknown net fails that study
 only. `parameters` overrides apply to the circuit inside the harness.
 
 Model libraries the circuit includes are read from the path written in its
-netlist; kicadspice does not copy them or expand environment variables in
+netlist; spiceanalyst does not copy them or expand environment variables in
 include paths.
 
 ### Other operations
 
 #### Exporting the Netlist
 
-kicadspice simulates `_spice/<name>.cir`, the SPICE netlist in the `_spice`
+spiceanalyst simulates `_spice/<name>.cir`, the SPICE netlist in the `_spice`
 folder beside the schematic. You can export it from the KiCad schematic editor (File › Export › Netlist ›
-SPICE), or let kicadspice run KiCad's command-line tool to do it:
+SPICE), or let spiceanalyst run KiCad's command-line tool to do it:
 
 ```bash
-kicadspice export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_divider.cir
-kicadspice run --export-netlist study.json             # export the project's netlist, then run
+spiceanalyst export-netlist basic_R_divider.kicad_sch    # writes _spice/basic_R_divider.cir
+spiceanalyst run --export-netlist study.json             # export the project's netlist, then run
 ```
 
 * kicad-cli ships with KiCad 9 and later. Simulation does not need it.
 * **Which kicad-cli.** When the `KICAD_CLI` environment variable is set, that
-  kicad-cli is always used. Otherwise kicadspice chooses one for each export,
+  kicad-cli is always used. Otherwise spiceanalyst chooses one for each export,
   so one server can export projects saved by different KiCad versions. It
   looks, in this order, at:
 
   1. the kicad-cli of the KiCad that started the [KiCad plugin](#kicad-plugin)
-     (passed as `KICADSPICE_KICAD_CLI`);
+     (passed as `SPICEANALYST_KICAD_CLI`);
   2. `kicad-cli` on `PATH`;
   3. KiCad's standard install folders: on Windows
      `%ProgramFiles%\KiCad\<version>\bin` and
@@ -1101,7 +1121,7 @@ kicadspice run --export-netlist study.json             # export the project's ne
   standard install. A kicad-cli older than 9.0 is passed over when there is
   another; if it is the only one, or `KICAD_CLI` names it, the export fails with
   its version and path. Each kicad-cli's `kicad-cli version` is run at most once
-  per kicadspice process (again if the file changes, or if it timed out).
+  per spiceanalyst process (again if the file changes, or if it timed out).
 * **KiCad AppImage.** An AppImage can take many seconds to start the first
   time. The web UI allows 20 s for `kicad-cli version` and shows **Checking
   kicad-cli…** meanwhile (see below). For quicker starts, extract the AppImage
@@ -1165,8 +1185,8 @@ design.
 ```
 
 ```bash
-kicadspice export-netlist slew.kicad_sch --sheet /dut/    # writes _spice/slew.dut.cir
-kicadspice run --export-netlist study.json                 # exports each study's netlist once, then runs
+spiceanalyst export-netlist slew.kicad_sch --sheet /dut/    # writes _spice/slew.dut.cir
+spiceanalyst run --export-netlist study.json                 # exports each study's netlist once, then runs
 ```
 
 * The sheet is exported as if it were the root, like KiCad's "current sheet as
@@ -1182,15 +1202,15 @@ kicadspice run --export-netlist study.json                 # exports each study'
   a sheet name become `_`.
 * Sheets inside the sheet are included. A sheet file placed more than once has
   one hierarchical path per placement, each with its own references.
-* kicadspice exports from temporary copies of the sheet's files in the root's
-  folder (hidden names ending in `.kicadspice-tmp.kicad_sch`, removed afterwards)
+* spiceanalyst exports from temporary copies of the sheet's files in the root's
+  folder (hidden names ending in `.spiceanalyst-tmp.kicad_sch`, removed afterwards)
   and uses the root's `.kicad_pro`, so project text variables and
   `${KIPRJMOD}` work as in a whole-design export. Your schematic files are
   never changed.
 * A sheet's netlist is out of date when the sheet's file, or a sheet inside it,
   is saved after it. Saving another part of the design doesn't mark it.
 * A sub-sheet file can also be a config's `project` (for example
-  `dut.kicad_sch`). If it is placed once in its design, kicadspice exports it as
+  `dut.kicad_sch`). If it is placed once in its design, spiceanalyst exports it as
   that sheet. If it is placed more than once, the export fails: use the root
   schematic as the project and set the study's `sheet` instead.
 * Sheet exports need a project saved by KiCad 7 or later. Open and save a KiCad
@@ -1232,15 +1252,15 @@ it and re-export the netlist. Relative file names written by a `.control` block
 
 ## Web UI
 
-### Starting the web UI with `kicadspice serve`
+### Starting the web UI with `spiceanalyst serve`
 
-`kicadspice serve` starts a browser UI for creating a project config, editing
+`spiceanalyst serve` starts a browser UI for creating a project config, editing
 `op`, `tran` and `ac` studies, running them, and plotting `tran` waveforms and
 `ac` frequency responses:
 
 ```bash
-kicadspice serve --root ~/projects          # http://127.0.0.1:8000/
-kicadspice serve --root ~/projects --port 9000
+spiceanalyst serve --root ~/projects          # http://127.0.0.1:8000/
+spiceanalyst serve --root ~/projects --port 9000
 ```
 
 * `--root` is required: the UI lists the projects under it and can read or
@@ -1256,20 +1276,20 @@ kicadspice serve --root ~/projects --port 9000
 * The server listens on `127.0.0.1` only and has no authentication; there is
   no option to bind another interface.
 
-### Opening the UI for a project (`kicadspice ui`)
+### Opening the UI for a project (`spiceanalyst ui`)
 
-`kicadspice ui` starts the web UI in the background (if it is not already
+`spiceanalyst ui` starts the web UI in the background (if it is not already
 running) and opens your browser on a project, so there is no terminal to keep
 open:
 
 ```bash
-kicadspice ui                               # the project in the current folder
-kicadspice ui boards/amp/amp.kicad_pro      # or a .kicad_pro / .kicad_sch file
-kicadspice ui boards/amp                    # or a folder
-kicadspice ui --no-browser boards/amp       # print the URL only
-kicadspice ui --list                        # running servers: root<TAB>URL
-kicadspice ui --stop boards/amp             # stop the server for that folder
-kicadspice ui --stop --all                  # stop every server
+spiceanalyst ui                               # the project in the current folder
+spiceanalyst ui boards/amp/amp.kicad_pro      # or a .kicad_pro / .kicad_sch file
+spiceanalyst ui boards/amp                    # or a folder
+spiceanalyst ui --no-browser boards/amp       # print the URL only
+spiceanalyst ui --list                        # running servers: root<TAB>URL
+spiceanalyst ui --stop boards/amp             # stop the server for that folder
+spiceanalyst ui --stop --all                  # stop every server
 ```
 
 * The server's root is the project file's folder (or the folder you name), and
@@ -1278,10 +1298,10 @@ kicadspice ui --stop --all                  # stop every server
   folder with several opens the project list. The `?project=` parameter takes
   any root-relative schematic path, and is removed from the address once the
   project is open. A path that is not a listed project shows a message instead.
-* A second `kicadspice ui` for the same folder reuses the running server and
+* A second `spiceanalyst ui` for the same folder reuses the running server and
   opens another tab. A different folder gets its own server. The command prints
   the URL and exits; the server keeps running until you `--stop` it.
-  `kicadspice serve` is unchanged (foreground) but is listed and stopped the
+  `spiceanalyst serve` is unchanged (foreground) but is listed and stopped the
   same way.
 * **When the server stops.** A page left open shows a banner. After a normal stop
   (`--stop`, Ctrl+C, the KiCad plugin) it says the server stopped and the tab can
@@ -1297,8 +1317,8 @@ kicadspice ui --stop --all                  # stop every server
   the layouts. If another program takes the port, the folder gets a new one and
   starts with empty layouts.
 * The registry of running servers is `servers.json` in the cache folder
-  (`~/.cache/kicadspice`, or `$XDG_CACHE_HOME/kicadspice`; `%LOCALAPPDATA%\kicadspice` on
-  Windows; set `KICADSPICE_CACHE_DIR` to move it). It is readable only by you
+  (`~/.cache/spiceanalyst`, or `$XDG_CACHE_HOME/spiceanalyst`; `%LOCALAPPDATA%\spiceanalyst` on
+  Windows; set `SPICEANALYST_CACHE_DIR` to move it). It is readable only by you
   because it holds each server's stop token.
 
 ### Launcher troubleshooting
@@ -1307,7 +1327,7 @@ kicadspice ui --stop --all                  # stop every server
   The server's output is in `<cache>/logs/server-<id>.log` (replaced on each
   start); the error message gives the exact path. A missing dependency or a
   scratch directory inside the project root (`TMPDIR`) shows up there.
-* **A server you cannot find.** `kicadspice ui --list` shows the ones that
+* **A server you cannot find.** `spiceanalyst ui --list` shows the ones that
   answer; a server that was killed leaves no entry. `--stop` ends a server
   normally, so its temporary files are removed.
 * **The browser did not open.** The URL is still printed, with the reason when
@@ -1521,7 +1541,7 @@ is shown as `(not found)`.
 
 #### Save, live updates and undo
 
-**Save** validates the config as `kicadspice run` does. If the file changed
+**Save** validates the config as `spiceanalyst run` does. If the file changed
 on disk since it was loaded, the save is refused and you can **Reload** or
 **Overwrite**. Running saves unsaved edits first, so a run always uses the
 file on disk.
@@ -1538,8 +1558,8 @@ agent appear as if you had run them (a running sweep is followed). Your own
 saves and runs never trigger any of this. After a server restart the page
 reconnects and catches up; a tab hidden for 30 s closes its connection and
 catches up when shown again. Browsers allow about six connections per server
-across all tabs, so keep fewer than six kicadspice windows visible at once.
-Runs of `kicadspice run` on the command line are not shown.
+across all tabs, so keep fewer than six spiceanalyst windows visible at once.
+Runs of `spiceanalyst run` on the command line are not shown.
 
 **Undo and redo.** Every change to the config is a step, and **Ctrl+Z**
 (Cmd+Z on macOS) undoes the latest one; **Ctrl+Shift+Z** or **Ctrl+Y**
@@ -1684,7 +1704,7 @@ you run again, with their cursors off.
 
 #### Other study types and CSV files
 
-Runs from the UI write no CSV files; `kicadspice run` still does. Studies of
+Runs from the UI write no CSV files; `spiceanalyst run` still does. Studies of
 other types are shown read-only, with a note naming the type
 (with their sources) and, like fields the UI does not know about
 (the project-level `description`, extra `analysis` keys, ...), are kept unchanged when the config
@@ -1750,8 +1770,8 @@ config, is highlighted in the Sweep section, with a button that adds the line.
 
 **Running.** A study with an enabled axis has two buttons in the study list:
 **Run sweep** (the playlist icon) runs its sweep on the server, in the
-background, as `kicadspice run --sweep` would, and **Run** (the play icon) runs
-it once with its `parameters`, as `kicadspice run` without `--sweep` would. A
+background, as `spiceanalyst run --sweep` would, and **Run** (the play icon) runs
+it once with its `parameters`, as `spiceanalyst run` without `--sweep` would. A
 study whose axes are all off has only **Run**. A sweep uses the saved config as it was when
 it started, so you can keep editing, saving, and running other studies while it
 runs. A sweep of more than 100 points asks for confirmation first. While it runs,
@@ -1870,7 +1890,7 @@ Running the study adds only the values tile, so add the plots you want once.
   failed point leaves its cell empty; nothing is interpolated.
 
 **Downloads.** Once the run has ended, the values tile's download menu offers
-the files `kicadspice run --sweep` writes, with the same names: the Parquet table,
+the files `spiceanalyst run --sweep` writes, with the same names: the Parquet table,
 the `.sweep.json` sidecar and, for an `op` study, the CSV. A cancelled run's files
 hold the points that ran. Results stay in the server's memory until the study runs
 again or the server stops; nothing is written to the project. Reloading the page
@@ -1968,7 +1988,7 @@ become exact when you let go. Select another trace to read it instead.
 light colours, with its dimmed, labelled cursors, a title, for several
 traces a key, and the cursor readout below the plot while it is shown) or a **CSV** of every sample of
 the visible traces (one column each) over the visible range, the whole run, or X1–X2 (offered while
-the X cursors are shown). Files are named like `kicadspice run`'s, e.g.
+the X cursors are shown). Files are named like `spiceanalyst run`'s, e.g.
 `step-response_tran__Vout.csv` for the study "Step response" (the PNG title
 is `Step response (tran) — /Vout`), without the `_<id>` clash suffix, and are downloaded by the browser; nothing
 is written on the server. Several traces join their names:
@@ -2013,10 +2033,10 @@ trace chips and export. The differences:
 
 ## Agentic Interface (MCP)
 
-`kicadspice mcp [PATH]` serves the Model Context Protocol on standard input and
+`spiceanalyst mcp [PATH]` serves the Model Context Protocol on standard input and
 output, so an agent (Claude Code, or any MCP client) can read a project, change
 its studies, run them and measure the results. `PATH` is resolved as for
-`kicadspice ui`: a `.kicad_pro` or `.kicad_sch` file or a folder; its project
+`spiceanalyst ui`: a `.kicad_pro` or `.kicad_sch` file or a folder; its project
 becomes the default one. The tools call the same background server the UI uses
 (started detached if none runs; a browser tab is opened only by `ui_action`, below), so what the agent
 saves or runs shows up in the open page.
@@ -2024,13 +2044,13 @@ saves or runs shows up in the open page.
 Register it with the client:
 
 ```bash
-claude mcp add kicadspice -- kicadspice mcp /path/to/project
+claude mcp add spiceanalyst -- spiceanalyst mcp /path/to/project
 ```
 
 or, in a generic client's configuration:
 
 ```json
-{"mcpServers": {"kicadspice": {"command": "kicadspice", "args": ["mcp", "/path/to/project"]}}}
+{"mcpServers": {"spiceanalyst": {"command": "spiceanalyst", "args": ["mcp", "/path/to/project"]}}}
 ```
 
 | Tool | What it does |
@@ -2087,9 +2107,9 @@ measure    {"run_id": "e5f6a7b8", "probe": "/out", "frequencies": [1000], "magni
 A run returns a summary, never samples: the x axis, each signal's unit and
 range (`op`: its values), and, for a sweep, the point counts, the swept values
 and any failed points. With an ngspice older than 47 it also has a `warning`. The data is written to the project's `_spice/data/`
-folder, where `kicadspice run` writes: a `tran` or `ac` run as one CSV
+folder, where `spiceanalyst run` writes: a `tran` or `ac` run as one CSV
 `<name>_<type>_<study id>.csv` (`time` or `frequency` first, then a column per probe; `ac`
-has `_re` and `_im` columns), a sweep as the files `kicadspice run --sweep`
+has `_re` and `_im` columns), a sweep as the files `spiceanalyst run --sweep`
 writes (`.parquet`, `.sweep.json`, and `.csv` for `op`). A later run of the same
 study replaces them. With `wait` false, or when `timeout` (default 120 s) passes,
 the call returns `state` `running` and the `run_id`; follow it with `run_status`
@@ -2108,7 +2128,7 @@ as your own clicks are. Every page showing the project follows; a `run` goes to
 one page only (the others show the result as usual). A page in a background tab
 catches up viewing actions when you show it; a `run` is refused there. When no page
 shows the project, a browser tab is opened on it and the action is applied once
-it connects (a slow browser gets up to 60 s; a further action in that time waits for the same tab instead of opening another; if no browser can be opened, the answer gives the URL and the reason at once; a server started by the Claude desktop app on Linux, which passes no `DISPLAY`, still opens the browser, as `kicadspice ui` does). A run started this way never saves the config: it is refused while
+it connects (a slow browser gets up to 60 s; a further action in that time waits for the same tab instead of opening another; if no browser can be opened, the answer gives the URL and the reason at once; a server started by the Claude desktop app on Linux, which passes no `DISPLAY`, still opens the browser, as `spiceanalyst ui` does). A run started this way never saves the config: it is refused while
 the page has unsaved edits, and a sweep over the point limit needs `force`.
 
 "Show me the Bode plot" becomes:

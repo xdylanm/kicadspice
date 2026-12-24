@@ -1,19 +1,19 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
-  "identifier": "io.github.xdylanm.kicadspice",
-  "name": "kicadspice",
-  "description": "Open the kicadspice simulation UI for the open project.",
+  "identifier": "io.github.xdylanm.spiceanalyst",
+  "name": "spiceanalyst",
+  "description": "Open the spiceanalyst simulation UI for the open project.",
   "runtime": { "type": "python" },
   "actions": [
     {
-      "identifier": "open-kicadspice",
-      "name": "Open in kicadspice",
-      "description": "Open the kicadspice web UI on this project",
+      "identifier": "open-spiceanalyst",
+      "name": "Open in spiceanalyst",
+      "description": "Open the spiceanalyst web UI on this project",
       "show-button": true,
       "scopes": ["pcb"],
       "entrypoint": "plugin.py",
-      "icons-light": ["icons/kicadspice-light.png", "icons/kicadspice-light@2x.png"],
-      "icons-dark": ["icons/kicadspice-dark.png", "icons/kicadspice-dark@2x.png"]
+      "icons-light": ["icons/spiceanalyst-light.png", "icons/spiceanalyst-light@2x.png"],
+      "icons-dark": ["icons/spiceanalyst-dark.png", "icons/spiceanalyst-dark@2x.png"]
     }
   ]
 }

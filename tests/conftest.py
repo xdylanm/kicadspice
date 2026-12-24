@@ -12,18 +12,18 @@ ASSETS_DIR = Path(__file__).parent / "assets"
 
 @pytest.fixture(autouse=True)
 def _private_cache_dir(tmp_path_factory, monkeypatch):
-    """No test reads or writes the user's real kicadspice cache (server registry, logs)."""
-    monkeypatch.setenv("KICADSPICE_CACHE_DIR", str(tmp_path_factory.mktemp("kicadspice-cache")))
+    """No test reads or writes the user's real spiceanalyst cache (server registry, logs)."""
+    monkeypatch.setenv("SPICEANALYST_CACHE_DIR", str(tmp_path_factory.mktemp("spiceanalyst-cache")))
 
 
 @pytest.fixture(autouse=True)
 def _no_standard_kicad_installs(monkeypatch):
-    """kicadspice sees no KiCad in its standard install folders and no plugin kicad-cli, so a test whose
+    """spiceanalyst sees no KiCad in its standard install folders and no plugin kicad-cli, so a test whose
     PATH has no kicad-cli finds none, and one that sets KICAD_CLI is not affected by this machine's installs.
 
     Tests of that search use the ``standard_kicad_installs`` fixture. The version cache starts empty.
     """
-    from kicadspice import kicad
+    from spiceanalyst import kicad
 
     monkeypatch.setattr(kicad, "_standard_kicad_clis", lambda: [])
     monkeypatch.delenv(kicad.PLUGIN_KICAD_CLI, raising=False)
@@ -35,7 +35,7 @@ def _no_standard_kicad_installs(monkeypatch):
 @pytest.fixture
 def standard_kicad_installs(monkeypatch):
     """Undo ``_no_standard_kicad_installs``: search the standard install folders named by the environment."""
-    from kicadspice import kicad
+    from spiceanalyst import kicad
 
     monkeypatch.setattr(kicad, "_standard_kicad_clis", kicad.installed_kicad_clis)
 
@@ -90,7 +90,7 @@ def _test_client_host(monkeypatch):
 
     Production never allows that name; tests of the check itself send explicit Host headers.
     """
-    from kicadspice.web import server
+    from spiceanalyst.web import server
 
     monkeypatch.setattr(server, "ALLOWED_HOSTS", server.ALLOWED_HOSTS | {"testserver"})
 
@@ -106,7 +106,7 @@ def _no_real_browser(monkeypatch):
     for name in ("open", "open_new", "open_new_tab"):
         monkeypatch.setattr(webbrowser, name, refuse)
 
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     def refuse_session(*args, **kwargs):
         raise AssertionError("a test tried to run systemctl or xdg-open for a browser; inject a fake run/popen")

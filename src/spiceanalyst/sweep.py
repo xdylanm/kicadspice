@@ -21,8 +21,8 @@ from typing import Any
 
 from netlistmod import Netlist
 
-from kicadspice import currents as current_probes
-from kicadspice.cli import (
+from spiceanalyst import currents as current_probes
+from spiceanalyst.cli import (
     STUDY_ERRORS,
     ConfigError,
     _apply_parameter,
@@ -36,9 +36,9 @@ from kicadspice.cli import (
     has_active_sweep,
     study_file_stem,
 )
-from kicadspice.config_format import SWEEP_AXIS_KEYS, check_keys
-from kicadspice.harness import netlistmod_ready
-from kicadspice.oserrors import describe_output_error
+from spiceanalyst.config_format import SWEEP_AXIS_KEYS, check_keys
+from spiceanalyst.harness import netlistmod_ready
+from spiceanalyst.oserrors import describe_output_error
 
 POINT_LIMIT = 100
 RESERVED_COLUMNS = ("point", "time", "frequency")

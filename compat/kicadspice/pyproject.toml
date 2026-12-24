@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kicadspice"
+version = "0.1.1"
+description = "Renamed: install spiceanalyst instead"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "xdylanm" }]
+classifiers = ["Development Status :: 7 - Inactive"]
+
+[project.scripts]
+kicadspice = "kicadspice:main"
+
+[project.urls]
+Homepage = "https://github.com/xdylanm/spiceanalyst"
+Changelog = "https://github.com/xdylanm/spiceanalyst/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["kicadspice.py"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/kicadspice.py", "/README.md", "/LICENSE", "/pyproject.toml"]

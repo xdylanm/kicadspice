@@ -9,8 +9,8 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from kicadspice import cli, sweep
-from kicadspice.cli import ConfigError, main, validate_config
+from spiceanalyst import cli, sweep
+from spiceanalyst.cli import ConfigError, main, validate_config
 from tests.support import library_path, localized_project, needs_sim
 
 ASSETS = Path(__file__).parent / "assets"
@@ -655,7 +655,7 @@ def test_cli_import_does_not_load_pyarrow():
     import subprocess
     import sys
 
-    code = "import sys, kicadspice.cli; sys.exit(1 if 'pyarrow' in sys.modules else 0)"
+    code = "import sys, spiceanalyst.cli; sys.exit(1 if 'pyarrow' in sys.modules else 0)"
     assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 

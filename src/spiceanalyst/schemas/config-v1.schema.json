@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json",
-  "title": "kicadspice study configuration, format 1",
+  "$id": "https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v1.schema.json",
+  "title": "spiceanalyst study configuration, format 1",
   "type": "object",
   "required": [
     "project",

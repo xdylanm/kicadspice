@@ -8,9 +8,9 @@ with no marked element needs an `agent_only` reason.
 import re
 from pathlib import Path
 
-from kicadspice import ui_actions
+from spiceanalyst import ui_actions
 
-STATIC = Path(__file__).resolve().parents[1] / "src" / "kicadspice" / "web" / "static"
+STATIC = Path(__file__).resolve().parents[1] / "src" / "spiceanalyst" / "web" / "static"
 TEMPLATE = re.compile(r"\btemplate:\s*`")
 HANDLER = re.compile(r'(?:@[\w.:-]+|v-on:[\w.:-]+)="([^"]*)"')
 MARK = re.compile(r'\bdata-action="([^"]*)"')

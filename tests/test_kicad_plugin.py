@@ -16,7 +16,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 @pytest.fixture(scope="module")
 def plugin():
-    spec = importlib.util.spec_from_file_location("kicadspice_plugin", PLUGIN_DIR / "plugin.py")
+    spec = importlib.util.spec_from_file_location("spiceanalyst_plugin", PLUGIN_DIR / "plugin.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -54,9 +54,9 @@ def test_requirements_list_only_kicad_python():
     assert requirements[0].startswith("kicad-python")
 
 
-def test_plugin_does_not_import_kicadspice():
+def test_plugin_does_not_import_spiceanalyst():
     source = (PLUGIN_DIR / "plugin.py").read_text(encoding="utf-8")
-    assert not re.search(r"^\s*(import|from)\s+kicadspice\b", source, re.MULTILINE)
+    assert not re.search(r"^\s*(import|from)\s+spiceanalyst\b", source, re.MULTILINE)
 
 
 def _files(*paths):
@@ -65,41 +65,41 @@ def _files(*paths):
 
 
 def test_environment_variable_wins_over_path(plugin, tmp_path):
-    exe = tmp_path / "custom" / "kicadspice"
-    found = plugin.find_kicadspice(
-        {"KICADSPICE_EXE": str(exe)}, lambda _: "/usr/bin/kicadspice", tmp_path, "linux", _files(exe)
+    exe = tmp_path / "custom" / "spiceanalyst"
+    found = plugin.find_spiceanalyst(
+        {"SPICEANALYST_EXE": str(exe)}, lambda _: "/usr/bin/spiceanalyst", tmp_path, "linux", _files(exe)
     )
     assert found == str(exe)
 
 
 def test_environment_variable_naming_a_missing_file(plugin, tmp_path):
     with pytest.raises(plugin.PluginError) as error:
-        plugin.find_kicadspice({"KICADSPICE_EXE": "/nope/kicadspice"}, lambda _: "/usr/bin/kicadspice", tmp_path, "linux", _files())
-    assert "KICADSPICE_EXE" in error.value.body
+        plugin.find_spiceanalyst({"SPICEANALYST_EXE": "/nope/spiceanalyst"}, lambda _: "/usr/bin/spiceanalyst", tmp_path, "linux", _files())
+    assert "SPICEANALYST_EXE" in error.value.body
 
 
 def test_found_on_path(plugin, tmp_path):
-    assert plugin.find_kicadspice({}, lambda _: "/opt/bin/kicadspice", tmp_path, "linux", _files()) == "/opt/bin/kicadspice"
+    assert plugin.find_spiceanalyst({}, lambda _: "/opt/bin/spiceanalyst", tmp_path, "linux", _files()) == "/opt/bin/spiceanalyst"
 
 
 def test_usual_location_on_linux(plugin, tmp_path):
-    exe = tmp_path / ".local" / "bin" / "kicadspice"
-    assert plugin.find_kicadspice({}, lambda _: None, tmp_path, "linux", _files(exe)) == str(exe)
+    exe = tmp_path / ".local" / "bin" / "spiceanalyst"
+    assert plugin.find_spiceanalyst({}, lambda _: None, tmp_path, "linux", _files(exe)) == str(exe)
 
 
 def test_usual_locations_on_windows(plugin, tmp_path):
     environ = {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
-    exe = tmp_path / "Local" / "Programs" / "Python" / "Python313" / "Scripts" / "kicadspice.exe"
-    assert plugin.find_kicadspice(environ, lambda _: None, tmp_path, "win32", _files(exe)) == str(exe)
-    uv = tmp_path / ".local" / "bin" / "kicadspice.exe"
-    assert plugin.find_kicadspice(environ, lambda _: None, tmp_path, "win32", _files(uv, exe)) == str(uv)
+    exe = tmp_path / "Local" / "Programs" / "Python" / "Python313" / "Scripts" / "spiceanalyst.exe"
+    assert plugin.find_spiceanalyst(environ, lambda _: None, tmp_path, "win32", _files(exe)) == str(exe)
+    uv = tmp_path / ".local" / "bin" / "spiceanalyst.exe"
+    assert plugin.find_spiceanalyst(environ, lambda _: None, tmp_path, "win32", _files(uv, exe)) == str(uv)
 
 
 def test_not_found_gives_install_advice(plugin, tmp_path):
     with pytest.raises(plugin.PluginError) as error:
-        plugin.find_kicadspice({}, lambda _: None, tmp_path, "linux", _files())
-    assert "Install kicadspice" in error.value.body
-    assert "KICADSPICE_EXE" in error.value.body
+        plugin.find_spiceanalyst({}, lambda _: None, tmp_path, "linux", _files())
+    assert "Install spiceanalyst" in error.value.body
+    assert "SPICEANALYST_EXE" in error.value.body
 
 
 def test_project_file_from_the_api(plugin):
@@ -111,7 +111,7 @@ def test_project_file_from_the_api(plugin):
 def test_project_without_a_folder(plugin, project):
     with pytest.raises(plugin.PluginError) as error:
         plugin.project_file(project)
-    assert "kicadspice ui" in error.value.body
+    assert "spiceanalyst ui" in error.value.body
 
 
 class FakeKiCad:
@@ -191,7 +191,7 @@ def test_launcher_without_a_browser_is_an_error(plugin):
         )
 
     with pytest.raises(plugin.PluginError) as error:
-        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
+        plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
     assert "127.0.0.1:8000" in error.value.body
 
 
@@ -199,10 +199,10 @@ def test_launcher_output_is_returned(plugin):
     def run(command, **options):
         return SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="")
 
-    assert plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run) == "http://127.0.0.1:8000/"
+    assert plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), {}, "linux", run) == "http://127.0.0.1:8000/"
 
 
-def _run_main(plugin, monkeypatch, tmp_path, kicad, run_result=None, executable="/bin/kicadspice"):
+def _run_main(plugin, monkeypatch, tmp_path, kicad, run_result=None, executable="/bin/spiceanalyst"):
     log = tmp_path / "plugin.log"
     shown = []
     monkeypatch.setattr(plugin, "log_path", lambda: log)
@@ -214,7 +214,7 @@ def _run_main(plugin, monkeypatch, tmp_path, kicad, run_result=None, executable=
         def connect():
             return kicad, 1
     monkeypatch.setattr(plugin, "connect", connect)
-    monkeypatch.setattr(plugin, "find_kicadspice", lambda *args: executable)
+    monkeypatch.setattr(plugin, "find_spiceanalyst", lambda *args: executable)
     result = run_result or SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="")
     launcher = plugin.run_launcher
     monkeypatch.setattr(plugin, "run_launcher", lambda exe, project, environ, platform: launcher(exe, project, environ, platform, lambda command, **options: result))
@@ -270,23 +270,23 @@ def test_launcher_runs_ui_without_the_plugins_python(plugin):
         return SimpleNamespace(returncode=0, stdout="http://127.0.0.1:8000/\n", stderr="")
 
     environ = {"PATH": "/usr/bin", "PYTHONHOME": "/kicad/python", "KICAD_API_TOKEN": "secret", "HOME": "/home/me"}
-    plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), environ, "linux", run)
+    plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), environ, "linux", run)
     [(command, options)] = calls
-    assert command == ["/bin/kicadspice", "ui", str(Path("/work/amp/amp.kicad_pro"))]
+    assert command == ["/bin/spiceanalyst", "ui", str(Path("/work/amp/amp.kicad_pro"))]
     assert options["env"] == {"PATH": "/usr/bin", "HOME": "/home/me"}
     assert "creationflags" not in options
     assert (options["encoding"], options["errors"]) == ("utf-8", "replace")
 
 
 def test_launcher_error_with_a_mu_is_decoded(plugin):
-    """kicadspice writes UTF-8 to the pipe; the plugin decodes it as UTF-8, whatever the locale."""
+    """spiceanalyst writes UTF-8 to the pipe; the plugin decodes it as UTF-8, whatever the locale."""
     script = "import sys; sys.stderr.buffer.write('No project in 10\\u03bc.\\n'.encode('utf-8')); sys.exit(1)"
 
     def run(command, **options):
         return subprocess.run([sys.executable, "-c", script], **{k: v for k, v in options.items() if k != "env"})
 
     with pytest.raises(plugin.PluginError) as error:
-        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, sys.platform, run)
+        plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), {}, sys.platform, run)
     assert error.value.body == "No project in 10\u03bc."
 
 
@@ -295,7 +295,7 @@ def test_launcher_failure_carries_its_output(plugin):
         return SimpleNamespace(returncode=1, stdout="", stderr="The schematic /work/amp/amp.kicad_sch does not exist.\n")
 
     with pytest.raises(plugin.PluginError) as error:
-        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
+        plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
     assert "amp.kicad_sch does not exist" in error.value.body
 
 
@@ -304,29 +304,29 @@ def test_launcher_timeout(plugin):
         raise subprocess.TimeoutExpired(command, options["timeout"])
 
     with pytest.raises(plugin.PluginError):
-        plugin.run_launcher("/bin/kicadspice", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
+        plugin.run_launcher("/bin/spiceanalyst", Path("/work/amp/amp.kicad_pro"), {}, "linux", run)
 
 
 def test_report_shows_a_dialog_and_writes_the_log(plugin, tmp_path, monkeypatch, capsys):
-    log = tmp_path / "kicadspice-plugin.log"
+    log = tmp_path / "spiceanalyst-plugin.log"
     monkeypatch.setattr(plugin, "log_path", lambda: log)
     shown = []
 
     def missing(title, body):
         raise ImportError("no wx")
 
-    plugin.report(plugin.PluginError("kicadspice not found", "Install it."), "linux", [missing, lambda t, b: shown.append((t, b)) or True])
+    plugin.report(plugin.PluginError("spiceanalyst not found", "Install it."), "linux", [missing, lambda t, b: shown.append((t, b)) or True])
     [(title, text)] = shown
-    assert title == "kicadspice: kicadspice not found"
+    assert title == "spiceanalyst: spiceanalyst not found"
     assert text.startswith("Install it.")
     assert "usage guide" in text
     assert str(log) in text
     assert "Install it." in log.read_text(encoding="utf-8")
-    assert "kicadspice not found: Install it." in capsys.readouterr().err
+    assert "spiceanalyst not found: Install it." in capsys.readouterr().err
 
 
 def test_report_without_any_dialog_still_logs(plugin, tmp_path, monkeypatch, capsys):
-    log = tmp_path / "kicadspice-plugin.log"
+    log = tmp_path / "spiceanalyst-plugin.log"
     monkeypatch.setattr(plugin, "log_path", lambda: log)
     plugin.report(plugin.PluginError("No board or schematic open", "Open a board."), "linux", [lambda t, b: False])
     assert "Open a board." in log.read_text(encoding="utf-8")
@@ -351,7 +351,7 @@ def test_dialog_order(plugin):
     assert plugin.dialogs("linux") == [plugin.wx_dialog, plugin.zenity_dialog]
 
 
-# --- passing KiCad's own kicad-cli to kicadspice ---
+# --- passing KiCad's own kicad-cli to spiceanalyst ---
 
 
 class KiCadWithCli(FakeKiCad):
@@ -381,7 +381,7 @@ def test_kicad_cli_path_unknown(plugin, cli):
 def test_with_kicad_cli_sets_the_preference_not_the_override(plugin):
     environ = {"PATH": "/usr/bin", "KICAD_CLI": "/opt/k9/kicad-cli", plugin.KICAD_CLI_VAR: "/old"}
     result = plugin.with_kicad_cli(environ, "/opt/k10/kicad-cli")
-    assert result == {"PATH": "/usr/bin", "KICAD_CLI": "/opt/k9/kicad-cli", "KICADSPICE_KICAD_CLI": "/opt/k10/kicad-cli"}
+    assert result == {"PATH": "/usr/bin", "KICAD_CLI": "/opt/k9/kicad-cli", "SPICEANALYST_KICAD_CLI": "/opt/k10/kicad-cli"}
     assert plugin.with_kicad_cli(environ, None) == environ
 
 
@@ -391,7 +391,7 @@ def _main_environment(plugin, monkeypatch, tmp_path, kicad):
     monkeypatch.setattr(plugin, "log_path", lambda: log)
     monkeypatch.setattr(plugin, "show_dialog", lambda *a, **k: True)
     monkeypatch.setattr(plugin, "connect", lambda: (kicad, 1))
-    monkeypatch.setattr(plugin, "find_kicadspice", lambda *args: "/bin/kicadspice")
+    monkeypatch.setattr(plugin, "find_spiceanalyst", lambda *args: "/bin/spiceanalyst")
     monkeypatch.delenv(plugin.KICAD_CLI_VAR, raising=False)
     monkeypatch.setattr(plugin, "run_launcher", lambda exe, project, environ, platform: seen.append(dict(environ)) or "ok")
     assert plugin.main() == 0
@@ -402,12 +402,12 @@ def _main_environment(plugin, monkeypatch, tmp_path, kicad):
 def test_main_passes_kicads_kicad_cli_and_logs_it(plugin, monkeypatch, tmp_path):
     kicad = KiCadWithCli("/opt/kicad-10/bin/kicad-cli", board=BOARD, major=10)
     environ, log = _main_environment(plugin, monkeypatch, tmp_path, kicad)
-    assert environ["KICADSPICE_KICAD_CLI"] == "/opt/kicad-10/bin/kicad-cli"
+    assert environ["SPICEANALYST_KICAD_CLI"] == "/opt/kicad-10/bin/kicad-cli"
     assert "kicad-cli: /opt/kicad-10/bin/kicad-cli" in log
 
 
 def test_main_runs_when_kicad_cant_report_its_kicad_cli(plugin, monkeypatch, tmp_path):
     kicad = KiCadWithCli(RuntimeError("unsupported"), board=BOARD, major=9)
     environ, log = _main_environment(plugin, monkeypatch, tmp_path, kicad)
-    assert "KICADSPICE_KICAD_CLI" not in environ
+    assert "SPICEANALYST_KICAD_CLI" not in environ
     assert "kicad-cli: unknown" in log and "Result: ok" in log

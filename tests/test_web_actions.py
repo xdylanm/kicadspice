@@ -2,7 +2,7 @@
 
 import json
 
-from kicadspice import ui_actions
+from spiceanalyst import ui_actions
 from tests.test_web_family import STATIC, _node
 
 PRELUDE = """

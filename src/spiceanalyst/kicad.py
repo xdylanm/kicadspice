@@ -1,6 +1,6 @@
 """KiCad integration: exporting a project's SPICE netlist with kicad-cli, and its out-of-date status.
 
-The exported netlist is KiCad's output as is; kicadspice never edits it (netlistmod edits only the
+The exported netlist is KiCad's output as is; spiceanalyst never edits it (netlistmod edits only the
 simulated copies). The user's schematic files are never modified either. A sheet of a hierarchy is
 exported from temporary copies of its files that carry instance data with the sheet as the root
 (see "Exporting a sheet" below); those copies are removed when the export ends.
@@ -21,17 +21,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from kicadspice.oserrors import describe_output_error, describe_temporary_error
-from kicadspice.processes import TemporaryOutputError, run_program
-from kicadspice.schematic import Schematic, SchematicError, apply_edits, quote
+from spiceanalyst.oserrors import describe_output_error, describe_temporary_error
+from spiceanalyst.processes import TemporaryOutputError, run_program
+from spiceanalyst.schematic import Schematic, SchematicError, apply_edits, quote
 
 MIN_KICAD_VERSION = (9, 0)
 EXPORT_TIMEOUT = 60.0
 # A KiCad AppImage's first start can take well over 5 s (issue #115).
 VERSION_TIMEOUT = 20.0
 OUTPUT_TAIL_LINES = 20
-TEMP_SUFFIX = ".kicadspice-tmp"
-# Sub-folder of the project schematic's directory that holds everything kicadspice generates.
+TEMP_SUFFIX = ".spiceanalyst-tmp"
+# Sub-folder of the project schematic's directory that holds everything spiceanalyst generates.
 SPICE_DIR = "_spice"
 # Temporary schematic copies made while a sheet is exported; kicad-cli only loads names ending in .kicad_sch.
 SCHEMATIC_TEMP_SUFFIX = TEMP_SUFFIX + ".kicad_sch"
@@ -40,7 +40,7 @@ NOT_FOUND = (
     "or set KICAD_CLI to its path."
 )
 # The kicad-cli of the KiCad that started the plugin: a preference, unlike KICAD_CLI (see find_kicad_cli).
-PLUGIN_KICAD_CLI = "KICADSPICE_KICAD_CLI"
+PLUGIN_KICAD_CLI = "SPICEANALYST_KICAD_CLI"
 CHECKING = "kicad-cli is starting or slow to respond; checking again."
 
 
@@ -149,7 +149,7 @@ def _too_old(version: Version) -> bool:
 
 def _too_old_message(executable: str, version: tuple[int, int]) -> str:
     return (
-        f"kicad-cli is from KiCad {version[0]}.{version[1]} ({executable}), but kicadspice needs KiCad "
+        f"kicad-cli is from KiCad {version[0]}.{version[1]} ({executable}), but spiceanalyst needs KiCad "
         f"{MIN_KICAD_VERSION[0]}.{MIN_KICAD_VERSION[1]} or later; install a newer KiCad, or set KICAD_CLI to its kicad-cli."
     )
 
@@ -158,7 +158,7 @@ def find_kicad_cli(schematic: Path | None = None, version_of: VersionLookup | No
     """The kicad-cli to use, for exporting ``schematic`` when given. ``version_of`` looks up a version.
 
     ``KICAD_CLI`` always wins. Otherwise the candidates are the plugin's kicad-cli
-    (``KICADSPICE_KICAD_CLI``), the one on PATH, then KiCad's standard installs. For a schematic whose
+    (``SPICEANALYST_KICAD_CLI``), the one on PATH, then KiCad's standard installs. For a schematic whose
     saved version is known, the first of the plugin's and PATH's that can read it is used, else the
     first standard install, oldest version folder first, that can, else the first candidate (whose failure then names the versions).
     Without a known saved version: the plugin's, PATH's, else the newest install.
@@ -515,7 +515,7 @@ def _placement(schematic: Path, strict: bool) -> tuple[str, bool]:
         return own, False
     if len(paths) > 1:
         raise SheetPathError(
-            f"{schematic.name} is a sheet that is placed more than once in its design, so kicadspice cannot tell "
+            f"{schematic.name} is a sheet that is placed more than once in its design, so spiceanalyst cannot tell "
             "which placement to export. Open the root schematic as the project and set the study's hierarchical "
             "path (its 'sheet') to the placement you want."
         )
@@ -703,7 +703,7 @@ def _project_file(schematic: Path, sub_sheet: bool) -> Path | None:
 
 
 def is_temporary_schematic(path: Path) -> bool:
-    """True for kicadspice's own temporary schematic copies."""
+    """True for spiceanalyst's own temporary schematic copies."""
     return Path(path).name.endswith(SCHEMATIC_TEMP_SUFFIX)
 
 

@@ -35,7 +35,7 @@ class FakePage:
                 self.events.append((name, data))
                 if name in ("action", "state") and self.reply:
                     body = self.answer(name, data)
-                    self.live.http.post(f"/api/ui/replies/{data['id']}", json=body, headers={"X-Kicadspice-Page": self.page})
+                    self.live.http.post(f"/api/ui/replies/{data['id']}", json=body, headers={"X-Spiceanalyst-Page": self.page})
         except Exception:
             return
 
@@ -132,7 +132,7 @@ def test_background_page_queues_viewing_actions_and_refuses_run(live):
 def test_replies_are_checked(live):
     FakePage(live, P1, DIVIDER, reply=False)
     # unknown request, missing header, wrong page
-    headers = {"X-Kicadspice-Page": P1}
+    headers = {"X-Spiceanalyst-Page": P1}
     assert live.http.post("/api/ui/replies/nope", json={"status": "applied"}, headers=headers).status_code == 404
     assert live.http.post("/api/ui/replies/nope", json={"status": "applied"}).status_code == 400
     assert live.http.post("/api/ui/replies/nope", content=b"x" * 300000, headers=headers).status_code == 400
@@ -140,7 +140,7 @@ def test_replies_are_checked(live):
 
 def test_reply_status_must_be_known(live):
     FakePage(live, P1, DIVIDER, reply=False)
-    headers = {"X-Kicadspice-Page": P1}
+    headers = {"X-Spiceanalyst-Page": P1}
     bad = live.http.post("/api/ui/replies/nope", json={"status": "queued"}, headers=headers)
     assert bad.status_code == 400 and "applied" in bad.text
     for status in ("applied", "not_found", "refused", "error"):  # known ones reach the request lookup

@@ -1,4 +1,4 @@
-"""Command-line interface for kicadspice."""
+"""Command-line interface for spiceanalyst."""
 
 import argparse
 import codecs
@@ -13,9 +13,9 @@ from typing import Any
 
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
-from kicadspice import __version__
-from kicadspice import currents as current_probes
-from kicadspice.config_format import (
+from spiceanalyst import __version__
+from spiceanalyst import currents as current_probes
+from spiceanalyst.config_format import (
     AC_ANALYSIS_KEYS,
     MODEL_ENTRY_KEYS,
     PARAM_ENTRY_KEYS,
@@ -28,8 +28,8 @@ from kicadspice.config_format import (
     check_format_version,
     check_keys,
 )
-from kicadspice.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
-from kicadspice.kicad import (
+from spiceanalyst.harness import SourceError, is_bare_value, missing_nets, render_harness, validate_sources
+from spiceanalyst.kicad import (
     SPICE_DIR,
     KicadCliError,
     NetlistExportError,
@@ -38,10 +38,10 @@ from kicadspice.kicad import (
     missing_netlist_message,
     sheet_netlist_path,
 )
-from kicadspice.ngspice import old_ngspice_warning, run_ngspice
-from kicadspice.oserrors import describe_output_error, output_error
-from kicadspice.rawfile import RawReadError, read_raw
-from kicadspice.simulator import SimulatorError, options_line, simulator_init, validate_simulator
+from spiceanalyst.ngspice import old_ngspice_warning, run_ngspice
+from spiceanalyst.oserrors import describe_output_error, output_error
+from spiceanalyst.rawfile import RawReadError, read_raw
+from spiceanalyst.simulator import SimulatorError, options_line, simulator_init, validate_simulator
 
 
 def _is_text(item: Any) -> bool:
@@ -182,8 +182,8 @@ def load_study_netlist(netlist_path: Path, parameters: list[dict[str, Any]] | No
 
 # The ASCII names of a run's working netlists in its private temporary directory (see _prepare).
 # Prefixed so that a library's relative .include of, say, netlist.cir cannot pick up the working copy.
-WORK_NETLIST = "kicadspice-netlist.cir"
-WORK_HARNESS = "kicadspice-harness.cir"
+WORK_NETLIST = "spiceanalyst-netlist.cir"
+WORK_HARNESS = "spiceanalyst-harness.cir"
 
 
 def _prepare(
@@ -542,7 +542,7 @@ def _validate_ac_analysis(study_name: str, analysis: dict[str, Any]) -> None:
 
 def validate_config(data: dict[str, Any]) -> None:
     """Validate the structure of a parsed study configuration, raising ConfigError on failure."""
-    check_format_version(data)  # first: a newer format may use keys this kicadspice does not know
+    check_format_version(data)  # first: a newer format may use keys this spiceanalyst does not know
     if "$schema" in data and not isinstance(data["$schema"], str):
         raise ConfigError(f"Config field '$schema' must be a string (a URL), not {data['$schema']!r}.")
     check_keys("Config", data, TOP_LEVEL_KEYS)
@@ -634,7 +634,7 @@ def validate_config(data: dict[str, Any]) -> None:
                     check_keys(f"Study {label!r}", parameter, PART_ENTRY_KEYS, f"parameters[{param_index}]", fold_case=True)
                     _validate_ref_entry(prefix, parameter)
         if "sweep" in study:
-            from kicadspice.sweep import validate_sweep  # sweep imports this module
+            from spiceanalyst.sweep import validate_sweep  # sweep imports this module
 
             validate_sweep(label, study)
 
@@ -875,7 +875,7 @@ def render_text(
     lines = []
     for result in results:
         if swept and result["id"] in swept:
-            from kicadspice.sweep import render_sweep_text
+            from spiceanalyst.sweep import render_sweep_text
 
             lines.extend(render_sweep_text(result, swept[result["id"]]))
             continue
@@ -922,7 +922,7 @@ def plan_netlists(config_path: Path, project: str, studies: list[dict[str, Any]]
 
 
 def report_export(schematic: str, sheet: str | None = None) -> int:
-    """`kicadspice export-netlist`: export the schematic's SPICE netlist (or one sheet's) into its _spice folder."""
+    """`spiceanalyst export-netlist`: export the schematic's SPICE netlist (or one sheet's) into its _spice folder."""
     try:
         written = export_netlist(Path(schematic), sheet=sheet)
     except EXPORT_ERRORS as error:
@@ -991,7 +991,7 @@ def report_run(
     csv_names = plan_csv_names([study for study in studies if study["id"] not in swept])
     stems: dict[str, str] = {}
     if swept:
-        from kicadspice.sweep import plan_sweep_stems, run_sweep_study
+        from spiceanalyst.sweep import plan_sweep_stems, run_sweep_study
 
         stems = plan_sweep_stems(list(swept.values()))
     if warning := old_ngspice_warning():
@@ -1023,7 +1023,7 @@ def has_active_sweep(study: dict[str, Any]) -> bool:
 
 def _check_point_limit(studies: list[dict[str, Any]]) -> None:
     """Refuse to run when a selected study's sweep has more points than the limit."""
-    from kicadspice.sweep import POINT_LIMIT, point_count
+    from spiceanalyst.sweep import POINT_LIMIT, point_count
 
     over = [(study, point_count(study["sweep"])) for study in studies if has_active_sweep(study)]
     over = [(study, count) for study, count in over if count > POINT_LIMIT]
@@ -1056,7 +1056,7 @@ def serve(root: str, port: int) -> int:
     if not root_path.is_dir():
         print(f"Project root {root} is not an existing directory.", file=sys.stderr)
         return 1
-    # Imported here so `kicadspice run` does not need the web dependencies.
+    # Imported here so `spiceanalyst run` does not need the web dependencies.
     import atexit
     import signal
     import threading
@@ -1064,8 +1064,8 @@ def serve(root: str, port: int) -> int:
 
     import uvicorn
 
-    from kicadspice import launcher
-    from kicadspice.web.server import create_app
+    from spiceanalyst import launcher
+    from spiceanalyst.web.server import create_app
 
     token = launcher.new_token()
     try:
@@ -1093,7 +1093,7 @@ def serve(root: str, port: int) -> int:
         launcher.unregister_server(resolved, token)
 
     atexit.register(unregister)  # backstop for an exit that skips the finally below
-    print(f"kicadspice UI: http://{LOOPBACK}:{port}/  (root: {resolved})", flush=True)
+    print(f"spiceanalyst UI: http://{LOOPBACK}:{port}/  (root: {resolved})", flush=True)
     threading.Thread(target=register_when_bound, daemon=True).start()
     # uvicorn re-raises SIGTERM (and Ctrl+Break's SIGBREAK on Windows) with the previous handler once it has
     # shut down; make that a normal exit (status 128 + signal) so the registry record is removed. A
@@ -1116,7 +1116,7 @@ def serve(root: str, port: int) -> int:
 
 def ui(args: argparse.Namespace) -> int:
     """The `ui` subcommand: launch, list or stop servers."""
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     try:
         if args.list:
@@ -1136,21 +1136,21 @@ def ui(args: argparse.Namespace) -> int:
         print(error, file=sys.stderr)
         return 1
     print(url, flush=True)
-    print("Stop it with: kicadspice ui --stop [PATH]  (see running servers: kicadspice ui --list)", file=sys.stderr)
+    print("Stop it with: spiceanalyst ui --stop [PATH]  (see running servers: spiceanalyst ui --list)", file=sys.stderr)
     return 0
 
 
 def mcp(args: argparse.Namespace) -> int:
     """The `mcp` subcommand: serve the Model Context Protocol on stdin/stdout for a project root."""
-    from kicadspice import launcher
+    from spiceanalyst import launcher
 
     try:
         root, project = launcher.resolve_target(args.path or ".")
     except launcher.LauncherError as error:
         print(error, file=sys.stderr)
         return 1
-    # Imported here so `kicadspice run` does not need the MCP SDK.
-    from kicadspice import mcp_server
+    # Imported here so `spiceanalyst run` does not need the MCP SDK.
+    from spiceanalyst import mcp_server
 
     mcp_server.serve_stdio(root, project)
     return 0
@@ -1179,7 +1179,7 @@ def _utf8_redirected_output() -> None:
 
 def print_schema() -> int:
     """Write the packaged config schema to standard output, unchanged."""
-    text = (resources.files("kicadspice") / "schemas" / SCHEMA_FILE).read_text(encoding="utf-8")
+    text = (resources.files("spiceanalyst") / "schemas" / SCHEMA_FILE).read_text(encoding="utf-8")
     sys.stdout.write(text)
     return 0
 
@@ -1187,8 +1187,8 @@ def print_schema() -> int:
 def main(argv: list[str] | None = None) -> int:
     _utf8_redirected_output()
     parser = argparse.ArgumentParser(
-        prog="kicadspice",
-        description="KiCad SPICE utilities",
+        prog="spiceanalyst",
+        description="SPICE studies for KiCad schematics",
     )
     parser.add_argument(
         "-v",
@@ -1270,7 +1270,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     mcp_parser = subparsers.add_parser(
         "mcp",
-        help="serve the Model Context Protocol on stdin/stdout so an agent can drive kicadspice for a project root",
+        help="serve the Model Context Protocol on stdin/stdout so an agent can drive spiceanalyst for a project root",
     )
     mcp_parser.add_argument("path", nargs="?", help="a .kicad_pro or .kicad_sch file, or a folder (default: the current directory)")
     args = parser.parse_args(argv)

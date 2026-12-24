@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.cli import main
+from spiceanalyst.cli import main
 from tests.support import needs_sim
 
 ASSETS = Path(__file__).parent / "assets" / "relative_include"
@@ -21,7 +21,7 @@ def project(tmp_path):
 
 
 def listing(folder: Path) -> list[str]:
-    """Files in the folder, ignoring the results that `kicadspice run` writes to `_spice/data/` and any CSVs."""
+    """Files in the folder, ignoring the results that `spiceanalyst run` writes to `_spice/data/` and any CSVs."""
     found = (str(p.relative_to(folder)) for p in folder.rglob("*") if p.suffix != ".csv")
     return sorted(name for name in found if Path(name).parts[:2] != ("_spice", "data"))
 

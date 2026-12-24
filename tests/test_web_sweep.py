@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import sweep
-from kicadspice.web import projects
+from spiceanalyst import sweep
+from spiceanalyst.web import projects
 from tests.support import run_node
 
 STATIC = Path(projects.__file__).parent / "static"

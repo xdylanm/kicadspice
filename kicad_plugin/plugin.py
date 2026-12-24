@@ -1,13 +1,13 @@
-"""KiCad plugin: open the kicadspice web UI on the project of the open board or schematic.
+"""KiCad plugin: open the spiceanalyst web UI on the project of the open board or schematic.
 
 KiCad runs this with its own Python environment (KiCad's bundled Python on Windows), so it does
-not import kicadspice. It asks KiCad for the project through the IPC API and runs the user's
-installed `kicadspice ui <project>`, which starts or reuses a server and opens the browser.
+not import spiceanalyst. It asks KiCad for the project through the IPC API and runs the user's
+installed `spiceanalyst ui <project>`, which starts or reuses a server and opens the browser.
 Failures are shown in a dialog (the Windows message box, else wxPython or zenity) and written
 to a log in the temp folder that the dialog names.
 """
 
-from __future__ import annotations  # KiCad's Python may be older than kicadspice's
+from __future__ import annotations  # KiCad's Python may be older than spiceanalyst's
 
 import datetime
 import os
@@ -19,21 +19,21 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-ENV_VAR = "KICADSPICE_EXE"
-# Tells kicadspice which kicad-cli belongs to this KiCad: a preference, not KICAD_CLI's override, so kicadspice
+ENV_VAR = "SPICEANALYST_EXE"
+# Tells spiceanalyst which kicad-cli belongs to this KiCad: a preference, not KICAD_CLI's override, so spiceanalyst
 # can still pick another installed KiCad for a project saved by a newer version.
-KICAD_CLI_VAR = "KICADSPICE_KICAD_CLI"
+KICAD_CLI_VAR = "SPICEANALYST_KICAD_CLI"
 DIALOG_LINES = 20  # longer launcher output is cut to its last lines in the dialog (the log has it all)
-GUIDE_HINT = "See the kicadspice usage guide, section \"KiCad plugin\", for help."
+GUIDE_HINT = "See the spiceanalyst usage guide, section \"KiCad plugin\", for help."
 LOG_LIMIT = 64 * 1024  # bytes; older log entries are dropped past this
-BROWSER_FAILURE = "could not open a browser"  # what `kicadspice ui` prints when it has no browser to open
+BROWSER_FAILURE = "could not open a browser"  # what `spiceanalyst ui` prints when it has no browser to open
 LAUNCH_TIMEOUT = 90  # seconds; the launcher returns once the browser is open
-# Variables that belong to this plugin's Python or to KiCad's API session, not to kicadspice's.
+# Variables that belong to this plugin's Python or to KiCad's API session, not to spiceanalyst's.
 DROPPED_VARIABLES = ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "KICAD_API_SOCKET", "KICAD_API_TOKEN")
 
 INSTALL_HELP = (
-    "Install kicadspice so that the `kicadspice` command works (for example with `uv tool install` or `pipx install`), "
-    f"or set the {ENV_VAR} environment variable to the full path of the kicadspice executable, "
+    "Install spiceanalyst so that the `spiceanalyst` command works (for example with `uv tool install` or `pipx install`), "
+    f"or set the {ENV_VAR} environment variable to the full path of the spiceanalyst executable, "
     "then restart KiCad."
 )
 API_HELP = (
@@ -52,37 +52,37 @@ class PluginError(Exception):
 
 
 def usual_locations(environ: Mapping[str, str], home: Path, platform: str) -> list[Path]:
-    """Where user-level Python tool installs (uv tool, pipx, pip --user) put the kicadspice executable."""
+    """Where user-level Python tool installs (uv tool, pipx, pip --user) put the spiceanalyst executable."""
     if platform == "win32":
         places = [home / ".local" / "bin"]
         if environ.get("APPDATA"):
             places.append(Path(environ["APPDATA"]) / "Python" / "Python313" / "Scripts")
         if environ.get("LOCALAPPDATA"):
             places.append(Path(environ["LOCALAPPDATA"]) / "Programs" / "Python" / "Python313" / "Scripts")
-        return [place / "kicadspice.exe" for place in places]
-    return [home / ".local" / "bin" / "kicadspice"]
+        return [place / "spiceanalyst.exe" for place in places]
+    return [home / ".local" / "bin" / "spiceanalyst"]
 
 
-def find_kicadspice(
+def find_spiceanalyst(
     environ: Mapping[str, str],
     which: Callable[[str], str | None],
     home: Path,
     platform: str,
     is_file: Callable[[Path], bool] = Path.is_file,
 ) -> str:
-    """The kicadspice executable: KICADSPICE_EXE, then PATH, then the usual install locations."""
+    """The spiceanalyst executable: SPICEANALYST_EXE, then PATH, then the usual install locations."""
     configured = environ.get(ENV_VAR, "").strip()
     if configured:
         if is_file(Path(configured)):
             return configured
-        raise PluginError("kicadspice not found", f"{ENV_VAR} is set to {configured}, which is not a file. {INSTALL_HELP}")
-    found = which("kicadspice")
+        raise PluginError("spiceanalyst not found", f"{ENV_VAR} is set to {configured}, which is not a file. {INSTALL_HELP}")
+    found = which("spiceanalyst")
     if found:
         return found
     for candidate in usual_locations(environ, home, platform):
         if is_file(candidate):
             return str(candidate)
-    raise PluginError("kicadspice not found", f"kicadspice is not on PATH or in the usual install folders. {INSTALL_HELP}")
+    raise PluginError("spiceanalyst not found", f"spiceanalyst is not on PATH or in the usual install folders. {INSTALL_HELP}")
 
 
 def project_file(project: Any) -> Path:
@@ -93,7 +93,7 @@ def project_file(project: Any) -> Path:
         raise PluginError(
             "No project folder",
             "KiCad did not report the project folder. Save the board or schematic inside a KiCad project, "
-            "or run `kicadspice ui <path to the .kicad_pro>` from a terminal.",
+            "or run `spiceanalyst ui <path to the .kicad_pro>` from a terminal.",
         )
     return Path(folder) / f"{name}.kicad_pro"
 
@@ -108,7 +108,7 @@ def kicad_cli_path(kicad: Any) -> str | None:
 
 
 def with_kicad_cli(environ: Mapping[str, str], kicad_cli: str | None) -> dict[str, str]:
-    """``environ`` with KICADSPICE_KICAD_CLI naming ``kicad_cli`` when KiCad reported one."""
+    """``environ`` with SPICEANALYST_KICAD_CLI naming ``kicad_cli`` when KiCad reported one."""
     result = dict(environ)
     if kicad_cli:
         result[KICAD_CLI_VAR] = kicad_cli
@@ -116,7 +116,7 @@ def with_kicad_cli(environ: Mapping[str, str], kicad_cli: str | None) -> dict[st
 
 
 def launcher_environment(environ: Mapping[str, str]) -> dict[str, str]:
-    """The environment for kicadspice, without this plugin's Python and API variables."""
+    """The environment for spiceanalyst, without this plugin's Python and API variables."""
     return {key: value for key, value in environ.items() if key not in DROPPED_VARIABLES}
 
 
@@ -127,7 +127,7 @@ def run_launcher(
     platform: str,
     run: Callable[..., Any] = subprocess.run,
 ) -> str:
-    """Run `kicadspice ui <project>` and return its output.
+    """Run `spiceanalyst ui <project>` and return its output.
 
     A nonzero exit, a timeout, or an exit 0 that says no browser could be opened is a PluginError with the output.
     """
@@ -139,7 +139,7 @@ def run_launcher(
             [executable, "ui", str(project)],
             capture_output=True,
             text=True,
-            encoding="utf-8",  # kicadspice writes UTF-8 to a pipe, not the locale's code page
+            encoding="utf-8",  # spiceanalyst writes UTF-8 to a pipe, not the locale's code page
             errors="replace",
             timeout=LAUNCH_TIMEOUT,
             env=launcher_environment(environ),
@@ -147,26 +147,26 @@ def run_launcher(
             **options,
         )
     except subprocess.TimeoutExpired:
-        raise PluginError("kicadspice did not start", f"`kicadspice ui` did not finish within {LAUNCH_TIMEOUT} s.") from None
+        raise PluginError("spiceanalyst did not start", f"`spiceanalyst ui` did not finish within {LAUNCH_TIMEOUT} s.") from None
     except OSError as error:
-        raise PluginError("kicadspice could not be run", f"Running {executable} failed: {error}. {INSTALL_HELP}") from None
+        raise PluginError("spiceanalyst could not be run", f"Running {executable} failed: {error}. {INSTALL_HELP}") from None
     if result.returncode != 0:
         output = (result.stderr or result.stdout or "").strip() or f"exit status {result.returncode}"
-        raise PluginError("kicadspice could not open the project", output)
+        raise PluginError("spiceanalyst could not open the project", output)
     output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part and part.strip())
     if BROWSER_FAILURE in output.lower():
-        raise PluginError("kicadspice could not open a browser", output)
+        raise PluginError("spiceanalyst could not open a browser", output)
     return output
 
 
 def log_path() -> Path:
     """The plugin's log of its runs, in the system temp folder."""
-    return Path(tempfile.gettempdir()) / "kicadspice-plugin.log"
+    return Path(tempfile.gettempdir()) / "spiceanalyst-plugin.log"
 
 
 def log_entry(details: Mapping[str, Any], result: str, body: str = "") -> str:
     """One log entry: the time, what was found about KiCad and the project, and the outcome."""
-    lines = [f"== {datetime.datetime.now().isoformat(timespec='seconds')} kicadspice plugin ==",
+    lines = [f"== {datetime.datetime.now().isoformat(timespec='seconds')} spiceanalyst plugin ==",
              f"KiCad: {details.get('version') or 'unknown'}",
              f"kicad-cli: {details.get('kicad_cli') or 'unknown'}",
              f"Project from: {details.get('source') or '-'}",
@@ -262,9 +262,9 @@ def report(
 ) -> None:
     """Tell the user in a dialog; the full message also goes to standard error and the log."""
     platform = sys.platform if platform is None else platform
-    print(f"kicadspice: {error.title}: {error.body}", file=sys.stderr)
+    print(f"spiceanalyst: {error.title}: {error.body}", file=sys.stderr)
     log = append_log(log_entry(details or {}, f"failed: {error.title}", error.body))
-    show_dialog(f"kicadspice: {error.title}", dialog_text(error.body, log), platform, attempts)
+    show_dialog(f"spiceanalyst: {error.title}", dialog_text(error.body, log), platform, attempts)
 
 
 def usable(project: Any) -> bool:
@@ -341,7 +341,7 @@ def main() -> int:
         project = project_file(open_project(kicad, schematic_type, details))
         details["project"] = str(project)
         details["kicad_cli"] = kicad_cli_path(kicad)
-        executable = find_kicadspice(os.environ, shutil.which, Path.home(), sys.platform)
+        executable = find_spiceanalyst(os.environ, shutil.which, Path.home(), sys.platform)
         output = run_launcher(executable, project, with_kicad_cli(os.environ, details["kicad_cli"]), sys.platform)
     except PluginError as error:
         report(error, details=details)

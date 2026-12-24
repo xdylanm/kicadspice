@@ -1,1 +1,1 @@
-"""Local web UI for kicadspice."""
+"""Local web UI for spiceanalyst."""

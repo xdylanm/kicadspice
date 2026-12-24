@@ -111,7 +111,7 @@ def describe_output_error(error: OSError, path: Path | str, folder: bool = False
 
 
 def describe_temporary_error(error: OSError, folder: Path | str, what: str) -> str:
-    """One line for a file kicadspice creates under a fresh name of its own in ``folder``.
+    """One line for a file spiceanalyst creates under a fresh name of its own in ``folder``.
 
     The line is ``Cannot write <what> in <folder>: <cause>.`` The temporary name in ``error`` is left out; the cause is worked out for ``folder``.
     """

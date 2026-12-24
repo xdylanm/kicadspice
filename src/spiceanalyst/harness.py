@@ -12,7 +12,7 @@ from typing import Any
 
 from netlistmod import Dialect, Netlist, SpiceNetlistError
 
-from kicadspice.config_format import SOURCE_KEYS, STIMULUS_KEYS, check_keys
+from spiceanalyst.config_format import SOURCE_KEYS, STIMULUS_KEYS, check_keys
 
 SUPPORTED_SOURCE_TYPES = ("V",)
 
@@ -410,7 +410,7 @@ def missing_nets(sources: list[dict[str, Any]], known_nets: set[str]) -> list[st
 
 def render_harness(dut_netlist: Path, sources: list[dict[str, Any]], directive: str) -> str:
     """Render the harness netlist text: include the DUT, declare sources, run the analysis."""
-    lines = [".title kicadspice test harness", f'.include "{dut_netlist.resolve()}"']
+    lines = [".title spiceanalyst test harness", f'.include "{dut_netlist.resolve()}"']
     lines += [render_source(source) for source in sources]
     lines += [directive, ".end"]
     return "\n".join(lines) + "\n"

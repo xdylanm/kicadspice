@@ -3,7 +3,7 @@
 Only the latest run of each study (project path, study id) is kept: a single run, or a sweep with
 one run per point. A run's samples are parsed from the raw file once and held as ``array('d')``;
 the raw file itself is deleted after reading. A sweep runs in a background thread and keeps its
-data files (as ``kicadspice run --sweep`` writes them) in its own scratch directory.
+data files (as ``spiceanalyst run --sweep`` writes them) in its own scratch directory.
 """
 import copy
 
@@ -20,10 +20,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from kicadspice.cli import PROBE_KINDS, sanitize_probe_name, study_file_stem
-from kicadspice.currents import label
-from kicadspice.measure import gate_stats, value_at
-from kicadspice.waveform import Window, resample_curves, window, window_many
+from spiceanalyst.cli import PROBE_KINDS, sanitize_probe_name, study_file_stem
+from spiceanalyst.currents import label
+from spiceanalyst.measure import gate_stats, value_at
+from spiceanalyst.waveform import Window, resample_curves, window, window_many
 
 
 class RunNotFound(LookupError):
@@ -300,7 +300,7 @@ def _csv_field(text: str) -> str:
 
 def create_scratch(root: Path) -> Path:
     """A new private directory for run files; refuses one inside ``root``."""
-    scratch = Path(tempfile.mkdtemp(prefix="kicadspice-")).resolve()
+    scratch = Path(tempfile.mkdtemp(prefix="spiceanalyst-")).resolve()
     if scratch.is_relative_to(Path(root).resolve()):
         shutil.rmtree(scratch, ignore_errors=True)
         raise RuntimeError(f"The scratch directory {scratch} would be inside the project root; set TMPDIR elsewhere.")
@@ -431,7 +431,7 @@ class RunStore:
         self, key: tuple[str, str], study: dict[str, Any], netlist_path: Path, simulator: dict[str, Any] | None = None
     ) -> SweepJob:
         """Start running a validated study's sweep in the background; it becomes the study's latest run."""
-        from kicadspice import sweep  # imports pyarrow lazily, but keep the web import light
+        from spiceanalyst import sweep  # imports pyarrow lazily, but keep the web import light
 
         study = copy.deepcopy(study)
         sweep_id = uuid.uuid4().hex
@@ -451,7 +451,7 @@ class RunStore:
         return job
 
     def _run_sweep(self, job: SweepJob, netlist_path: Path, simulator: dict[str, Any] | None) -> None:
-        from kicadspice import sweep
+        from spiceanalyst import sweep
 
         study = job.study
         stem = study_file_stem(study)

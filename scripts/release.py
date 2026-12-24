@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Release helpers for kicadspice, used by .github/workflows/release.yml.
+"""Release helpers for spiceanalyst, used by .github/workflows/release.yml.
 
 Subcommands (each failure is one line on stderr and exit status 1)::
 
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INIT = ROOT / "src" / "kicadspice" / "__init__.py"
+INIT = ROOT / "src" / "spiceanalyst" / "__init__.py"
 CHANGELOG = ROOT / "CHANGELOG.md"
 
 NUMBER = r"(?:0|[1-9]\d*)"
@@ -34,7 +34,7 @@ class ReleaseError(Exception):
 def package_version(init_text: str) -> str:
     match = VERSION_LINE_RE.search(init_text)
     if not match:
-        raise ReleaseError("no __version__ in src/kicadspice/__init__.py")
+        raise ReleaseError("no __version__ in src/spiceanalyst/__init__.py")
     return match.group(1)
 
 
@@ -95,7 +95,7 @@ def dev_version(init_text: str, number: int) -> tuple[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Release checks and notes for kicadspice.")
+    parser = argparse.ArgumentParser(description="Release checks and notes for spiceanalyst.")
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="check a tag against the package version and the changelog")
     check.add_argument("--tag", required=True, help="the tag, vX.Y.Z")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Check that a built kicadspice distribution is complete and runs outside the repository.
+"""Check that a built spiceanalyst distribution is complete and runs outside the repository.
 
 What it does, in a temporary folder that is removed afterwards:
 
@@ -11,8 +11,8 @@ What it does, in a temporary folder that is removed afterwards:
    CHANGELOG.md but nothing from local folders (``.claude/``, ``.venv/``, ``openspec/``);
 3. checks that every asset in ``vendor/VERSION.txt`` names a license file that exists;
 4. installs the wheel into a fresh virtual environment, then, from a folder outside the
-   repository, runs ``kicadspice --version`` and ``kicadspice serve`` on a free port, and
-   checks that ``kicadspice schema`` prints the config schema, and fetches the UI page and a
+   repository, runs ``spiceanalyst --version`` and ``spiceanalyst serve`` on a free port, and
+   checks that ``spiceanalyst schema`` prints the config schema, and fetches the UI page and a
    vendored asset.
 
 Run it from anywhere, with the dev extras installed (``pip install -e ".[dev]"``, which
@@ -50,9 +50,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "src" / "kicadspice" / "web" / "static"
+STATIC = ROOT / "src" / "spiceanalyst" / "web" / "static"
 VENDOR = STATIC / "vendor"
-FORBIDDEN_SDIST_PREFIXES = (".claude/", ".venv/", "openspec/", ".git/", ".github/")
+FORBIDDEN_SDIST_PREFIXES = (".claude/", ".venv/", "openspec/", ".git/", ".github/", "compat/")
 SERVE_TIMEOUT = 60  # seconds to wait for the server to answer
 
 
@@ -66,10 +66,10 @@ class Failures(list):
 
 
 def source_version() -> str:
-    text = (ROOT / "src" / "kicadspice" / "__init__.py").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "spiceanalyst" / "__init__.py").read_text(encoding="utf-8")
     match = re.search(r'^__version__ = "([^"]+)"', text, re.M)
     if not match:
-        raise SystemExit("No __version__ in src/kicadspice/__init__.py")
+        raise SystemExit("No __version__ in src/spiceanalyst/__init__.py")
     return match.group(1)
 
 
@@ -111,17 +111,19 @@ def check_wheel(failures: Failures, wheel: Path, licences: list[str]) -> None:
         metadata_name = next(n for n in names if n.endswith(".dist-info/METADATA"))
         metadata = email.message_from_string(archive.read(metadata_name).decode("utf-8"))
     expected = {
-        f"kicadspice/web/static/{path.relative_to(STATIC).as_posix()}"
+        f"spiceanalyst/web/static/{path.relative_to(STATIC).as_posix()}"
         for path in STATIC.rglob("*")
         if path.is_file() and "__pycache__" not in path.parts
     }
-    failures.check("kicadspice/schemas/config-v1.schema.json" in names, "wheel holds the config schema", "not in the wheel")
+    failures.check("spiceanalyst/schemas/config-v1.schema.json" in names, "wheel holds the config schema", "not in the wheel")
+    former = sorted(n for n in names if n.startswith("kicadspice/"))
+    failures.check(not former, "wheel has no package under the former name", ", ".join(former[:5]))
     missing = sorted(expected - names)
     failures.check(not missing, f"wheel holds all {len(expected)} static files", "missing " + ", ".join(missing))
     for licence in licences:
-        failures.check(f"kicadspice/web/static/vendor/{licence}" in names, f"wheel holds vendor/{licence}", "not in the wheel")
+        failures.check(f"spiceanalyst/web/static/vendor/{licence}" in names, f"wheel holds vendor/{licence}", "not in the wheel")
         failures.check(
-            any(n.endswith(f".dist-info/licenses/src/kicadspice/web/static/vendor/{licence}") for n in names),
+            any(n.endswith(f".dist-info/licenses/src/spiceanalyst/web/static/vendor/{licence}") for n in names),
             f"wheel declares {licence} as a license file",
             "not under .dist-info/licenses",
         )
@@ -159,7 +161,7 @@ def check_install(failures: Failures, wheel: Path, work: Path) -> None:
     venv.EnvBuilder(with_pip=True).create(env_dir)
     bin_dir = env_dir / ("Scripts" if os.name == "nt" else "bin")
     python = bin_dir / ("python.exe" if os.name == "nt" else "python")
-    exe = bin_dir / ("kicadspice.exe" if os.name == "nt" else "kicadspice")
+    exe = bin_dir / ("spiceanalyst.exe" if os.name == "nt" else "spiceanalyst")
     outside = work / "outside"  # not under the repository; the check runs from here
     outside.mkdir()
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
@@ -170,16 +172,17 @@ def check_install(failures: Failures, wheel: Path, work: Path) -> None:
         return
 
     result = run([str(exe), "--version"], cwd=outside, env=env)
-    expected = f"kicadspice {source_version()}"
-    failures.check(result.stdout.strip() == expected, "kicadspice --version", f"printed {result.stdout.strip()!r}, expected {expected!r}")
+    expected = f"spiceanalyst {source_version()}"
+    failures.check(result.stdout.strip() == expected, "spiceanalyst --version", f"printed {result.stdout.strip()!r}, expected {expected!r}")
+    failures.check(not list(bin_dir.glob("kicadspice*")), "no command under the former name", "kicadspice is installed")
     printed = run([str(exe), "schema"], cwd=outside, env=env)
     try:
         schema_id = json.loads(printed.stdout).get("$id")
     except ValueError:
         schema_id = None
-    expected_id = "https://raw.githubusercontent.com/xdylanm/kicadspice/main/src/kicadspice/schemas/config-v1.schema.json"
-    failures.check(printed.returncode == 0 and schema_id == expected_id, "kicadspice schema", f"printed {printed.stdout[:100]!r}")
-    where = run([str(python), "-c", "import kicadspice; print(kicadspice.__file__)"], cwd=outside, env=env).stdout.strip()
+    expected_id = "https://raw.githubusercontent.com/xdylanm/spiceanalyst/main/src/spiceanalyst/schemas/config-v1.schema.json"
+    failures.check(printed.returncode == 0 and schema_id == expected_id, "spiceanalyst schema", f"printed {printed.stdout[:100]!r}")
+    where = run([str(python), "-c", "import spiceanalyst; print(spiceanalyst.__file__)"], cwd=outside, env=env).stdout.strip()
     failures.check(Path(where).is_relative_to(env_dir), "installed package is imported, not the source tree", where)
 
     project = outside / "project"
@@ -218,9 +221,9 @@ def check_install(failures: Failures, wheel: Path, work: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build (or take, with --dist) kicadspice's sdist and wheel, check their contents and metadata, and check that the wheel "
-        "installs into a fresh virtual environment and runs outside the repository ('kicadspice --version' and "
-        "'kicadspice serve'). Needs the dev extras (build, twine) and network access. Exits 1 if any check fails.",
+        description="Build (or take, with --dist) spiceanalyst's sdist and wheel, check their contents and metadata, and check that the wheel "
+        "installs into a fresh virtual environment and runs outside the repository ('spiceanalyst --version' and "
+        "'spiceanalyst serve'). Needs the dev extras (build, twine) and network access. Exits 1 if any check fails.",
     )
     parser.add_argument("--keep", action="store_true", help="keep the temporary folder with the built files and print its path")
     parser.add_argument("--dist", type=Path, metavar="DIR", help="check the sdist and wheel already built in DIR (exactly one of each) instead of building")
@@ -229,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         require_tool("build")
 
     failures = Failures()
-    work = Path(tempfile.mkdtemp(prefix="kicadspice-dist-"))
+    work = Path(tempfile.mkdtemp(prefix="spiceanalyst-dist-"))
     try:
         if args.dist:
             dist = args.dist.resolve()  # later steps run in other folders, so a relative path would break

@@ -1,1 +1,1 @@
-"""Tests for kicadspice."""
+"""Tests for spiceanalyst."""

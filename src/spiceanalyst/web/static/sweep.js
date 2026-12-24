@@ -1,4 +1,4 @@
-// A study's `sweep` in the config editor: the expansion rules of kicadspice/sweep.py (point counts and
+// A study's `sweep` in the config editor: the expansion rules of spiceanalyst/sweep.py (point counts and
 // writing a range out as a list), the keys that tie a sweep target to a parameter grid line, and the
 // edits the Parameters and Sweep sections make. Pure functions on plain objects; no Vue.
 import { probesOf, probeLabel } from "./probes.js";

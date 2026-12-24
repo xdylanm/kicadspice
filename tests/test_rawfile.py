@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.rawfile import RawReadError, read_raw
+from spiceanalyst.rawfile import RawReadError, read_raw
 
 RAW_DIR = Path(__file__).parent / "assets" / "raw"
 

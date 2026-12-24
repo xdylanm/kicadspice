@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from kicadspice.web import runs
+from spiceanalyst.web import runs
 from tests.support import needs_sim, run_node
 from tests.test_web_sweep_runs import (  # noqa: F401 - fixtures
     DIVIDER,
@@ -146,7 +146,7 @@ def test_canonical_ignores_key_order(tmp_path):
     import json
     from pathlib import Path
 
-    static = Path(__file__).parent.parent / "src" / "kicadspice" / "web" / "static"
+    static = Path(__file__).parent.parent / "src" / "spiceanalyst" / "web" / "static"
     script = tmp_path / "canon.mjs"
     script.write_text("""
 const { canonical } = await import(process.argv[2]);

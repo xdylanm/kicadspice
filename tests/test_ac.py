@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import cli
-from kicadspice.cli import main, spice_number
-from kicadspice.harness import SourceError, render_source, validate_sources
-from kicadspice.web import projects
-from kicadspice.web.runs import RunStore
+from spiceanalyst import cli
+from spiceanalyst.cli import main, spice_number
+from spiceanalyst.harness import SourceError, render_source, validate_sources
+from spiceanalyst.web import projects
+from spiceanalyst.web.runs import RunStore
 from tests.support import needs_sim
 
 RC_DIR = Path(__file__).parent / "assets" / "rc_lowpass"

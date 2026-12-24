@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice import kicad, ngspice, processes
-from kicadspice.cli import run_operating_point
-from kicadspice.kicad import KicadCliError, NetlistExportError, export_netlist
-from kicadspice.ngspice import run_ngspice
-from kicadspice.processes import _descendants, _kill_posix_tree, _kill_tree, _parents, run_program
+from spiceanalyst import kicad, ngspice, processes
+from spiceanalyst.cli import run_operating_point
+from spiceanalyst.kicad import KicadCliError, NetlistExportError, export_netlist
+from spiceanalyst.ngspice import run_ngspice
+from spiceanalyst.processes import _descendants, _kill_posix_tree, _kill_tree, _parents, run_program
 from tests.support import shell_exe
 from tests.test_cli import DIVIDER_NETLIST
 
@@ -25,7 +25,7 @@ WINDOWS = sys.platform == "win32"
 # for 40 s, and adds to the file ``beats`` for as long as it runs.
 PARENT = "import subprocess, sys; subprocess.run([sys.executable, *sys.argv[1:]])"
 CHILD = """import sys, time
-held = [open(name, "w") for name in sys.argv[2:] if name.endswith((".raw", ".kicadspice-tmp"))]
+held = [open(name, "w") for name in sys.argv[2:] if name.endswith((".raw", ".spiceanalyst-tmp"))]
 for _ in range(200):
     with open(sys.argv[1], "a") as beats:
         beats.write(".")

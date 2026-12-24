@@ -12,7 +12,7 @@ import pytest
 
 from tests.support import run_node
 
-STATIC = Path(__file__).resolve().parents[1] / "src" / "kicadspice" / "web" / "static"
+STATIC = Path(__file__).resolve().parents[1] / "src" / "spiceanalyst" / "web" / "static"
 SCRIPT = Path(__file__).with_name("compile_templates.mjs")
 
 # Components that must be found, so the check cannot pass by finding nothing.

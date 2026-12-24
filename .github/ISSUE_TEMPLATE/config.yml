@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Usage guide
-    url: https://github.com/xdylanm/kicadspice/blob/main/docs/usage.md
+    url: https://github.com/xdylanm/spiceanalyst/blob/main/docs/usage.md
     about: Installation, the quick start and the reference for the config, the web UI and the agent interface.

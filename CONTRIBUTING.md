@@ -1,10 +1,10 @@
-# Contributing to kicadspice
+# Contributing to spiceanalyst
 
-Thanks for your interest. kicadspice is in beta, so bug reports from real projects are the most useful contribution right now.
+Thanks for your interest. spiceanalyst is in beta, so bug reports from real projects are the most useful contribution right now.
 
 ## Reporting a bug or asking for a feature
 
-Open an [issue](https://github.com/xdylanm/kicadspice/issues/new/choose) and pick the bug report or feature request form. For a bug, the form asks for your operating system and the versions of kicadspice, KiCad and ngspice, because many problems depend on them. A small schematic and the study config that show the problem make it much quicker to fix.
+Open an [issue](https://github.com/xdylanm/spiceanalyst/issues/new/choose) and pick the bug report or feature request form. For a bug, the form asks for your operating system and the versions of spiceanalyst, KiCad and ngspice, because many problems depend on them. A small schematic and the study config that show the problem make it much quicker to fix.
 
 ## Changing the code
 
@@ -16,10 +16,10 @@ Open an [issue](https://github.com/xdylanm/kicadspice/issues/new/choose) and pic
 
 A few conventions:
 
-* kicadspice never changes the schematic. It reads the netlist KiCad exports and keeps everything else in its own files beside it. The [design principles](docs/design.md) say more.
-* Text files kicadspice writes are UTF-8 with LF line endings on every platform.
+* spiceanalyst never changes the schematic. It reads the netlist KiCad exports and keeps everything else in its own files beside it. The [design principles](docs/design.md) say more.
+* Text files spiceanalyst writes are UTF-8 with LF line endings on every platform.
 * The maintainer plans larger changes as OpenSpec proposals in `openspec/`. You don't need to write one; describe the change in its issue or pull request.
 
 ## Licence
 
-kicadspice is MIT licensed (see [LICENSE](LICENSE)). By contributing, you agree that your contributions are licensed under the same terms.
+spiceanalyst is MIT licensed (see [LICENSE](LICENSE)). By contributing, you agree that your contributions are licensed under the same terms.

@@ -1,5 +1,5 @@
 name: Feature request
-description: An idea for something kicadspice could do, or do better.
+description: An idea for something spiceanalyst could do, or do better.
 labels: ["enhancement"]
 body:
   - type: textarea

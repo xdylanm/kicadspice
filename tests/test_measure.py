@@ -4,7 +4,7 @@ from math import isclose, sqrt
 
 import pytest
 
-from kicadspice.measure import gate_stats, value_at
+from spiceanalyst.measure import gate_stats, value_at
 
 
 def test_ramp_statistics():

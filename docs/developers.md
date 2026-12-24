@@ -12,7 +12,7 @@ pip install -e ".[dev]" && pytest
 
 The dev extra installs [`openjellybean`](https://pypi.org/project/openjellybean/) (>= 0.6.0), the SPICE model library used by the `clk_pulse` test asset. The simulation tests also need **ngspice 47 or later** (the library's VDMOS models require it; Ubuntu's packaged ngspice is older, so CI builds 47 from source on Linux and uses the official 47 build on Windows). With an older or missing ngspice, those tests are skipped with a reason; in CI a skip fails the job. The web tests also need **Node.js**, to run the page's JavaScript modules; CI uses Node 24.
 
-Tests resolve the library from `OPENJELLYBEAN_LIB` if set (e.g. to test a working copy of openjellybean), otherwise from the installed package. Each simulation test runs on a temporary copy of the asset whose `jellybean.lib` include is rewritten to that path, so the checked-in netlist (in each asset's `_spice/` folder) needs no machine-specific path (any `.include` ending in `jellybean.lib` is substituted). To use a non-default ngspice, set `NGSPICE_EXE`. On Windows, kicadspice looks for `ngspice_con` on PATH before `ngspice`, because the Windows `ngspice.exe` is a GUI program that opens a window on every run; if you set `NGSPICE_EXE` there, point it at `ngspice_con.exe`.
+Tests resolve the library from `OPENJELLYBEAN_LIB` if set (e.g. to test a working copy of openjellybean), otherwise from the installed package. Each simulation test runs on a temporary copy of the asset whose `jellybean.lib` include is rewritten to that path, so the checked-in netlist (in each asset's `_spice/` folder) needs no machine-specific path (any `.include` ending in `jellybean.lib` is substituted). To use a non-default ngspice, set `NGSPICE_EXE`. On Windows, spiceanalyst looks for `ngspice_con` on PATH before `ngspice`, because the Windows `ngspice.exe` is a GUI program that opens a window on every run; if you set `NGSPICE_EXE` there, point it at `ngspice_con.exe`.
 
 ### Testing KiCad versions
 
@@ -36,7 +36,7 @@ pytest -m "not kicad"              # none
 * A release candidate or nightly build can print the same version as the release (11.0.0-rc1 prints `11.0.0`), so check which build you installed.
 * The tests set `OPENJELLYBEAN_DIR` to the model library's folder, so it needn't be defined in each KiCad version's settings.
 
-**Workflow tests.** `tests/test_workflows.py` runs the standard workflow end to end in each mode: `kicadspice run`, `serve`, `ui` (started by the KiCad plugin's launcher code) and `mcp`. Each test copies the `opa_ckts` project saved by that KiCad version (`tests/assets/opa/<linux or windows>/<version>/`), exports its netlists, runs `op` at the root, `tran` on the Active Rectifier sheet and `ac` on the Inverting Sum sheet, and compares the results with the circuit's calculated values. Keep those projects as KiCad saves them, with no `_spice` folder or study config. On a platform with no saved project, that version is skipped.
+**Workflow tests.** `tests/test_workflows.py` runs the standard workflow end to end in each mode: `spiceanalyst run`, `serve`, `ui` (started by the KiCad plugin's launcher code) and `mcp`. Each test copies the `opa_ckts` project saved by that KiCad version (`tests/assets/opa/<linux or windows>/<version>/`), exports its netlists, runs `op` at the root, `tran` on the Active Rectifier sheet and `ac` on the Inverting Sum sheet, and compares the results with the circuit's calculated values. Keep those projects as KiCad saves them, with no `_spice` folder or study config. On a platform with no saved project, that version is skipped.
 
 ```bash
 pytest tests/test_workflows.py                  # every mode and available version
@@ -61,9 +61,9 @@ exec "$HOME/.local/bin/kicad-10.0.9-x86_64.AppImage" kicad-cli "$@"
 `scripts/check_dist.py` builds the sdist and the wheel and checks them the way the CI `package` job does:
 
 * `twine check --strict` on both;
-* the wheel has every static UI file, the vendored assets and their license texts, and the expected metadata (version from `src/kicadspice/__init__.py`, license `MIT`, no author email, the project links);
+* the wheel has every static UI file, the vendored assets and their license texts, and the expected metadata (version from `src/spiceanalyst/__init__.py`, license `MIT`, no author email, the project links);
 * the sdist has no local folders such as `.claude/` or `openspec/`;
-* the wheel installs into a fresh virtual environment, and from a folder outside the repository `kicadspice --version` prints the right version and `kicadspice serve` returns the page and a vendored asset.
+* the wheel installs into a fresh virtual environment, and from a folder outside the repository `spiceanalyst --version` prints the right version and `spiceanalyst serve` returns the page and a vendored asset.
 
 ```bash
 pip install -e ".[dev]"          # provides build and twine
@@ -72,7 +72,7 @@ python scripts/check_dist.py --keep   # keep the built files and print where the
 python scripts/check_dist.py --dist dist   # check files built earlier (one sdist, one wheel) instead of building
 ```
 
-It needs Python 3.13 or later and network access, to install the build backend and the wheel's dependencies. The version is set only in `src/kicadspice/__init__.py`; `pyproject.toml` reads it from there.
+It needs Python 3.13 or later and network access, to install the build backend and the wheel's dependencies. The version is set only in `src/spiceanalyst/__init__.py`; `pyproject.toml` reads it from there.
 
 ## Releasing
 
@@ -87,24 +87,24 @@ The version and tag checks are in `scripts/release.py`; try them locally with `p
 
 **One-time setup.**
 
-* On PyPI and on TestPyPI, add a trusted publisher (a "pending publisher" before the project exists): owner `xdylanm`, repository `kicadspice`, workflow `release.yml`, environment `pypi` on PyPI and `testpypi` on TestPyPI.
+* On PyPI and on TestPyPI, add a trusted publisher for `spiceanalyst` (a "pending publisher" before the project exists): owner `xdylanm`, repository `spiceanalyst`, workflow `release.yml`, environment `pypi` on PyPI and `testpypi` on TestPyPI.
 * In the GitHub repository settings, create the environments `pypi` and `testpypi`. Limit `pypi`'s deployment branches and tags to the tag pattern `v*`, so only a release tag can publish to PyPI, and `testpypi`'s to `main`, so rehearse from `main`. Once the repository is public, add yourself as a required reviewer of `pypi`: it is the last "approve" click before a real upload.
 * If a ruleset protects the `v*` tags, let it block updates and force pushes but not deletions, or add yourself to its bypass list, so a wrong tag can be deleted before anything is published (see below).
 
 **Rehearsal.** In the repository's Actions tab, run the Release workflow by hand (Run workflow) on `main`. It builds that branch as `X.Y.Z.devN` (N is the run number, so every rehearsal is a new version), checks it, and publishes it to TestPyPI. It changes no file, and never touches PyPI or the GitHub releases. Try the result:
 
 ```bash
-pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ kicadspice
+pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ spiceanalyst
 ```
 
 **Releasing.**
 
-1. In a release-prep PR, date the `CHANGELOG.md` entry (`## [0.1.0] - 2027-01-15`), and, for the first release, remove the "before the first PyPI release" `git+https` install notes from `README.md` and `docs/usage.md`. Merge it and wait for CI on `main`.
+1. In a release-prep PR, date the `CHANGELOG.md` entry (`## [0.2.0] - 2027-01-15`). Merge it and wait for CI on `main`.
 2. Tag the merged commit and push the tag:
 
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
 
    Publishing a release on GitHub's release page, with a new tag `vX.Y.Z` on `main`, starts the same workflow; it then fills in that release (title, notes and files) instead of creating one.
@@ -119,3 +119,13 @@ pip install --pre --index-url https://test.pypi.org/simple/ --extra-index-url ht
 * *PyPI refuses the upload* (trusted publisher not set up or the environment name differs): fix the setup and re-run the failed job.
 
 A published version can be yanked on PyPI but its number can never be used again, so a mistake after the upload needs a new version.
+
+### The last kicadspice release
+
+The project was called kicadspice until 0.2.0. `compat/kicadspice/` is a last release under that name, 0.1.1: a `kicadspice` command that only says what to install instead. Upload it once, by hand, after `spiceanalyst` 0.2.0 is on PyPI:
+
+```bash
+python -m build --outdir dist/kicadspice compat/kicadspice
+twine check --strict dist/kicadspice/*
+twine upload dist/kicadspice/*        # asks for a PyPI token for the kicadspice project
+```

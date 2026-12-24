@@ -8,8 +8,8 @@ import anyio
 from fastapi.testclient import TestClient
 from mcp import Client
 
-from kicadspice import mcp_server
-from kicadspice.web.server import create_app
+from spiceanalyst import mcp_server
+from spiceanalyst.web.server import create_app
 
 ASSETS = Path(__file__).parent / "assets"
 

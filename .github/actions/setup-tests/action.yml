@@ -47,7 +47,7 @@ runs:
         make -j"$(nproc)"
         make install
 
-    # On Windows, use the official build. Its ngspice.exe is a GUI program, so kicadspice
+    # On Windows, use the official build. Its ngspice.exe is a GUI program, so spiceanalyst
     # and the tests run the console build, ngspice_con.exe, from the same folder.
     - name: Download ngspice
       if: runner.os == 'Windows' && steps.ngspice-cache.outputs.cache-hit != 'true'

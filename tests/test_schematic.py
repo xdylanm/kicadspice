@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from kicadspice.schematic import Atom, Schematic, SchematicError, apply_edits, parse, quote
+from spiceanalyst.schematic import Atom, Schematic, SchematicError, apply_edits, parse, quote
 
 HIER = Path(__file__).parent / "assets" / "hier"
 
