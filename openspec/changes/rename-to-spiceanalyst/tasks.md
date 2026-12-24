@@ -25,7 +25,7 @@
 ## 5. Integration
 
 - [x] 5.1 Start the web UI and verify the title, the page's own requests (renamed headers), a study run, and a saved layout after a reload
-- [ ] 5.2 Install the plugin in KiCad 9, 10 and 11 and verify the button opens the UI in each
+- [x] 5.2 Install the plugin in KiCad 9, 10 and 11 and verify the button opens the UI in each
 - [x] 5.3 Connect an agent to `spiceanalyst mcp` and verify it lists projects and runs a study
 - [ ] 5.4 Open the pull request and verify CI passes on Linux and Windows
 
